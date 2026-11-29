@@ -1,4 +1,5 @@
 import { maxSpellBurstTotal } from "./max-spell-burst.js";
+import { EFFECT_PATTERNS, effectLineReadings } from "./effect-lines.js";
 import { wholePercentRoll } from "./whole-percent-roll.js";
 import { normalizePercentageText } from "./percentage-text.js";
 import { recipeCrowdControl, crowdControlEventRate, crowdControlLocalChance, refusesEqualReapplication, refusedRenewalShare } from "./crowd-control-recipes.js";
@@ -182,7 +183,7 @@ export function expectedCappedPoisson(mean, cap) {
 const PATTERNS = {
   hasFervor: /^(?:Have|Has|Gains) Fervor(?: when there are enemies Nearby)?$/i,
   // Negative values too (2026-10-17: the follower's Focused Slash "-5% Fervor Effect … for each Sweep Slash", src/follower-model.js).
-  fervorEffect: /^([+-]\d+(?:\.\d+)?)% Fervor effect$/i,
+  fervorEffect: EFFECT_PATTERNS.fervorEffect,
   // Rating gains (also Chaotic Ending's "Gains 3 Fervor Rating on a Critical Strike" / "… for Non-Critical Strikes"): the Rating
   // is already held at its max (or fixed) while Fervor is held, so the gains change nothing.
   fervorRatingOnHit: /^(?:\+\d+% chance to gain \d+ Fervor rating on hit|Gains \d+ (?:points of )?Fervor Rating (?:on a Critical Strike|for Non-Critical Strikes))$/i,
@@ -313,7 +314,7 @@ const PATTERNS = {
   infiltrationEffect: /^\+(\d+(?:\.\d+)?)% (Fire|Cold|Lightning) Infiltration Effect$/i,
   // "+40% Frail Effect" (batch 7, 2026-10-28; game recipe 540757504: attr 3401 Status Effect, increased, on the Frail tag 5200073, as the
   // Infiltration Effect recipes write it on 5200075): scales the Frail you inflict (keyword value × (1 + Σ effect)).
-  frailEffect: /^\+(\d+(?:\.\d+)?)% Frail Effect$/i,
+  frailEffect: EFFECT_PATTERNS.frailEffect,
   // Fervor at a fixed Rating ("Has 70 point(s) of fixed Fervor Rating") and per-Rating damage ("+1% additional damage per
   // 3 Fervor Rating"), residual batch A-3.
   // The fixed Rating may sit behind a granted-core prefix ("[Unmatched Valor] Has 130 point(s) of fixed Fervor Rating", the
@@ -344,7 +345,7 @@ const PATTERNS = {
   paralysisRegain: /^When Regaining, inflicts Paralysis on enemies within \d+ ?m$/i,
   // Bing – Blast Nova's Artificial Moon line (hero trait audit B12): Paralysis around the bombs, which are thrown at the dummy.
   paralysisBombs: /^Continuously inflicts enemies within (\d+) ?m of the bomb with Paralysis and Slow$/i,
-  paralysisEffect: /^\+(\d+(?:\.\d+)?)% inflicted Paralysis Effect(?: when holding a (Two|One)-Handed Weapon)?$/i,
+  paralysisEffect: EFFECT_PATTERNS.paralysisEffect,
   // Judgment (core audit batch B2): game affix 191779 writes attr 5719 mod 4 with the Critical Strike tag 5001010 and the enemy
   // state tag 4000180 (Paralyzed), the "+X% additional damage on Critical Strike" bucket (src/crit-only-lines.js), gated on
   // Paralysis on the dummy.
@@ -375,7 +376,7 @@ const PATTERNS = {
   intimidateOnHit: /^\+(\d+(?:\.\d+)?)% chance to inflict Intimidated on hit$/i,
   intimidateDealDamage: /^Adds Intimidated when you or Minions deal damage$/i,
   intimidateNearby: /^Enemies within (\d+(?:\.\d+)?) ?m are Intimidated$/i,
-  intimidatingEffect: /^\+(\d+(?:\.\d+)?)% Intimidating effect$/i,
+  intimidatingEffect: EFFECT_PATTERNS.intimidatingEffect,
   // Crowd control by chance ("+X% chance to Blind the target on hit" 574297, "+X% chance to inflict Slow on hit" 472365504, "+X%
   // chance to Weaken nearby enemies when triggering any skill" 279824224, and every other line whose record applies a crowd control
   // buff) is held from the game recipes since 2026-11-03 (src/crowd-control-recipes.js; the block "Crowd control from the game
@@ -418,17 +419,11 @@ const PATTERNS = {
   scorpionStinger: /^\+(\d+(?:\.\d+)?)% Reaping Recovery Speed for each Reaping dealt recently, up to (\d+(?:\.\d+)?)%$/i,
   witchCauldron: /^When at full Energy Shield, removes all Energy Shields, \+(\d+(?:\.\d+)?)% additional Max Mana, and \+(\d+(?:\.\d+)?)% additional Spell Damage for (\d+(?:\.\d+)?) ?s$/i,
   flashFlood: /^(?:Halves Spell Burst Upper Limit|\+\d+(?:\.\d+)?% additional Attack and Cast Speed for every Spell Burst triggered recently, up to \d+%)$/i,
-  // Negative values too (2026-10-17: the follower's Icy Blade "-5% Frostbite Effect … for each Sweep Slash").
-  frostbiteEffect: /^([+-]\d+(?:\.\d+)?)% Frostbite Effect$/i,
-  // "+X% Crowd Control Effect(s)" (game affixes 14388 / 3015637: attr 3401 mod 3 on tag 5100101, the crowd control buffs' Effect, on the holder;
-  // Dual Kismet: Bounded Holy Maiden's -60%, config_modifier 100350819). Buff 230 (Paralysis) and 112 (Frostbite) carry tag 5100101 and
-  // scale their damage taken by GetEffectScale (the caster's attr 3401 queried with the buff's tags, increased pool): so it sums with the
-  // inflicted Paralysis Effect and the Frostbite Effect (2026-11-15). Weaken / Slow are dummy-side (no DPS); Taunt / Blind / Freeze have no
-  // scaled value.
-  crowdControlEffect: /^([+-]\d+(?:\.\d+)?)% Crowd Control Effects?$/i,
-  // Daze (Warlock core; game affix 3155589): the same 3401 write (and +X% additional Ailment Damage, read by src/blur-effects.js) behind gate
-  // node 10 on the Blur state 4000060, so it holds while Blur is held (its held share under Stab In The Back).
-  crowdControlEffectBlur: /^([+-]\d+(?:\.\d+)?)% Crowd Control Effects? and \+\d+(?:\.\d+)?% additional Ailment Damage while Blur is active$/i,
+  // The Effect family patterns (Frostbite, Crowd Control, Daze's Blur-gated Crowd Control) are defined once in src/effect-lines.js (slice 2.16a:
+  // the stat pool's line readers use them too).
+  frostbiteEffect: EFFECT_PATTERNS.frostbiteEffect,
+  crowdControlEffect: EFFECT_PATTERNS.crowdControlEffect,
+  crowdControlEffectBlur: EFFECT_PATTERNS.crowdControlEffectBlur,
   // Gemma (hero trait audit B3, 2026-10-19). Deepfreeze: "Frostbite Rating can exceed its upper limit, up to N" (game affix
   // 12710333 [200, 5]: buff 81232) raises the 120 cap to N. First Flake of Strange Snow (revived, Frostbitten Heart only):
   // "-50% additional Frostbite Effect" multiplies the effect, and "Each type of Crowd Control Effect, Ailment, and Curse
@@ -440,8 +435,8 @@ const PATTERNS = {
   condensedFrostEffect: /^([+-]\d+(?:\.\d+)?) ?% Condensed Frost Effect$/i,
   frostbiteEffectAdditional: /^([+-]\d+(?:\.\d+)?)% additional Frostbite Effect$/i,
   deemedFrostbite: /^Each type of Crowd Control Effect, Ailment, and Curse afflicting an enemy is deemed to have (\d+) additional Frostbite Rating, up to (\d+)$/i,
-  // Signed: the revived Numbed family's T3 prints "-10% Numbed Effect" (revived affix census 2026-10-21).
-  numbedEffect: /^([+-]\d+(?:\.\d+)?)% Numbed Effect$/i,
+  // Signed: the revived Numbed family's T3 prints "-10% Numbed Effect" (revived affix census 2026-10-21; src/effect-lines.js).
+  numbedEffect: EFFECT_PATTERNS.numbedEffect,
   // The revived Numbed family (reference data Memory Revival; game affix 16227245): a Numbed source on Lightning Damage dealt
   // (src/enemy-ailments.js adds the ailment; this entry badges the line).
   numbedOnLightning: /^Every (\d+) time\(s\) Lightning Damage is dealt, inflicts (\d+) stack\(s\) of Numbed on enemies within (\d+(?:\.\d+)?) ?m nearby\. Interval: ([\d.]+) ?s$/i,
@@ -525,10 +520,12 @@ export function frostbiteRatingCap(modifierTexts = []) {
 // whether it adds one (batch 7 badge fixes, 2026-10-28; src/follower-model.js). Read from the entries: no figure reads it.
 const ownInfiltrationTypes = (entries) => [...new Set(entries.filter((item) => item.active && /Infiltration/i.test(String(item.text || "")) && !/^Follower\b/i.test(String(item.source || ""))).flatMap((item) => (item.bodies || []).map((body) => String(body.body || "").match(/additional (Fire|Cold|Lightning) Damage taken/i)?.[1]).filter(Boolean).map((type) => type[0].toUpperCase() + type.slice(1).toLowerCase())))];
 
-export function resolveCombatStates(modifierTexts = [], state = {}) {
-  const first = resolveCombatStatesOnce(modifierTexts, state);
+// `options.statPool` (unification step 2, slice 2.1b; src/stat-pool.js): under TLI_POOL_STATS=oracle the pass's Effect reads (Crowd Control,
+// Paralysis, Frostbite, Frail, Fervor, Intimidating) and Max Spell Burst observe the record view; nothing here reads it.
+export function resolveCombatStates(modifierTexts = [], state = {}, options = {}) {
+  const first = resolveCombatStatesOnce(modifierTexts, state, options);
   if (!first.deemedRerun) { delete first.deemedRerun; return first; }
-  const second = resolveCombatStatesOnce(modifierTexts, { ...state, deemedCrowdControl: first.deemedRerun });
+  const second = resolveCombatStatesOnce(modifierTexts, { ...state, deemedCrowdControl: first.deemedRerun }, options);
   delete second.deemedRerun;
   return second;
 }
@@ -545,7 +542,9 @@ const felineNumbedHold = (entry) => entry.stage === "combat" && entry.source ===
 // replace the holds it owns on the loop, read only.
 const withDummyHolds = (result, passHolds, crowdControlBy, triggerHolds = null) => Object.defineProperties(result, { passHolds: { value: passHolds, enumerable: false }, crowdControlBy: { value: crowdControlBy, enumerable: false }, triggerHolds: { value: triggerHolds, enumerable: false } });
 
-function resolveCombatStatesOnce(modifierTexts = [], state = {}) {
+function resolveCombatStatesOnce(modifierTexts = [], state = {}, { statPool = null, statReader = null } = {}) {
+  // An Effect family's increased bucket (attr 3401 mod 3) on the record view with the buff record's tags (§3.15 of the step 2 brief).
+  const observeEffect = (site, value, tags) => statPool?.observe("effect", site, value, { list: modifierTexts, query: { mine: tags }, mods: [3], total: "increased", playerBuffs: state.playerBuffs ?? null });
   let deemedRerun = null;
   // The pass's own holds on the dummy (W8 step 3): Frail, the Infiltrations, held Paralysis and Intimidated go on this set as each
   // producer stage completes, and the pass's later readers query it (the result fields stay for TLI_BUFF_SET=off). putCombatHolds puts
@@ -568,6 +567,20 @@ function resolveCombatStatesOnce(modifierTexts = [], state = {}) {
   // The counters outside the lines (a follower skill's Ill Will, a support clause such as Befuddle: state.crowdControlCounters) count too.
   const crowdControlReaders = lines.filter((line) => CROWD_CONTROL_READER.test(line.clean)).length + (Array.isArray(state.crowdControlCounters) ? state.crowdControlCounters.length : 0);
   const values = (pattern, index = 1) => find(pattern).map((line) => num(line.clean.match(pattern)[index]) * (line.multiplier ?? 1));
+  // An Effect family's increased sum at a switched read site (unification step 2, slices 2.16a on; src/effect-lines.js): `legacy()` this module's
+  // own reading; under TLI_POOL_STATS=pool the pass pool's selection of the module's lines (`find`'s list: no derived or resolved line, none the
+  // Sage module owns) by each family's reader, reduced by `reduce(selections)` (the same sum); compared under oracle.
+  let effectList = null;
+  const effectAt = (site, legacy, families, reduce) => {
+    if (!statReader?.statAt) return legacy();
+    effectList ??= lines.filter((line) => !sageOwnedLine(state.heroId, line));
+    return statReader.statAt("effect", site, {
+      legacy,
+      pooled: () => { const picks = families.map((family) => statReader.readLines(family, effectList)); return { value: reduce(picks), readings: picks.flat() }; },
+      legacyReadings: () => families.flatMap((family) => effectLineReadings(family, effectList))
+    });
+  };
+  const pickSum = (picks) => sum(picks.map(({ entry }) => entry.value));
   // Lines that read the dummy's damaging ailments (batch 7 badge fixes, 2026-10-28): "any" counts ailment types or any ailment, the
   // named keys an Ignited / Traumatized / Wilted dummy. The follower's ailment markers (its 1-base Ignite / Wilt / Trauma only marks the
   // dummy) read In calc only with one (src/follower-model.js), as its crowd control does with crowdControlReaders.
@@ -597,7 +610,9 @@ function resolveCombatStatesOnce(modifierTexts = [], state = {}) {
   // Rating is not capped at the Max Fervor Rating of 100 (user-confirmed 2026-10-14: Unmatched Valor's 130 goes past it).
   const fixedFervor = find(PATTERNS.fervorFixed).map((line) => num(line.clean.match(PATTERNS.fervorFixed)[1]));
   const hasFervor = fervorSources.length > 0 || fixedFervor.length > 0;
-  const fervorEffect = sum(values(PATTERNS.fervorEffect));
+  // Slice 2.16d: Fervor, Frail, Intimidating and Numbed Effect from the stat pool's family readers (effectAt).
+  const fervorEffect = effectAt("fervorEffect", () => sum(values(PATTERNS.fervorEffect)), ["effect:fervor"], ([fervor]) => pickSum(fervor));
+  observeEffect("fervorEffect", fervorEffect, [5100201, 5100211]);
   const heldFervorRating = !hasFervor ? 0 : fixedFervor.length ? Math.max(...fixedFervor) : BUFF_VALUES.fervorMax;
   // Centralize part 2 ("Consumes half of current Fervor Rating when hit. -0.8% additional damage per 1 point consumed"). Game recipe
   // 570574 (user decision 2026-10-25, "follow the game recipes"; research/recipe-interpreter-step1-2026-10-25.md §17):
@@ -1100,7 +1115,9 @@ function resolveCombatStatesOnce(modifierTexts = [], state = {}) {
   const frailHeld = buffs ? passSet.holds("Frail") : debuffs.frail, frailOwn = buffs ? passSet.holds("Frail", { by: BY_YOU }) : debuffs.frailOwn;
   // Frail Effect (batch 7): scales the Frail you inflict; a Frail only the follower keeps is its own (as the follower's Paralysis is not
   // scaled by your inflicted Paralysis Effect).
-  const frailEffect = sum(find(PATTERNS.frailEffect).map((line) => num(line.clean.match(PATTERNS.frailEffect)[1]) * (line.multiplier ?? 1)));
+  const frailEffect = effectAt("frailEffect", () => sum(find(PATTERNS.frailEffect).map((line) => num(line.clean.match(PATTERNS.frailEffect)[1]) * (line.multiplier ?? 1))), ["effect:frail"], ([frail]) => pickSum(frail));
+  observeEffect("frailEffect", frailEffect, [5200073]);
+  if (statPool) for (const [type, tag] of [["Fire", 5200074], ["Cold", 5200075], ["Lightning", 5200076]]) observeEffect(`infiltrationEffect:${type}`, infiltrationEffectPercent(modifierTexts, type, { heroId: state.heroId ?? null }), [tag]);
   for (const line of find(PATTERNS.frailEffect)) entry(line, frailOwn, frailOwn ? "scales the Frail you keep on the dummy (game recipe 540757504: Status Effect on Frail)" : frailHeld ? "the Frail on the dummy is the follower's: your Frail Effect does not scale it" : "no Frail source");
   if (frailHeld) derive(`+${round(BUFF_VALUES.frail * (frailOwn ? 1 + frailEffect / 100 : 1))}% additional Spell Damage taken`, "Frail (keyword 10000102)", "Frail on the dummy", true);
   // "+X% additional damage taken by Nearby enemies / enemies in Proximity": Nearby is within 6 m and Proximity within 4 m
@@ -1441,8 +1458,13 @@ function resolveCombatStatesOnce(modifierTexts = [], state = {}) {
     if (value > 0) derive(`+${value}% additional Elemental Damage`, line.source, `${count} Infiltration types`, true);
   }
   // Crowd Control Effect (PATTERNS.crowdControlEffect) joins both Effects; the scale (1 + Effect) is floored at 0.
-  const crowdControlEffect = sum(values(PATTERNS.crowdControlEffect)) + ownBlurShare(state) * sum(values(PATTERNS.crowdControlEffectBlur));
-  const paralysisEffect = Math.max(-100, crowdControlEffect + sum(find(PATTERNS.paralysisEffect).filter((line) => { const hand = line.clean.match(PATTERNS.paralysisEffect)[2]; return !hand || (hand === "Two" ? state.twoHanded : !state.twoHanded); }).map((line) => num(line.clean.match(PATTERNS.paralysisEffect)[1]) * (line.multiplier ?? 1))));
+  // Slice 2.16a: Crowd Control, Paralysis and Frostbite Effect from the stat pool's family readers (effectAt above).
+  const crowdControlEffect = effectAt("crowdControlEffect", () => sum(values(PATTERNS.crowdControlEffect)) + ownBlurShare(state) * sum(values(PATTERNS.crowdControlEffectBlur)), ["effect:crowdControl", "effect:crowdControlBlur"], ([plain, blur]) => pickSum(plain) + ownBlurShare(state) * pickSum(blur));
+  observeEffect("crowdControlEffect", crowdControlEffect, [5100101]);
+  const heldHand = (hand) => !hand || (hand === "Two" ? state.twoHanded : !state.twoHanded);
+  const paralysisEffect = effectAt("paralysisEffect", () => Math.max(-100, crowdControlEffect + sum(find(PATTERNS.paralysisEffect).filter((line) => { const hand = line.clean.match(PATTERNS.paralysisEffect)[2]; return !hand || (hand === "Two" ? state.twoHanded : !state.twoHanded); }).map((line) => num(line.clean.match(PATTERNS.paralysisEffect)[1]) * (line.multiplier ?? 1)))),
+    ["effect:paralysis"], ([paralysis]) => Math.max(-100, crowdControlEffect + pickSum(paralysis.filter(({ entry }) => heldHand(entry.hand)))));
+  observeEffect("paralysisEffect", paralysisEffect, [5100101, 5100111, 5100112]);
   for (const line of find(PATTERNS.paralysisAttacks)) { const active = Boolean(state.attackHits); if (active) debuffs.paralysis = 1; entry(line, active, active ? "Attacks hit the dummy: Paralysis held (duration not sourced; uptime 1, provisional)" : "no modeled Attack hit", { provisional: true }); }
   // A record on trigger 1000030 (882870: "… on hit" in its text, "dealing damage" 5001160 on the row) also fires on your DoT's damage (wiring
   // audit W2 gap 4, 2026-11-03); one on 1000033 needs your hits.
@@ -1680,7 +1702,8 @@ function resolveCombatStatesOnce(modifierTexts = [], state = {}) {
   // Frostbite here, the character's: every skill and item line of the character pools into one rating and one effect (a unit's
   // Frostbite, not a per-skill one), and Minions' Frostbite lines are not read (the maxFrostbite reader skips them). With a
   // single unit nothing is overwritten, so the rule changes no figure.
-  const frostbiteEffect = Math.max(-100, sum(values(PATTERNS.frostbiteEffect)) + crowdControlEffect);
+  const frostbiteEffect = effectAt("frostbiteEffect", () => Math.max(-100, sum(values(PATTERNS.frostbiteEffect)) + crowdControlEffect), ["effect:frostbite"], ([frostbite]) => Math.max(-100, pickSum(frostbite) + crowdControlEffect));
+  observeEffect("frostbiteEffect", frostbiteEffect, [5100101, 5100008]);
   // "+X% additional Frostbite Effect" (First Flake of Strange Snow's −50%; B3): its own multiplier on (1 + Frostbite Effect).
   const frostbiteEffectAdditional = values(PATTERNS.frostbiteEffectAdditional).reduce((product, value) => product * Math.max(0, 1 + value / 100), 1);
   // Read by Homing Frost Bolt's Alternate Spacetime effect (src/youga-ultimate-one.js).
@@ -2073,7 +2096,8 @@ function resolveCombatStatesOnce(modifierTexts = [], state = {}) {
       const reason = !source.active ? source.off : addedLines.length ? `the dummy is Intimidated (${source.how}): it carries Wings of Light's added base effect (see that line)` : "Intimidated's own effects act only at Low Life (game buff 35063); the training dummy never loses Life";
       entry(source.line, source.active && addedLines.length > 0, reason, { enemyDebuff: true, status: !source.active ? "Inactive" : addedLines.length ? "In calc" : "Not on dummy" });
     }
-    const intimidatingEffect = sum(values(PATTERNS.intimidatingEffect));
+    const intimidatingEffect = effectAt("intimidatingEffect", () => sum(values(PATTERNS.intimidatingEffect)), ["effect:intimidating"], ([intimidating]) => pickSum(intimidating));
+    observeEffect("intimidatingEffect", intimidatingEffect, [5100212]);
     for (const line of addedLines) {
       const match = line.clean.match(PATTERNS.intimidatedAdded);
       const perType = num(match[1]) * (line.multiplier ?? 1), cap = num(match[2]);
@@ -2264,7 +2288,10 @@ function resolveCombatStatesOnce(modifierTexts = [], state = {}) {
   // The Max Spell Burst a Spell Burst consumes (record 162938320: gate |Δ Spell Burst Charge| ≥ P1 on the consume, trigger 1000303):
   // the build's lines plus Bing's Multi-Coupling Equation stacks (record 53529464, attr 6361 flat), the figure the hit model reads
   // (src/bing-traits.js creative.maxSpellBurst). Before (10 T claim audit, 2026-11-09) Squidnova read the lines alone (3 for 4).
-  const maxSpellBurst = Number.isFinite(state.bing?.creative?.maxSpellBurst) ? state.bing.creative.maxSpellBurst : maxSpellBurstTotal(modifierTexts);
+  // Slice 2.2: the lines' total from the pass pool's selection under TLI_POOL_STATS=pool (`statReader`), compared under oracle; Bing's
+  // creative value stays outside the pool (a model value).
+  const maxSpellBurst = Number.isFinite(state.bing?.creative?.maxSpellBurst) ? state.bing.creative.maxSpellBurst : statReader ? statReader.maxSpellBurstAt("combatStates", modifierTexts) : maxSpellBurstTotal(modifierTexts);
+  statPool?.observe("maxSpellBurst", "combatStates", maxSpellBurst, { list: modifierTexts, mods: [1, 4, 5], total: "final", playerBuffs: state.playerBuffs ?? null, ...(Number.isFinite(state.bing?.creative?.maxSpellBurst) ? { note: "Bing's creative value overrides the lines" } : {}) });
   for (const line of find(PATTERNS.squidGain)) {
     const threshold = num(line.clean.match(PATTERNS.squidGain)[1]);
     const effect = sum(values(PATTERNS.squidEffect)), spell = sum(values(PATTERNS.squidDamage)), burst = sum(values(PATTERNS.squidBurst));
@@ -2350,7 +2377,12 @@ function resolveCombatStatesOnce(modifierTexts = [], state = {}) {
   const numbedBase = (ownNumbed ? find(PATTERNS.numbedBase).map((line) => num(line.clean.match(PATTERNS.numbedBase)[1]))[0] : null) ?? BUFF_VALUES.numbedPerStack;
   // + a supported skill's time-averaged crit buff on the Numbed it inflicts (Thunder Spike: Tremble; src/crit-numbed-buff.js,
   // state.numbedEffectBuffs from src/planner.js; 2026-10-14, provisional): the dummy keeps the stronger Numbed.
-  const numbedEffect = sum(values(PATTERNS.numbedEffect)) + (state.numbedEffectBuffs || []).reduce((total, buff) => total + (Number(buff.value) || 0), 0);
+  // The supported skills' crit buffs on Numbed (state.numbedEffectBuffs, src/crit-numbed-buff.js: model writes) are the site's "numbedBuffs" layer.
+  const numbedBuffsLegacy = state.numbedEffectBuffs || [];
+  statReader?.register?.("effect", "numbedBuffs", [...numbedBuffsLegacy], { key: "numbedEffect" });
+  const numbedEffect = effectAt("numbedEffect", () => sum(values(PATTERNS.numbedEffect)) + (state.numbedEffectBuffs || []).reduce((total, buff) => total + (Number(buff.value) || 0), 0), ["effect:numbed"],
+    ([numbed]) => pickSum(numbed) + statReader.read("effect", { layers: ["numbedBuffs"], key: "numbedEffect" }).items.reduce((total, buff) => total + (Number(buff.value) || 0), 0));
+  observeEffect("numbedEffect", numbedEffect, [5100009]);
   // The revived Numbed family as the dummy's only Numbed source (game affix 16227245, buff 170; chunk 2, 2026-11-01): every Nth Lightning
   // damage event, gated by the Interval, adds M stacks of 2 s × (1 + Numbed Duration), each on its own timer, so
   // min(10, M × min(events/s ÷ N, 1 ÷ Interval) × duration). Lightning hits are the events modeled (a Lightning DoT tick would count too,

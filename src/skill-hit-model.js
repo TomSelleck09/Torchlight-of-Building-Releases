@@ -10,6 +10,7 @@ import { luckyRollFraction } from "./lucky-damage.js";
 import { wholePercentRoll } from "./whole-percent-roll.js";
 import { finisherAmplificationPercent, CONSUMED_COMBO_POINTS, comboPointState, comboExtraState, expectedConsumedWithCritPoints, finisherConsumedPoints, finisherChargeInstances, MAX_COMBO_POINTS_DEFAULT, comboCountFromPoints } from "./combo-points.js";
 import { doubleDamageForSkill } from "./double-damage.js";
+import { sharedComboSequence } from "./combo-shared-sequence.js";
 import { skillLevelDamageMultiplier } from "./engine.js";
 import { supportEffectsFor, projectileQuantityFalloff, allElementalState, movementChargeShare, BASE_PLAYER_MOVE_SPEED } from "./support-effects.js";
 import { setupEventTagIds, skillTagsWithSupportChanges } from "./support-compatibility.js";
@@ -33,12 +34,15 @@ import { applyBatch5ProfileEdits } from "./support-hit-count-batch5.js";
 import { applyBatch6SentryEdits } from "./minion-sentry-batch6.js";
 import { applyFocusSpeed } from "./focus-speed.js";
 import { reboundState } from "./ice-lances-rebound.js";
-import { maxChanneledStacksLine, classifyChannelLine } from "./channeled-stack-lines.js";
-import { intakeMode, createLineIntake, shadowCall, shadowPerStackFacts, shadowPartQueries, selectPerStackRecords, selectTriggeredItems } from "./line-intake.js";
+import { maxChanneledStacksLine, classifyChannelLine, maxChanneledStacksReadings, maxChanneledStacksSources } from "./channeled-stack-lines.js";
+import { statAt } from "./stat-pool.js";
+import { intakeMode, createLineIntake, shadowCall, shadowPerStackFacts, shadowPartQueries, selectPerStackRecords, selectTriggeredItems, canonical } from "./line-intake.js";
 import { SPELL_BURST_USE_GAIN, spellBurstUseGainLines, spellBurstRefillWalk } from "./spell-burst-refill.js";
 import { landingEvents, oncePerFrameWalk, onceGateFrames, spellBurstExtraCastSpacing, useSchedule } from "./once-per-frame.js";
 import { mergeRotationTurns } from "./rotating-buffs.js";
 import { steepStrikeTriggerRate } from "./main-skill-retriggers.js";
+// Slice 3.7 (unification step 3): the hit's own speed and crit as terms and reducers, through the pass pool with a handle.
+import { hitLevelReading, hitSpeedTerms, reduceHitSpeedTerms, reduceHitAlternatingPool, hitCritTerms, reduceHitCritTerms, hitSequenceSpeedTerms, reduceHitSequenceSpeedTerms, sequenceSpeedAggregates, taggedCritPartsOf, HIT_LEVEL_UNMARKED } from "./hit-level-terms.js";
 
 // Generic spell-hit engine (profile kind "hit", engine "skill-hit"; src/skill-hit-profiles.js).
 //
@@ -619,7 +623,7 @@ export function movementFocusProfile(profile, moveSpeed) {
   return { ...profile, focus: { ...profile.focus, pointsPerSecond }, useModel: { ...profile.useModel, usesPerSecond, firstUseSeconds: pointsPerSecond > 0 ? perUse / pointsPerSecond : Infinity, note } };
 }
 
-export function calculateSkillHit({ fervor = null, prebuiltSelfBuffs = true, luckyDamageRolls = 1, luckyState = null, deterioration = null, setup, profile, modifierTexts = [], castSpeed = { factor: 1, sources: [] }, attackSpeed = null, weapon = null, crit = {}, auraEntries = [], aim = null, intelligenceAdditionalPercent = 0, intelligenceSource = null, mainStatPoints = null, target = {}, targetCursed = false, targetCurseCount = 0, enemyAilments = null, extraTaken = [], windows = [5, 20], nearTarget = true, multistrikeEffects = null, extraCritOnly = [], movedRecently = true, multistrikeEventsPerSecond = null, heroEffects = null, triggeredSkillAdditional = [], tangleSkill = false, extraTriggeredUses = null, takenConversion = null, frameSnap = false, damageToLife = null, burstChargeTrigger = null, recipeState = null, boardSkillNames = null, movementSpeedPercent = 0, moveSpeed = null, projectileQuantityFixed = false, tagSpeedLines = [], attributePool = null, measuredDealtTypes = null, spellTagOnAttack = false, rotation = null, projectileHits = null, isMainSkill = null, spellBurstUseStreams = null, deteriorationShared = null, attackSpeedToChargePool = null, steepStrikeTrigger = null, steepTriggerOtherCasts = null, lineIntake = null } = {}) {
+export function calculateSkillHit({ fervor = null, prebuiltSelfBuffs = true, luckyDamageRolls = 1, luckyState = null, deterioration = null, setup, profile, modifierTexts = [], castSpeed = { factor: 1, sources: [] }, attackSpeed = null, weapon = null, crit = {}, auraEntries = [], aim = null, intelligenceAdditionalPercent = 0, intelligenceSource = null, mainStatPoints = null, target = {}, targetCursed = false, targetCurseCount = 0, enemyAilments = null, extraTaken = [], windows = [5, 20], nearTarget = true, multistrikeEffects = null, extraCritOnly = [], movedRecently = true, multistrikeEventsPerSecond = null, heroEffects = null, triggeredSkillAdditional = [], tangleSkill = false, extraTriggeredUses = null, takenConversion = null, frameSnap = false, damageToLife = null, burstChargeTrigger = null, recipeState = null, boardSkillNames = null, movementSpeedPercent = 0, moveSpeed = null, projectileQuantityFixed = false, tagSpeedLines = [], attributePool = null, measuredDealtTypes = null, spellTagOnAttack = false, rotation = null, projectileHits = null, isMainSkill = null, spellBurstUseStreams = null, deteriorationShared = null, attackSpeedToChargePool = null, steepStrikeTrigger = null, steepTriggerOtherCasts = null, comboShared = null, lineIntake = null, statPool = null, statReader = null, speedPool = null } = {}) {
   // A Focus skill that gains its Focus Pts per metre moved (Thunder Focus) at the player's movement speed (user decision 2026-11-10).
   profile = movementFocusProfile(profile, moveSpeed);
   // The Main Skill is the planner's Main Skill (isMainSkill, from src/planner.js resolvedMain; 2026-11-15): every active-slot skill of a
@@ -693,6 +697,16 @@ export function calculateSkillHit({ fervor = null, prebuiltSelfBuffs = true, luc
     // Thunder Slash +20%) is part of the Multistrike chance like any other line (6 T Corrosive Throw audit G4, 2026-11-20: the panel's 399%).
     effects: { ...supportsRaw.effects, multistrike: [...supportsRaw.effects.multistrike, ...passive.multistrike, ...(profile.ownMultistrikeChancePercent ? [{ kind: "chance", value: profile.ownMultistrikeChancePercent, source: `${profile.name} (skill text)`, text: `+${profile.ownMultistrikeChancePercent}% Multistrike Chance for this skill (record 668630: field 2006240 on this skill)` }] : [])], quantity: [...supportsRaw.effects.quantity, ...passive.quantity] }
   };
+  // Slice 3.7 (src/hit-level-terms.js): each speed, crit and Multistrike sequence line's producer layer, set where it is pushed (a Map: no
+  // field is added to a line, which the result echoes). Read only with a handle (`speedPool`, TLI_POOL_SPEED=pool / oracle).
+  const hitLevelLayer = new Map();
+  const markHitLevel = (lines, layer) => { for (const line of lines) hitLevelLayer.set(line, layer); return lines; };
+  const markHitLevelOne = (line, layer) => { hitLevelLayer.set(line, layer); return line; };
+  const hitLevelLayerOf = (line) => hitLevelLayer.get(line) ?? HIT_LEVEL_UNMARKED;
+  markHitLevel(supportsRaw.castSpeed, "support"); markHitLevel(auraTagSpeed, "auraBuff");
+  markHitLevel(supportsRaw.critRating, "support"); markHitLevel(auraTagCrit, "auraBuff");
+  markHitLevel(supportsRaw.effects.multistrike, "support"); markHitLevel(passive.multistrike, "line");
+  markHitLevel(supports.effects.multistrike.slice(supportsRaw.effects.multistrike.length + passive.multistrike.length), "model");
   notes.push(...supports.notes);
   // The tagged attribute pool (W9 step 3; src/attribute-pool-hit.js), TLI_POOL_HIT=pool: the lines' hit readings, the supports' damage,
   // crit, cooldown and penetration lines and the typed taken lines go in as writes; each part reads them by its query (the skill's tags,
@@ -715,6 +729,12 @@ export function calculateSkillHit({ fervor = null, prebuiltSelfBuffs = true, luc
     if (hitPool) { const read = hitPool.critRating(); return { flat: read.base, percent: read.increased, additionalFactor: read.additionalFactor }; }
     return { flat: sum(supports.critRating.filter((line) => line.kind === "ratingFlat")), percent: sum(supports.critRating.filter((line) => line.kind === "ratingPercent")), additionalFactor: product(supports.critRating.filter((line) => line.kind === "ratingAdditional")) };
   };
+  // Slice 3.7 (src/hit-level-terms.js hitCritTerms): an attack hit's crit rating, (weapon + flat + (support flat + tagged flat)) × (1 +
+  // (increased + (support % + tagged %)) / 100) × Π support additional, clamped at 0: its terms (the weapon model's crit, `base`, with a
+  // hand's weapon rating per hand; the supports' and Auras' crit lines; the tag-scoped lines) and today's reducer; with a handle
+  // (TLI_POOL_SPEED=pool / oracle) each line's part through the pass pool by producer, read back, checked and reduced. Read at the hit
+  // (supportCrit), each hand and the Combo cast crit chance (hitLevel:crit, hitLevel:crit:hand, hitLevel:crit:combo).
+  const attackCritRating = (site, base, weaponRating, tagged, part = null) => hitLevelReading(speedPool, "critRating", site, { inputs: { weaponRating, flatRating: base.flatRating, increasedRatingPercent: base.increasedRatingPercent, supportLines: supports.critRating, own: supportCritSums(), tagged, taggedParts: tagged === crit.taggedCrit ? taggedCritPartsOf(tagged) : null, layerOf: hitLevelLayerOf }, termsOf: hitCritTerms, reduce: reduceHitCritTerms, part }).rating;
   // Steep Strike chance (Slash-Strike skills; steepStrikeState above).
   const steepStrike = steepStrikeState({ profile, supportLines: supportsRaw.effects.steepStrike || [], passiveLines: passive.steepStrike || [], shotgunEffect: profile?.steepStrike ? shotgunEffectGrant({ setup, modifierTexts, tags: [...scopeTags] }) : null });
   if (steepStrike) notes.push(steepStrike.fromChance
@@ -764,50 +784,54 @@ export function calculateSkillHit({ fervor = null, prebuiltSelfBuffs = true, luc
   // A compound "Min …, and Max …" line (Impermanence) is read as its two lines (src/skill-hit-lines.js splitHitLineText).
   // Recipe step 3 (2026-10-25, research/recipe-interpreter-step1-2026-10-25.md §15): each line's game recipe gives its reading
   // (src/recipe-hit-layers.js hitLineFromFacts, in classifyHitLine's shape); the text reading stays where the recipe cannot place the
-  // line (planner-made lines, hero-trait lines, runtime-scaled writes). TLI_HIT_PATH=text (TLI_SPEED_PATH=text for the Cooldown
-  // Recovery Speed lines) restores the text readers.
-  // The line intake (src/line-intake.js, TLI_POOL_INTAKE): "call" this loop reads each part itself; "shadow" (slice 1b) the pass's
-  // intake (or a local one of this call's list) reads every part beside the legacy reading, which still drives everything, and each reading
-  // is compared (a difference goes to lineIntakeShadowReport()); "pass" (slice 2a; the default since slice 6) each part's channel readings and `parsed` come from the
-  // intake (memoised per pass), read with this call's state and this call's resolved-into set (its own list, the hero extras included).
-  // The part objects, the ledger entries and the pool writes are still made per call, in the same order (scripts/hit-pool-trace.mjs).
+  // line (planner-made lines, hero-trait lines, runtime-scaled writes). TLI_HIT_PATH=text restores the text readers (the Cooldown
+  // Recovery Speed lines always read the recipe: the TLI_SPEED_PATH toggle was retired in slice 3.10).
+  // The line intake (src/line-intake.js, TLI_POOL_INTAKE): each part's channel readings and `parsed` come from the intake (memoised per
+  // pass), read with this call's state and this call's resolved-into set (its own list, the hero extras included); the part objects, the
+  // ledger entries and the pool writes are still made per call, in the same order (scripts/hit-pool-trace.mjs against its d8508e7 golden).
+  // "pass" (slice 2a; the default since slice 6) and "shadow" (an audit) both drive from the intake; in "shadow" the direct reading
+  // (maxChanneledStacksLine, classifyChannelLine, classifyHitLine, hitRecipeReader → hitLineFromFacts → pickHitReading) is also computed
+  // here, as the comparator only, and each part is compared (a difference goes to lineIntakeShadowReport(): a stale or mutated memo shows).
+  // "call" (this loop reading each part itself) was retired in step 2's slice 2.0c (2026-11-26).
   const lineIntakeMode = intakeMode();
-  const callIntake = lineIntakeMode === "call" ? null : lineIntake ?? createLineIntake({ lines: modifierTexts });
-  const intakeCallState = callIntake ? { targetCursed, enemyAilments, recipeState, resolvedInto: callIntake.resolvedIntoSet(modifierTexts) } : null;
-  const passRead = lineIntakeMode === "pass" ? callIntake.readerFor(intakeCallState) : null;
-  const readRecipe = !passRead && anyHitRecipeMode() ? hitRecipeReader(modifierTexts) : null;
+  const callIntake = lineIntake ?? createLineIntake({ lines: modifierTexts });
+  const intakeCallState = { targetCursed, enemyAilments, recipeState, resolvedInto: callIntake.resolvedIntoSet(modifierTexts) };
+  const passRead = callIntake.readerFor(intakeCallState);
   const shadow = lineIntakeMode === "shadow" ? shadowCall(callIntake, intakeCallState, setup?.setupKey ?? profile?.name ?? null) : null;
+  const readRecipe = shadow && anyHitRecipeMode() ? hitRecipeReader(modifierTexts) : null;
   // A compound part's original line and index (the intake's memo key).
-  const partOrigin = passRead ? new Map() : null;
-  for (const line of modifierTexts.flatMap((item) => { const parts = splitHitLineText(item.text); return parts.length > 1 ? parts.map((text, index) => { const part = { ...item, text, compoundText: item.text }; shadow?.register(part, item, index); partOrigin?.set(part, [item, index]); return part; }) : [item]; })) {
+  const partOrigin = new Map();
+  for (const line of modifierTexts.flatMap((item) => { const parts = splitHitLineText(item.text); return parts.length > 1 ? parts.map((text, index) => { const part = { ...item, text, compoundText: item.text }; shadow?.register(part, item, index); partOrigin.set(part, [item, index]); return part; }) : [item]; })) {
     // Traced pool: a line resolved from a conversion line (its per-stat value) is read through the conversion record instead.
     if (tracedLines.size && line.derivedFrom && tracedLines.has(lineKeyOf(line.source, line.derivedFrom))) continue;
-    const intakeRead = passRead ? passRead(...(partOrigin.get(line) ?? [line, 0])) : null;
-    const shadowRead = shadow ? shadow.begin(line) : null;
+    const intakeRead = passRead(...(partOrigin.get(line) ?? [line, 0]));
+    const shadowRead = shadow ? shadow.begin(line, intakeRead) : null;
     if (shadowRead) shadow.check(shadowRead, line, "partText", line.text);
     // The ring's "+N Max Channeled Stacks when equipped in the left / right Ring slot" counts from that slot only (2026-11-12,
     // src/channeled-stack-lines.js; the plain wording is classifyChannelLine's).
-    const ringStacks = channel ? (intakeRead ? intakeRead.channel.ringStacks : maxChanneledStacksLine(line)) : null;
-    if (shadowRead && channel) shadow.check(shadowRead, line, "ringStacks", ringStacks);
+    const ringStacks = channel ? intakeRead.channel.ringStacks : null;
+    if (shadowRead && channel) shadow.check(shadowRead, line, "ringStacks", maxChanneledStacksLine(line));
     if (ringStacks?.ringSlot) { if (ringStacks.active) channelLines.push({ kind: "maxStacks", value: ringStacks.value * (line.multiplier ?? 1), source: line.source, text: line.text, origin: line.origin }); continue; }
-    const channelParsed = channel ? (intakeRead ? intakeRead.channel.channelParsed : classifyChannelLine(line.text)) : null;
-    if (shadowRead && channel) shadow.check(shadowRead, line, "channelParsed", channelParsed);
+    const channelParsed = channel ? intakeRead.channel.channelParsed : null;
+    if (shadowRead && channel) shadow.check(shadowRead, line, "channelParsed", classifyChannelLine(line.text));
     if (channelParsed) { channelLines.push({ ...channelParsed, source: line.source, text: line.text, ...(line.compoundText ? { compoundText: line.compoundText } : {}), origin: line.origin, value: channelParsed.value * (line.multiplier ?? 1) }); continue; }
     // A skill with no channel: the per-additional-max-stack lines still apply (records 328531744 / 996307264: node 114 from field 20060502
     // with no tag, so any skill's damage; 2026-11-20, 15 T Split Shot audit G4). "+X% damage for Channeled Skills" stays a channel line.
-    const stackParsed = channel ? null : intakeRead ? intakeRead.channel.stackParsed : classifyChannelLine(line.text);
-    if (shadowRead && !channel) shadow.check(shadowRead, line, "stackParsed", stackParsed);
+    const stackParsed = channel ? null : intakeRead.channel.stackParsed;
+    if (shadowRead && !channel) shadow.check(shadowRead, line, "stackParsed", classifyChannelLine(line.text));
     if (stackParsed && (stackParsed.kind === "perStackIncreased" || stackParsed.kind === "perStackAdditional")) { channelLines.push({ ...stackParsed, source: line.source, text: line.text, ...(line.compoundText ? { compoundText: line.compoundText } : {}), origin: line.origin, value: stackParsed.value * (line.multiplier ?? 1) }); continue; }
-    const textParsed = intakeRead ? intakeRead.textParsed : classifyHitLine(line.text, { targetCursed, enemyAilments });
-    const recipeFacts = intakeRead ? intakeRead.recipeFacts : readRecipe ? readRecipe(line) : undefined;
-    const recipeParsed = intakeRead ? intakeRead.recipeParsed : readRecipe ? hitLineFromFacts(recipeFacts, textParsed, recipeState) : undefined;
-    const parsed = intakeRead ? intakeRead.parsed : pickHitReading(textParsed, recipeParsed);
+    const parsed = intakeRead.parsed;
     if (shadowRead) {
+      // The direct reading, the comparator only (nothing below reads it).
+      const textParsed = classifyHitLine(line.text, { targetCursed, enemyAilments });
+      const recipeFacts = readRecipe ? readRecipe(line) : undefined;
+      const recipeParsed = readRecipe ? hitLineFromFacts(recipeFacts, textParsed, recipeState) : undefined;
+      const direct = pickHitReading(textParsed, recipeParsed);
       shadow.check(shadowRead, line, "textParsed", textParsed);
       shadow.check(shadowRead, line, "recipeFacts", recipeFacts);
       shadow.check(shadowRead, line, "recipeParsed", recipeParsed);
-      shadow.check(shadowRead, line, "parsed", parsed);
-      shadow.check(shadowRead, line, "sourceKind", !parsed ? null : parsed.recipe ? "recipe" : (line.lineEffect || ["derived", "follower", "buff"].includes(line.origin)) ? "model" : "text");
+      shadow.check(shadowRead, line, "parsed", direct);
+      shadow.check(shadowRead, line, "sourceKind", !direct ? null : direct.recipe ? "recipe" : (line.lineEffect || ["derived", "follower", "buff"].includes(line.origin)) ? "model" : "text");
     }
     if (!parsed) continue;
     const scaled = (value) => value * (line.multiplier ?? 1);
@@ -858,8 +882,9 @@ export function calculateSkillHit({ fervor = null, prebuiltSelfBuffs = true, luc
 
   // Slice 4c (TLI_POOL_INTAKE=pass; src/line-intake.js selectPerStackRecords): the per-stack entries' selection and values from the held
   // per-stack records the hit query admits (field 2006050, slice 4a's fact), matched one to one to this call's per-stack lines; the entries
-  // keep their place, text and rounding. null (call mode, no pool, or a selection that is not today's) keeps today's reading.
-  const perStackPick = (additionalMaxStacks) => (lineIntakeMode === "pass" && hitPool ? selectPerStackRecords({ hitPool, modifierTexts, channelLines, additionalMaxStacks }) : null);
+  // keep their place, text and rounding. null (no pool, or a selection that is not today's) keeps today's reading. Pass and shadow alike
+  // (slice 2.0c).
+  const perStackPick = (additionalMaxStacks) => (hitPool ? selectPerStackRecords({ hitPool, modifierTexts, channelLines, additionalMaxStacks }) : null);
   const perStackValue = (pick, line, today) => (pick ? pick.get(line) : today);
   // Channel stacks (channel skills): base max from the Split struct + supports + build lines; the channel is held at
   // max stacks (own buffs pre-built), so per-stack cadences read the full count. The skill's own and the build's
@@ -867,7 +892,14 @@ export function calculateSkillHit({ fervor = null, prebuiltSelfBuffs = true, luc
   const channelState = (() => {
     if (!channel) return null;
     const base = profile.channel?.baseMaxStacks ?? 5;
-    const sources = [...supports.maxStacks, ...channelLines.filter((line) => line.kind === "maxStacks").map((line) => ({ source: line.source, text: line.text, value: line.value }))];
+    // Slice 2.3 (TLI_POOL_STATS=pool; src/stat-pool.js): the lines' part from the pass pool's selection of this call's list (its traced lines
+    // skipped, as the loop skips them), compared under oracle; pool mode keeps the loop's own list where the two differ (a compound line).
+    const loopStacks = () => channelLines.filter((line) => line.kind === "maxStacks").map((line) => ({ source: line.source, text: line.text, value: line.value }));
+    const notTraced = (line) => !(tracedLines.size && line?.derivedFrom && tracedLines.has(lineKeyOf(line.source, line.derivedFrom)));
+    const lineStacks = statAt(statReader, "maxChanneledStacks", `skillHit:channel:${setup?.setupKey ?? profile?.name ?? "?"}`, { legacy: loopStacks,
+      pooled: () => { const readings = statReader.readLines("maxChanneledStacks", modifierTexts, { filter: notTraced }); return { value: maxChanneledStacksSources(readings), readings }; },
+      guard: (out) => canonical(out.value) === canonical(loopStacks()) });
+    const sources = [...supports.maxStacks, ...lineStacks];
     const maxStacks = base + sum(sources);
     const additionalMaxStacks = Math.max(0, maxStacks - base);
     const pick = perStackPick(additionalMaxStacks);
@@ -883,13 +915,25 @@ export function calculateSkillHit({ fervor = null, prebuiltSelfBuffs = true, luc
   // channelState stays null (other readers take it as "this skill channels"). Hits only, as on a channel skill.
   const stackLineState = (() => {
     if (channel || !channelLines.length) return null;
-    const sources = [...supports.maxStacks, ...modifierTexts.map((line) => { const read = maxChanneledStacksLine(line); return read?.active ? { source: line.source, text: line.text, value: read.value * (line.multiplier ?? 1) } : null; }).filter(Boolean)];
+    // Slice 2.3 (TLI_POOL_STATS=pool; src/stat-pool.js): the lines' part from the pass pool's selection of this call's list, compared under oracle.
+    const lineStacks = statAt(statReader, "maxChanneledStacks", `skillHit:stackLines:${setup?.setupKey ?? profile?.name ?? "?"}`, {
+      legacy: () => modifierTexts.map((line) => { const read = maxChanneledStacksLine(line); return read?.active ? { source: line.source, text: line.text, value: read.value * (line.multiplier ?? 1) } : null; }).filter(Boolean),
+      pooled: () => { const readings = statReader.readLines("maxChanneledStacks", modifierTexts); return { value: maxChanneledStacksSources(readings), readings }; },
+      legacyReadings: () => maxChanneledStacksReadings(modifierTexts) });
+    const sources = [...supports.maxStacks, ...lineStacks];
     const additionalMaxStacks = Math.max(0, sum(sources));
     const pick = perStackPick(additionalMaxStacks);
     const increased = channelLines.filter((line) => line.kind === "perStackIncreased").map((line) => ({ source: line.source, text: `${line.text} (${additionalMaxStacks} additional)`, origin: line.origin, value: perStackValue(pick, line, line.value * additionalMaxStacks), category: "Increased damage" }));
     const additional = channelLines.filter((line) => line.kind === "perStackAdditional").map((line) => ({ source: line.source, text: `${line.text} (${additionalMaxStacks} additional)`, origin: line.origin, value: perStackValue(pick, line, line.value * additionalMaxStacks / line.per), category: "Additional damage" }));
     return { additionalMaxStacks, sources, increased: increased.filter((line) => line.value !== 0), additional: additional.filter((line) => line.value !== 0) };
   })();
+  // Oracle (TLI_POOL_STATS=oracle; unification step 2, slice 2.1b, src/stat-pool.js): this call's Max Channeled Stacks (the stacks above the
+  // base: the setup's support stacks, model entries with no line, and this call's lines) against the record view's field 2006050.
+  if (statPool && (channelState || stackLineState)) {
+    const supportSources = new Set(supports.maxStacks);
+    const sources = (channelState || stackLineState).sources;
+    statPool.observe("maxChanneledStacks", `skillHit:${setup?.setupKey ?? profile?.name ?? "?"}`, sum(sources), { list: modifierTexts, mods: [1], entries: sources.map((item) => ({ ...item, mod: 1, ...(supportSources.has(item) ? { model: true } : {}) })) });
+  }
   // Slice 4a shadow (TLI_POOL_INTAKE=shadow; src/line-intake.js shadowPerStackFacts): the held per-stack records evaluated with this call's
   // stacks above the base as a fact, against the entries above. A side channel: nothing here reads it.
   if (shadow && hitPool) shadowPerStackFacts({ hitPool, modifierTexts, channelLines, additionalMaxStacks: channelState?.additionalMaxStacks ?? stackLineState?.additionalMaxStacks ?? 0, label: setup?.setupKey ?? profile?.name ?? null });
@@ -911,13 +955,13 @@ export function calculateSkillHit({ fervor = null, prebuiltSelfBuffs = true, luc
   // (best case); whether it covers only the repeat attacks is not sourced (provisional).
   const multistrikeSpeedLines = canMultistrike ? modifierTexts.flatMap((line) => {
     const match = normalizePercentageText(String(line.text || "")).replace(/\s+/g, " ").trim().match(MULTISTRIKE_SPEED_LINE);
-    return match ? [{ source: line.source, text: `${line.text} (${profile.name} can Multistrike; whole sequence, provisional)`, origin: line.origin, value: Number(match[1]) * (line.multiplier ?? 1), additional: Boolean(match[2]) }] : [];
+    return match ? [markHitLevelOne({ source: line.source, text: `${line.text} (${profile.name} can Multistrike; whole sequence, provisional)`, origin: line.origin, value: Number(match[1]) * (line.multiplier ?? 1), additional: Boolean(match[2]) }, "line")] : [];
   }) : [];
   // Dual Onslaught (gear affix batch C, provisional; game affix 381754400): while Dual Wielding the supported skill's casts alternate,
   // the 1st taking "+X% Attack and Cast Speed", the 2nd "+Y% additional damage". The use interval averages the two casts' (an
   // equivalent increased-speed line: the harmonic mean of the two speed pools), and the damage is +Y% on half the casts.
   // A tag-scoped buff speed (Archery Bond): on a skill with every tag of the line, in the increased pool; the Attack line needs the Attack tag, so it never reaches a cast.
-  for (const line of tagSpeedLines) if (line.tags.every((tag) => skillTags.has(tag))) supports.castSpeed.push({ source: line.source, text: line.text, value: line.value, additional: false });
+  for (const line of tagSpeedLines) if (line.tags.every((tag) => skillTags.has(tag))) supports.castSpeed.push(markHitLevelOne({ source: line.source, text: line.text, value: line.value, additional: false }, "empowerBuff"));
   // Bladerunner's Movement Speed share on a Mobility skill (MOBILITY_MOVEMENT_SHARE_LINE above): increased speed, and increased Cooldown Recovery Speed.
   if (skillTags.has("Mobility") && movementSpeedPercent) for (const line of modifierTexts) {
     const match = normalizePercentageText(String(line.text ?? "")).trim().match(MOBILITY_MOVEMENT_SHARE_LINE);
@@ -925,11 +969,11 @@ export function calculateSkillHit({ fervor = null, prebuiltSelfBuffs = true, luc
     const share = Number(match[1]) * (line.multiplier ?? 1), value = round(share * movementSpeedPercent / 100), cooldownShare = /^Cooldown/i.test(match[2]);
     const text = `+${value}% ${cooldownShare ? "Cooldown Recovery Speed" : speedType === "attack-speed" ? "Attack Speed" : "Cast Speed"} for this Mobility skill: ${round(share)}% of +${round(movementSpeedPercent)}% Movement Speed (game recipe ${cooldownShare ? 256691184 : 970091904})`;
     if (cooldownShare) supports.cooldown.push({ source: line.source, text, value, additional: false });
-    else if (speedType === "attack-speed" || speedType === "cast-speed") supports.castSpeed.push({ source: line.source, text, value, additional: false });
+    else if (speedType === "attack-speed" || speedType === "cast-speed") supports.castSpeed.push(markHitLevelOne({ source: line.source, text, value, additional: false }, "line"));
   }
   if (speedType === "attack-speed" && MOVEMENT_ATTACK_SPEED_SKILLS.has(profile.name) && movementSpeedPercent > 0) {
     const value = round(Math.min(MOVEMENT_ATTACK_SPEED.capPercent, movementSpeedPercent * MOVEMENT_ATTACK_SPEED.sharePercent / 100));
-    supports.castSpeed.push({ source: `${profile.name}: Movement Speed share`, text: `+${value}% additional Attack Speed for this skill: ${MOVEMENT_ATTACK_SPEED.sharePercent}% of +${round(movementSpeedPercent)}% Movement Speed, up to +${MOVEMENT_ATTACK_SPEED.capPercent}% (game recipe 811059904)`, value, additional: true });
+    supports.castSpeed.push(markHitLevelOne({ source: `${profile.name}: Movement Speed share`, text: `+${value}% additional Attack Speed for this skill: ${MOVEMENT_ATTACK_SPEED.sharePercent}% of +${round(movementSpeedPercent)}% Movement Speed, up to +${MOVEMENT_ATTACK_SPEED.capPercent}% (game recipe 811059904)`, value, additional: true }, "model"));
   }
   const alternating = (supports.effects.alternating || []).filter((line) => line.status === "Provisional" || line.status === "In calc");
   const alternatingSpeed = sum(alternating.filter((line) => line.kind === "speed"));
@@ -938,24 +982,29 @@ export function calculateSkillHit({ fervor = null, prebuiltSelfBuffs = true, luc
   let speedWritten = 0;
   const writeSpeed = () => { if (!hitPool) return; hitPool.addSupportSpeed(supports.castSpeed.slice(speedWritten), speedAttr); speedWritten = supports.castSpeed.length; };
   if (hitPool) hitPool.addMultistrikeSpeed(multistrikeSpeedLines);
+  // Slice 3.7 (src/hit-level-terms.js hitSpeedTerms): the hit's speed terms, the incoming aggregates (the weapon model's Attack Speed, the
+  // cast-rate ledger's factor), the supports' and the Multistrike speed lines (their aggregates today's reads: HitPool's with
+  // TLI_POOL_HIT=pool, else the lists' sums) and its own line, reduced as today; with a handle (TLI_POOL_SPEED=pool / oracle) each line's part
+  // through the pass pool by producer, read back, checked against the aggregates and reduced (hitLevel:speed; Dual Onslaught's read before
+  // its own line, hitLevel:speed:alternating).
+  const ownSpeedLine = speedType === "attack-speed" && profile.attackSpeed?.additionalPercent ? { source: `${profile.name}: own Attack Speed`, text: `+${profile.attackSpeed.additionalPercent}% additional Attack Speed for this skill (${profile.attackSpeed.source || "skill text"})`, value: profile.attackSpeed.additionalPercent, additional: true } : null;
+  const speedStat = speedType === "attack-speed" ? "attackSpeed" : "castSpeed";
+  const speedContext = { speedType, hasAttackSpeed: Boolean(attackSpeed) };
+  const speedInputs = () => {
+    const read = hitPool ? hitPool.speed(speedAttr) : null, multistrikeRead = hitPool ? hitPool.multistrikeSpeed() : null;
+    return { weaponIncreased: attackSpeed?.increasedPercent, weaponAttacksPerSecond: attackSpeed?.weaponAttacksPerSecond, weaponFactor: attackSpeed?.factor, castFactor: castSpeed?.factor, supportLines: supports.castSpeed, multistrikeLines: multistrikeSpeedLines, ownLine: ownSpeedLine, layerOf: hitLevelLayerOf,
+      aggregates: { supportIncreased: read ? read.increased : sum(supports.castSpeed.filter((line) => !line.additional)), multistrikeIncreased: multistrikeRead ? multistrikeRead.increased : sum(multistrikeSpeedLines.filter((line) => !line.additional)), supportAdditional: read ? read.additionalFactor : product(supports.castSpeed.filter((line) => line.additional)), multistrikeAdditional: multistrikeRead ? multistrikeRead.additionalFactor : product(multistrikeSpeedLines.filter((line) => line.additional)) } };
+  };
   if (alternatingSpeed) {
     writeSpeed();
-    const pool = (speedType === "attack-speed" && Number.isFinite(attackSpeed?.increasedPercent) ? attackSpeed.increasedPercent : 0) + (hitPool ? hitPool.speed(speedAttr).increased : sum(supports.castSpeed.filter((line) => !line.additional))) + (hitPool ? hitPool.multistrikeSpeed().increased : sum(multistrikeSpeedLines.filter((line) => !line.additional)));
+    const { pool } = hitLevelReading(speedPool, speedStat, "hitLevel:speed:alternating", { inputs: speedInputs(), termsOf: hitSpeedTerms, reduce: (terms) => reduceHitAlternatingPool(terms, speedContext) });
     const plain = Math.max(1e-9, 1 + pool / 100), fast = plain + alternatingSpeed / 100;
     const equivalent = (2 * plain * fast / (plain + fast) - plain) * 100;
-    supports.castSpeed.push({ source: alternating.find((line) => line.kind === "speed").source, text: `+${alternatingSpeed}% Attack and Cast Speed on every 1st cast (Dual Onslaught, Dual Wielding) = +${round(equivalent)}% averaged over the alternating casts (provisional)`, value: equivalent, additional: false });
+    supports.castSpeed.push(markHitLevelOne({ source: alternating.find((line) => line.kind === "speed").source, text: `+${alternatingSpeed}% Attack and Cast Speed on every 1st cast (Dual Onslaught, Dual Wielding) = +${round(equivalent)}% averaged over the alternating casts (provisional)`, value: equivalent, additional: false }, "support"));
   }
   for (const line of alternating.filter((item) => item.kind === "damage")) supports.additional.push({ source: line.source, text: `+${line.value}% additional damage on every 2nd cast (Dual Onslaught, Dual Wielding) = +${round(line.value / 2)}% on average (provisional)`, value: line.value / 2, category: "Additional damage" });
   writeSpeed();
-  const speedRead = hitPool ? hitPool.speed(speedAttr) : null, multistrikeSpeedRead = hitPool ? hitPool.multistrikeSpeed() : null;
-  const supportIncreasedSpeed = speedRead ? speedRead.increased + multistrikeSpeedRead.increased : sum(supports.castSpeed.filter((line) => !line.additional)) + sum(multistrikeSpeedLines.filter((line) => !line.additional));
-  const supportAdditionalSpeed = speedRead ? speedRead.additionalFactor * multistrikeSpeedRead.additionalFactor : product(supports.castSpeed.filter((line) => line.additional)) * product(multistrikeSpeedLines.filter((line) => line.additional));
-  const pooledAttackSpeed = speedType === "attack-speed" && attackSpeed && Number.isFinite(attackSpeed.increasedPercent) && Number.isFinite(attackSpeed.weaponAttacksPerSecond) && (attackSpeed.factor || 0) > 0;
-  const supportSpeedFactor = pooledAttackSpeed
-    ? Math.max(0, 1 + (attackSpeed.increasedPercent + supportIncreasedSpeed) / 100) / Math.max(1e-9, 1 + attackSpeed.increasedPercent / 100) * supportAdditionalSpeed
-    : Math.max(0, 1 + supportIncreasedSpeed / 100) * supportAdditionalSpeed;
-  const ownSpeedLine = speedType === "attack-speed" && profile.attackSpeed?.additionalPercent ? { source: `${profile.name}: own Attack Speed`, text: `+${profile.attackSpeed.additionalPercent}% additional Attack Speed for this skill (${profile.attackSpeed.source || "skill text"})`, value: profile.attackSpeed.additionalPercent, additional: true } : null;
-  const speedFactor = speedType === "attack-speed" ? Math.max(0.0001, attackSpeed?.factor ?? 1) * supportSpeedFactor * (ownSpeedLine ? 1 + ownSpeedLine.value / 100 : 1) : Math.max(0.0001, castSpeed.factor || 1) * supportSpeedFactor;
+  const { supportIncreasedSpeed, supportAdditionalSpeed, pooledAttackSpeed, supportSpeedFactor, speedFactor } = hitLevelReading(speedPool, speedStat, "hitLevel:speed", { inputs: speedInputs(), termsOf: hitSpeedTerms, reduce: (terms) => reduceHitSpeedTerms(terms, speedContext) });
   // Finisher Combo (census item #2; game recipe 928460928: increased Attack Speed on the Combo Starter tag 6000411): the Starter steps
   // of the cycle take the line in their own increased pool, (1 + I) ÷ (1 + I + X) times longer; the Finisher keeps the plain pool.
   const starterSpeed = profile.cycle?.steps?.length ? sum((supports.effects.combo || []).filter((line) => line.kind === "starterSpeed" && line.status === "In calc")) : 0;
@@ -976,7 +1025,7 @@ export function calculateSkillHit({ fervor = null, prebuiltSelfBuffs = true, luc
   if (cycleStepSeconds && starterFactor !== 1) notes.push(`${profile.name}: ${starterSpeed}% Attack Speed for the Combo Starters (Finisher Combo): the Starter attacks take ×${round(starterFactor)} their time (increased pool ${round(starterPool)}%).`);
   if (comboExtras?.starterSpeed.length) notes.push(`${profile.name}: ${comboExtras.starterSpeed.map((line) => `"${line.text}" (${line.source})`).join(", ")}: the Starter steps take ÷${round(comboExtras.starterSpeedFactor)} their time (game recipe 599932864: additional Attack / Cast Speed on the Combo Starter tag).`);
   if (comboExtras?.finisherSpeed.length) notes.push(`${profile.name}: ${comboExtras.finisherSpeed.map((line) => `"${line.text}" (${line.source})`).join(", ")}: the Finisher steps take ÷${round(comboExtras.finisherSpeedFactor)} their time (game recipe 856471424: additional Attack / Cast Speed on the Combo Finisher tag).`);
-  if (finisherRepeats > 1) notes.push(`${profile.name}: +${comboExtras.extraFinishers} Combo Finisher charge(s) (${comboExtras.finisherCharges.map((line) => line.source).join(", ")}; game field 2012108): the cycle holds ${finisherRepeats} Finishers after the two Starters; the first consumes the Starters' points, each later one only the points gained since the previous Finisher's consume (SS14 client 0x141defa80: each step its own instance, stamped with the Combo Points then held, a Finisher consuming 100% of them; provisional timing).`);
+  if (finisherRepeats > 1) notes.push(`${profile.name}: +${comboExtras.extraFinishers} Combo Finisher charge(s) (${comboExtras.finisherCharges.map((line) => line.source).join(", ")}; game field 2012108): the cycle holds ${finisherRepeats} Finishers after the two Starters; each Finisher is stamped with the Combo Points held when it is created and takes them, and every Finisher but the last gets them back (SS14 client 0x141defa80 and the innate affix 413647904, config_c 512; user decision 2026-11-28), so each holds the Starters' points plus the crit points gained so far (provisional, open question combo-finisher-refund).`);
   if (comboExtras?.sequenceReset.length) notes.push(`${profile.name}: "${comboExtras.sequenceReset[0].text}" (${comboExtras.sequenceReset[0].source}): the cycle is played without pauses (best case), so the reset time has no DPS effect.`);
   const baseUseTime = cycleStepSeconds ? cycleStepSeconds.reduce((total, seconds) => total + seconds, 0) : profile.cycle?.useTimeSeconds ?? timing?.useTimeSeconds ?? null;
   const useTime = baseUseTime != null ? baseUseTime / (speedType === "cast-speed" || speedType === "attack-speed" ? speedFactor : 1) : null;
@@ -1000,7 +1049,11 @@ export function calculateSkillHit({ fervor = null, prebuiltSelfBuffs = true, luc
   // Spell Burst stacks and full charge time (hoisted 2026-10-27 so Activation Medium: Burst Activation can read the charge time as its
   // trigger interval; the computation is unchanged).
   // Σ "+N Max Spell Burst" × Π additional (Flash Flood's "Halves Spell Burst Upper Limit", game affix 101070006; src/max-spell-burst.js).
-  const maxSpellBurst = maxSpellBurstTotal(modifierTexts);
+  // Slice 2.2 (TLI_POOL_STATS=pool; src/stat-pool.js): the pass pool's selection of this call's own list, compared under oracle.
+  const maxSpellBurst = statReader ? statReader.maxSpellBurstAt(`skillHit:${setup?.setupKey ?? profile?.name ?? "?"}`, modifierTexts) : maxSpellBurstTotal(modifierTexts);
+  // Oracle (TLI_POOL_STATS=oracle; unification step 2, slice 2.1b, src/stat-pool.js): this call's Max Spell Burst on this call's own list,
+  // where the list holds a Max Spell Burst line (no held buffs here). A side channel: nothing here reads it.
+  if (statPool && (maxSpellBurst > 0 || modifierTexts.some((line) => /Max Spell Burst|Spell Burst Upper Limit/i.test(String(line?.text ?? ""))))) statPool.observe("maxSpellBurst", `skillHit:${setup?.setupKey ?? profile?.name ?? "?"}`, maxSpellBurst, { list: modifierTexts, mods: [1, 4, 5], total: "final" });
   // A part-time stack (Bing's Multi-Coupling Equation with an alternating Defensive buff; src/bing-traits.js coupling.partial, 10 T claim
   // audit H1): its time share joins as an average, so each activation's automatic casts and Ingenuity Overload's take it.
   const spellBurstStacks = Math.floor(maxSpellBurst) + Math.max(0, Number(heroEffects?.spellBurstPartialStacks) || 0);
@@ -1105,8 +1158,10 @@ export function calculateSkillHit({ fervor = null, prebuiltSelfBuffs = true, luc
   const triggerStepSeconds = triggered ? Math.max(triggerInterval, effectiveCooldown, terra?.durationSeconds || 0, heldProjectileSeconds) : null;
   // Slice 4c (TLI_POOL_INTAKE=pass; src/line-intake.js selectTriggeredItems): the increased items of the triggered-skill lines are the writes
   // only this call's Triggered part query admits (slice 4b), rounded as today; their push points below are unchanged (never read through
-  // the Triggered query, so nothing is counted twice). Call mode, no pool, or a selection that is not today's keeps today's items.
-  if (lineIntakeMode === "pass" && hitPool) triggeredSkillAdditional = selectTriggeredItems({ hitPool, items: triggeredSkillAdditional });
+  // the Triggered query, so nothing is counted twice). No pool, or a selection that is not today's, keeps today's items. Pass and shadow alike
+  // (slice 2.0c); the shadow's part queries compare against today's items (`triggeredLegacy`).
+  const triggeredLegacy = triggeredSkillAdditional;
+  if (hitPool) triggeredSkillAdditional = selectTriggeredItems({ hitPool, items: triggeredSkillAdditional });
   // "+X% damage for Triggered Skills" (census #15) rides with the triggered-skill lines as an increased item (src/combat-states.js).
   function pushTriggered(...lines) { for (const line of lines) (line.increased ? supports.increased : supports.additional).push(line); }
   if (triggered) {
@@ -1157,7 +1212,11 @@ export function calculateSkillHit({ fervor = null, prebuiltSelfBuffs = true, luc
   // Thunder Slash: Flurry / Keen Edge (skill-mechanics census batch 2; multistrikeSequence maxCountCap / allAtMax / repeatSpeedAdditionalPercent).
   const flurryLine = canMultistrike ? supports.effects.multistrike.find((line) => line.kind === "flurry" && line.value >= 0) || null : null;
   const repeatSpeedLines = canMultistrike ? supports.effects.multistrike.filter((line) => line.kind === "repeatSpeed" && line.value) : [];
-  const sequenceExtra = { ...(flurryLine ? { maxCountCap: flurryLine.value, allAtMax: true } : {}), ...(repeatSpeedLines.length ? { repeatSpeedAdditionalPercent: (repeatSpeedLines.reduce((factor, line) => factor * (1 + line.value / 100), 1) - 1) * 100 } : {}) };
+  // Slice 3.7 (src/hit-level-terms.js hitSequenceSpeedTerms): the sequence's own speed, Keen Edge's repeat speed (Π(1 + v / 100) − 1) × 100
+  // and the cast buff's speed half Σ (below), one reading; with a handle each line through the pass pool (hitLevel:multistrike).
+  const castBuffSpeedLines = canMultistrike && profile.multistrikeBuff ? supports.effects.multistrike.filter((line) => line.kind === "buffSpeed") : null;
+  const sequenceSpeed = repeatSpeedLines.length || castBuffSpeedLines?.length ? hitLevelReading(speedPool, "attackSpeed", "hitLevel:multistrike", { inputs: { repeatLines: repeatSpeedLines, buffLines: castBuffSpeedLines || [], aggregates: sequenceSpeedAggregates(repeatSpeedLines, castBuffSpeedLines || []), layerOf: hitLevelLayerOf }, termsOf: hitSequenceSpeedTerms, reduce: reduceHitSequenceSpeedTerms }) : null;
+  const sequenceExtra = { ...(flurryLine ? { maxCountCap: flurryLine.value, allAtMax: true } : {}), ...(repeatSpeedLines.length ? { repeatSpeedAdditionalPercent: sequenceSpeed.repeatSpeedAdditionalPercent } : {}) };
   // A skill's own Multistrike buff (Corrosive Throw, record 103010108; 6 T Corrosive Throw G3, user decision 2026-11-20 "G3 damage only";
   // research/build-6t-corrosive-throw-g2-g3-2026-11-20.md §4): strike j gains min(3 + field 2600251, c_j − 1) stacks of buff 10690, each
   // + field 2600253 % additional damage on that strike (Swift Strike's roll, record 691396864; Augmentation's +3 to 2600251, 675984960); the
@@ -1167,7 +1226,7 @@ export function calculateSkillHit({ fervor = null, prebuiltSelfBuffs = true, luc
   // research/google-ai-mode-answers-2026-11-20.md): each strike's own time ÷ (1 + field 2600252 % × its stacks), so the sequence's time, the
   // uses per second and every rate reader follow (multistrikeSequence castBuff.speedPercent; the hero states' timing below).
   const castBuffDamage = canMultistrike && profile.multistrikeBuff ? sum(supports.effects.multistrike.filter((line) => line.kind === "buffDamage")) : 0;
-  const castBuffSpeed = canMultistrike && profile.multistrikeBuff ? sum(supports.effects.multistrike.filter((line) => line.kind === "buffSpeed")) : 0;
+  const castBuffSpeed = castBuffSpeedLines && sequenceSpeed ? sequenceSpeed.castBuffSpeed : 0;
   const castBuff = castBuffDamage > 0 || castBuffSpeed > 0 ? { percent: castBuffDamage, speedPercent: castBuffSpeed, cap: (profile.multistrikeBuff.cap || 0) + sum(supports.effects.multistrike.filter((line) => line.kind === "buffCap")), share: triggered ? 0 : 1, record: profile.multistrikeBuff.record } : null;
   const plainMultistrike = canMultistrike ? multistrikeSequence({ chancePercent: multistrikeChance, incrementPercent: multistrikeIncrement, ...sequenceExtra }) : null;
   const initialMultistrike = canMultistrike ? multistrikeSequence({ chancePercent: multistrikeChance, incrementPercent: multistrikeIncrement, initialCountBonus, ...sequenceExtra }) : null;
@@ -1739,10 +1798,7 @@ export function calculateSkillHit({ fervor = null, prebuiltSelfBuffs = true, luc
     const base = attackProfile ? (crit.attackCrit || weapon?.crit || null) : null;
     const tagged = base ? crit.taggedCrit || { ratingPercent: 0, ratingFlat: 0 } : null;
     if (base && (supports.critRating.length || tagged.ratingPercent || tagged.ratingFlat)) {
-      const own = supportCritSums();
-      const flat = own.flat + tagged.ratingFlat;
-      const percent = own.percent + tagged.ratingPercent;
-      const rating = Math.max(0, ((base.weaponRating || 0) + (base.flatRating || 0) + flat) * Math.max(0, 1 + ((base.increasedRatingPercent || 0) + percent) / 100) * own.additionalFactor);
+      const rating = attackCritRating("hitLevel:crit:combo", base, base.weaponRating, tagged);
       return Math.min(100, rating / 100) / 100;
     }
     return Math.max(0, Math.min(100, crit.criticalChancePercent || 0)) / 100;
@@ -1777,12 +1833,27 @@ export function calculateSkillHit({ fervor = null, prebuiltSelfBuffs = true, luc
   if (comboPoints && consumedPoints !== baseConsumedPoints) Object.assign(comboPoints, { changed: true, consumed: consumedPoints, ...(comboExtras?.pointsOnCrit > 0 ? { critPoints: { value: comboExtras.pointsOnCrit, castChance: finisherCritCastChance, sources: comboExtras.pointOnFinisherCrit } } : {}), ...(starterCritPoints > 0 ? { starterCritPoints: { value: starterCritGain, expected: starterCritPoints, casts: starterCritCasts, sources: starterCritPointLines.map((line) => line.source) } } : {}) });
   if (starterCritPoints > 0) notes.push(`${profile.name}: "${starterCritPointLines[0].text}" (${starterCritPointLines.map((line) => line.source).join(", ")}; game recipe 955168320, once per cast): ${starterCritCasts.map((cast) => `${cast.keys.join("+")} crits on ${round(cast.chance * 100)}% of casts (${round(cast.checks)} determination(s))`).join(", ")}, so the Finisher consumes ${round(starterCritPoints)} more Combo Point(s) on average: ${round(consumedPoints)} in all (provisional).`);
   // Each Finisher of the sequence consumes what is held when it is created (src/combo-points.js finisherConsumedPoints; SS14 client
-  // 0x141defa80): the first `consumedPoints`, each later one only the crit points gained since the previous Finisher's consume.
+  // 0x141defa80 and the innate refund affix 413647904): the first `consumedPoints`, each later one the Starters' points plus the crit points
+  // gained so far (every Finisher but the last refunds its stamp).
   // `finisherCharges` lists them (expected) when the sequence holds more than one Finisher; `finisherInstances` gives each its own Finisher
-  // component below, a later Finisher split by whether the previous one's cast crit (whole Clones / hits per outcome).
+  // component below, a later Finisher split by whether every earlier crit chance gave its points (whole Clones / hits per outcome).
   const finisherChargeInput = { starterPoints: consumedBeforeCrit, finishers: finisherRepeats, pointsOnCrit: comboExtras?.pointsOnCrit || 0, critCastChance: finisherCritCastChance, maxPoints: MAX_COMBO_POINTS_DEFAULT };
-  const finisherCharges = profile.cycle && finisherRepeats > 1 ? finisherConsumedPoints(finisherChargeInput) : null;
-  const finisherInstances = finisherCharges ? finisherChargeInstances(finisherChargeInput) : null;
+  // A ghost that casts this Combo skill shares its sequence and Combo Points (the Seething Spirit; src/combo-shared-sequence.js, open question
+  // rehan-spirit-shared-combo; the planner's Rehan pass hands `comboShared`): on your own hit it holds the ghost's and your rates and time
+  // shares, and this hit walks the shared sequence with its own Starter points, crit points and Finisher crit-cast chance (only your crits
+  // add points); on the ghost's hit it holds that walk's ghost part (`resolved`). Each caster's steps then read the walk: its Starter parts
+  // × its casts of that Starter ÷ its uses, and one Finisher instance per whole-point outcome (weight: its casts ÷ its uses).
+  const sharedSteps = profile.cycle && comboShared && exposedCycleSteps?.some((step) => step.finisher) && !exposedCycleSteps.some((step) => step.share !== undefined) ? exposedCycleSteps : null;
+  const sharedSequence = !sharedSteps ? null : comboShared.resolved ? { mine: comboShared.resolved } : (() => {
+    const yourStarterCrit = starterCritCasts.map((cast) => starterCritGain * cast.chance);
+    const walk = sharedComboSequence({ steps: sharedSteps, activeRates: comboShared.activeRates, uses: comboShared.uses, shares: comboShared.shares, starterPoints: consumedAfterStarterPoints, yourStarterCrit, pointsOnCrit: comboExtras?.pointsOnCrit || 0, critCastChance: finisherCritCastChance, maxPoints: MAX_COMBO_POINTS_DEFAULT });
+    return walk ? { mine: walk.you, walk } : null;
+  })();
+  const sharedMine = sharedSequence?.mine && sharedSequence.mine.meanPoints?.length === finisherRepeats ? sharedSequence.mine : null;
+  const sharedStepWeights = sharedMine ? new Map(sharedSteps.flatMap((step, index) => step.finisher ? [] : step.keys.map((key) => [key, sharedMine.stepWeights[index]]))) : null;
+  const finisherCharges = sharedMine ? [...sharedMine.meanPoints] : profile.cycle && finisherRepeats > 1 ? finisherConsumedPoints(finisherChargeInput) : null;
+  const finisherInstances = sharedMine ? sharedMine.instances : finisherCharges ? finisherChargeInstances(finisherChargeInput) : null;
+  if (sharedMine) notes.push(`${profile.name}: ${comboShared.resolved ? "the Seething Spirit's casts" : "your casts"} share one Combo sequence and one Combo Point counter with ${comboShared.resolved ? "yours" : "the Seething Spirit's"} (SS14 client 0x141dee5a0 / 0x141defa80: a ghost's step uses the skill owner's step map and fight resource 22; provisional, open question rehan-spirit-shared-combo): each step goes to whichever caster is free first, every Finisher but the sequence's last refunds its stamp, and only your own Finisher crits add points, landing when the Finisher's action ends. Per use: Starters ×${sharedSteps.filter((step) => !step.finisher).map((step, index) => round(sharedMine.stepWeights[sharedSteps.indexOf(step)])).join(" / ")}, Finishers ×${sharedSteps.filter((step) => step.finisher).map((step) => round(sharedMine.stepWeights[sharedSteps.indexOf(step)])).join(" / ")}; mean points per Finisher ${sharedMine.meanPoints.map((value) => round(value)).join(" / ")}.`);
   if (finisherCharges && comboPoints) Object.assign(comboPoints, { perFinisher: finisherCharges });
   // Crescent Slash: Flash (chunk 8; recipe 679952384: field 2600541, the Finisher's extra attacks, from the increased Attack Speed): whole steps, up to the cap.
   const comboConsumedPoints = singleHitFinisher ? 0 : consumedPoints;
@@ -1829,11 +1900,13 @@ export function calculateSkillHit({ fervor = null, prebuiltSelfBuffs = true, luc
   // fissure deals on those uses: Split 177867). The row-502 explosion carries none.
   const fissureTagged = (tag) => (tag && demolisherShare > 0 ? (supports.effects.fissureTagAdditional || []).filter((line) => line.value) : []);
   // `charge` (Combo Finisher charges, finisherInstances): which Finisher of the sequence this component is, the points it consumes and its
-  // weight (a later Finisher's crit / no-crit outcome of the previous one).
+  // weight (a later Finisher's outcome: every earlier crit chance gave its points, or not).
   const buildComponent = (component, charge = null) => {
     const pointsHere = charge ? charge.points : consumedPoints;
-    const laterCharge = Boolean(charge && charge.index > 0);
-    const chargeWeight = charge?.weight ?? 1;
+    // A shared sequence's Finisher outcome is its own instance on every Finisher, the first too (sharedMine above).
+    const laterCharge = Boolean(charge && (charge.index > 0 || charge.shared));
+    // A shared sequence's Starter part: this caster's casts of that Starter ÷ its uses.
+    const chargeWeight = charge?.weight ?? (sharedStepWeights?.get(String(component.componentKey ?? component.key ?? "").split(/[+>:]/)[0]) ?? 1);
     const projectileBoost = projectileTargets.includes(component);
     // Slash-Strike components follow the summed Steep Strike share (steepStrikeState; 2026-10-14).
     // Thunder Slash (stored attempts): the Steep Strike lands on `share` of uses and replaces that use's Sweep Slash, so the
@@ -1939,13 +2012,13 @@ export function calculateSkillHit({ fervor = null, prebuiltSelfBuffs = true, luc
     // "+N Combo Finisher charge(s)" (census item #9): each Finisher of the cycle is its own component (finisherCharges), so this one's
     // hits land once per cycle; Crescent Slash: Flash's extra hits per Finisher scale its own count.
     const finisherFactor = (finisherRepeats > 1 || finisherExtraHits) && String(component.componentKey ?? component.key ?? "").split(/[+>:]/)[0] === "finisher" ? (charge ? 1 : finisherRepeats) * (1 + finisherExtraHits / (1 + comboCountFromPoints(charge ? (singleHitFinisher ? 0 : pointsHere) : comboConsumedPoints))) : 1;
-    const outcomeText = charge?.outcome === "crit" ? `, × ${round(chargeWeight)}: the previous Finisher's cast crit and gave its points` : charge?.outcome === "none" ? `, × ${round(chargeWeight)}: the previous Finisher's cast did not crit` : "";
-    const chargedDetail = charge ? `${wavedDetail}${finisherFactor !== 1 ? ` × ${round(finisherFactor)}` : ""} (Finisher ${charge.index + 1} of ${charge.of} per cycle, ${round(pointsHere)} consumed Combo Points${outcomeText}: each Finisher consumes the points held when it is created; SS14 client)` : finisherFactor > 1 ? `${wavedDetail} × ${finisherFactor} Finishers per cycle (Combo Finisher charges)` : wavedDetail;
+    const outcomeText = charge?.shared ? `, × ${round(chargeWeight)}: ${charge.gains} of your crit chances gave their points (one Combo sequence shared with the Seething Spirit; open question rehan-spirit-shared-combo)` : charge?.outcome === "crit" ? `, × ${round(chargeWeight)}: every earlier crit chance gave its points` : charge?.outcome === "none" ? `, × ${round(chargeWeight)}: not every earlier crit chance gave its points (their mean)` : "";
+    const chargedDetail = charge ? `${wavedDetail}${finisherFactor !== 1 ? ` × ${round(finisherFactor)}` : ""} (Finisher ${charge.index + 1} of ${charge.of} per cycle, ${round(pointsHere)} consumed Combo Points${outcomeText}: each Finisher takes the points held when it is created and every Finisher but the last refunds them; SS14 client, affix 413647904)` : finisherFactor > 1 ? `${wavedDetail} × ${finisherFactor} Finishers per cycle (Combo Finisher charges)` : chargeWeight !== 1 ? `${wavedDetail} × ${round(chargeWeight)} (this caster's casts of this step per use: one Combo sequence shared with the Seething Spirit; open question rehan-spirit-shared-combo)` : wavedDetail;
     // A later Finisher is its own strike (its own instance: its own crit determination; each outcome a share of it); the first keeps the
     // profile's keys.
-    const chargeSuffix = laterCharge ? `:charge${charge.index + 1}${charge.outcome === "none" ? ":none" : ""}` : "";
-    const chargeKeys = laterCharge ? { componentKey: `${component.componentKey}${chargeSuffix}`, strikeKey: `${component.strikeKey ?? component.componentKey}${chargeSuffix}`, label: `${component.label} (Finisher ${charge.index + 1}${charge.outcome === "none" ? ", no crit points" : ""})` } : {};
-    return { ...component, ...chargeKeys, ...(charge ? { finisherCharge: { index: charge.index, of: charge.of, points: pointsHere, weight: chargeWeight, ...(charge.outcome ? { outcome: charge.outcome } : {}) } } : {}), ...(chargeWeight !== 1 ? { critShare: chargeWeight } : {}), extraAdditional, critEntities: sentryQuantity * finisherFactor * clusterFactor, hitsPerUse: perUse.hits * waveHitsFactor * sentryQuantity * finisherFactor * chargeWeight, hitsDetail: sentryQuantity > 1 ? `${chargedDetail} × ${sentryQuantity} Sentries` : chargedDetail, shotgun: perUse.shotgun ? { ...perUse.shotgun, extraProjectiles: projectileBoost ? extraProjectiles : 0 } : null, added: { min: 0, max: 0 }, addedSources: [] };
+    const chargeSuffix = laterCharge ? `:charge${charge.index + 1}${charge.shared ? `:g${charge.gains}` : charge.outcome === "none" ? ":none" : ""}` : "";
+    const chargeKeys = laterCharge ? { componentKey: `${component.componentKey}${chargeSuffix}`, strikeKey: `${component.strikeKey ?? component.componentKey}${chargeSuffix}`, label: `${component.label} (Finisher ${charge.index + 1}${charge.shared ? `, ${charge.gains} crit gain${charge.gains === 1 ? "" : "s"}` : charge.outcome === "none" ? ", fewer crit points" : ""})` } : {};
+    return { ...component, ...chargeKeys, ...(charge ? { finisherCharge: { index: charge.index, of: charge.of, points: pointsHere, weight: chargeWeight, ...(charge.outcome ? { outcome: charge.outcome } : {}), ...(charge.shared ? { shared: true, gains: charge.gains } : {}) } } : {}), ...(chargeWeight !== 1 ? { critShare: chargeWeight } : {}), extraAdditional, critEntities: sentryQuantity * finisherFactor * clusterFactor, hitsPerUse: perUse.hits * waveHitsFactor * sentryQuantity * finisherFactor * chargeWeight, hitsDetail: sentryQuantity > 1 ? `${chargedDetail} × ${sentryQuantity} Sentries` : chargedDetail, shotgun: perUse.shotgun ? { ...perUse.shotgun, extraProjectiles: projectileBoost ? extraProjectiles : 0 } : null, added: { min: 0, max: 0 }, addedSources: [] };
   };
   const isFinisherPart = (component) => String(component.componentKey ?? component.key ?? "").split(/[+>:]/)[0] === "finisher";
   const components = base.components.flatMap((component) => finisherInstances && isFinisherPart(component) ? finisherInstances.map((instance) => buildComponent(component, { ...instance, of: finisherCharges.length })) : [buildComponent(component)]);
@@ -2362,11 +2435,7 @@ export function calculateSkillHit({ fervor = null, prebuiltSelfBuffs = true, luc
   // this setup's tags) join the attack crit like the supports' lines (residual batch).
   const taggedRating = attackCritBase ? crit.taggedCrit || { ratingPercent: 0, ratingFlat: 0 } : { ratingPercent: 0, ratingFlat: 0 };
   if (attackCritBase && (supports.critRating.length || taggedRating.ratingPercent || taggedRating.ratingFlat)) {
-    const own = supportCritSums();
-    const flat = own.flat + taggedRating.ratingFlat;
-    const percent = own.percent + taggedRating.ratingPercent;
-    const additionalFactor = own.additionalFactor;
-    const rating = Math.max(0, ((attackCritBase.weaponRating || 0) + (attackCritBase.flatRating || 0) + flat) * Math.max(0, 1 + ((attackCritBase.increasedRatingPercent || 0) + percent) / 100) * additionalFactor);
+    const rating = attackCritRating("hitLevel:crit", attackCritBase, attackCritBase.weaponRating, taggedRating);
     supportCrit = { rating, chancePercent: Math.min(100, rating / 100), sources: supports.critRating, base: { weaponRating: attackCritBase.weaponRating || 0, flatRating: attackCritBase.flatRating || 0, increasedRatingPercent: attackCritBase.increasedRatingPercent || 0 } };
   }
   // "Guaranteed to land Critical Strikes" (src/scorching-beam-critical.js hasGuaranteedCrit): every hit crits, the attack and
@@ -2403,10 +2472,7 @@ export function calculateSkillHit({ fervor = null, prebuiltSelfBuffs = true, luc
   const handCrits = weaponHands ? weaponHands.map((hand, index) => {
     let chancePercent;
     if (supportCrit) {
-      const own = supportCritSums();
-      const flat = own.flat + taggedRating.ratingFlat;
-      const percent = own.percent + taggedRating.ratingPercent;
-      const rating = Math.max(0, ((hand.weaponRating || 0) + (attackCritBase.flatRating || 0) + flat) * Math.max(0, 1 + ((attackCritBase.increasedRatingPercent || 0) + percent) / 100) * own.additionalFactor);
+      const rating = attackCritRating("hitLevel:crit:hand", attackCritBase, hand.weaponRating, taggedRating, index);
       chancePercent = Math.min(100, rating / 100);
     } else chancePercent = crit.hands?.[index]?.criticalChancePercent ?? hand.chancePercent;
     if (crit.guaranteedCrit) chancePercent = 100 * (1 - (crit.cannotCritShare || 0));
@@ -2891,7 +2957,7 @@ export function calculateSkillHit({ fervor = null, prebuiltSelfBuffs = true, luc
   })() : extraProjectiles > 0 && !falloffFactor && skillTags.has("Projectile") ? { fired: 1 + extraProjectiles, auto: 1, landed: 1, override: null, applied: false, canHitSame: false } : null;
   // Slice 4b shadow (TLI_POOL_INTAKE=shadow; src/line-intake.js shadowPartQueries): the Triggered and Main part queries against the plain
   // hit query on this call's pool. A side channel: nothing here reads them.
-  if (shadow && hitPool) shadowPartQueries({ hitPool, triggeredSkillAdditional, mainSkill, label: setup?.setupKey ?? profile?.name ?? null });
+  if (shadow && hitPool) shadowPartQueries({ hitPool, triggeredSkillAdditional: triggeredLegacy, mainSkill, label: setup?.setupKey ?? profile?.name ?? null });
   if (projectileLanding?.applied) notes.push(`${profile.name}: ${projectileLanding.landed} of ${projectileLanding.fired} projectiles hit the dummy (set on the Config tab${landedOverride > projectileLanding.fired ? `: saved ${landedOverride}, ${projectileLanding.fired} fired` : ""}; best case ${projectileLanding.auto}).`);
   return {
     key, name: profile.name, setupKey: setup?.setupKey, profile, skillHit: true, damageType: profile.damageType, dealtTypes,
@@ -2933,7 +2999,10 @@ export function calculateSkillHit({ fervor = null, prebuiltSelfBuffs = true, luc
       const chargeParts = finisherInstances ? [...new Map(components.filter((component) => component.finisherCharge && !component.addedOnly && !component.splitPart).map((component) => [component.strikeKey ?? component.componentKey, component])).values()] : [];
       const chargeHitTotal = chargeParts.reduce((sum, component) => sum + (component.hitsPerUse || 0), 0);
       const damageLines = !chargeParts.length || !(chargeHitTotal > 0) ? finisherPointLines : comboSupportLines("perConsumedPoint").map((line) => { const value = chargeParts.reduce((sum, component) => sum + (component.hitsPerUse || 0) * line.value * Math.min(line.cap ?? Infinity, component.finisherCharge.points), 0) / chargeHitTotal; return { source: line.source, text: `${line.text} × each Finisher's consumed Combo Points, the mean over the cycle's ${finisherCharges.length} Finishers by their hits (one term; game recipe 468001344)`, value }; }).filter((line) => line.value);
-      return { finisherHitShare: total > 0 ? finisher / total : 0, finishersPerCycle: finisherRepeats, ...(finisherCharges ? { finisherPoints: [...finisherCharges] } : {}), finisherDamageLines: damageLines.map((line) => ({ source: line.source, text: line.text, value: line.value })), lines: lines.map((line) => ({ kind: line.kind, source: line.source, text: line.text })) };
+      // A shared sequence (sharedMine): this caster's step weights, casts per second and mean points; on your own hit also the walk's
+      // ghost part, which the planner hands to the ghost's hit (`ghost`).
+      const shared = sharedMine ? { caster: comboShared.resolved ? "ghost" : "you", stepWeights: [...sharedMine.stepWeights], castsPerSecond: [...sharedMine.castsPerSecond], meanPoints: [...sharedMine.meanPoints], instances: sharedMine.instances.map((instance) => ({ ...instance })), ...(sharedSequence.walk ? { shares: sharedSequence.walk.shares, activeRates: sharedSequence.walk.activeRates, sharedMeanPoints: [...sharedSequence.walk.sharedMeanPoints], ghost: sharedSequence.walk.ghost } : {}) } : null;
+      return { finisherHitShare: total > 0 ? finisher / total : 0, finishersPerCycle: finisherRepeats, ...(finisherCharges ? { finisherPoints: [...finisherCharges] } : {}), ...(shared ? { shared } : {}), finisherDamageLines: damageLines.map((line) => ({ source: line.source, text: line.text, value: line.value })), lines: lines.map((line) => ({ kind: line.kind, source: line.source, text: line.text })) };
     })() : null,
     spellRipple, sweepingFury, mainSpellRepeat, projectileLimit: Number.isFinite(projectileLimit) ? { limit: projectileLimit, baseProjectiles, extraBefore: uncappedExtraProjectiles, extraAfter: extraProjectiles, capped: extraProjectiles < uncappedExtraProjectiles } : null,
     deterioration: deteriorationPerUse > 0 ? { source: deterioration.source, erosionPerUse, factor: deteriorationFactor, perUse: deteriorationPerUse, dps: deteriorationPerUse * usesPerSecond, applicationsPerSecond: deteriorationApplicationsPerSecond, heldSeconds: deteriorationHeldSeconds, ...(deterioration.tickFactor ? { ticking: true } : {}), instancesHeld: deteriorationStacks, ...(deteriorationAccepted < 1 ? { acceptedShare: deteriorationAccepted, offeredInstances: deteriorationOffered } : {}), ...(deteriorationShared ? { sharedApplicationsPerSecond: deteriorationTargetRate } : {}), rule: `60% of each Erosion hit dealt, as True Damage when the stack ends (${round(deteriorationHeldSeconds)} s after the hit: the windows place it there; manual, records); chance × (1 + extra stacks) × (1 + increased) × Π(1 + additional)` } : null,

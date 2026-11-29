@@ -9,6 +9,7 @@ import { MAX_RESISTANCE_DEFAULT_PERCENT, MAX_RESISTANCE_HARD_CAP_PERCENT } from 
 import { withoutSlateCoreName } from "./granted-core-lines.js";
 import { slateTalentLines } from "./nether-king-authority.js";
 import { splitCondition } from "./line-conditions.js";
+import { statAt, townStatReader } from "./stat-pool.js";
 
 const elements = ["Fire", "Cold", "Lightning", "Erosion"];
 export function parseResistanceModifier(text) {
@@ -51,7 +52,14 @@ const perResistanceClause = (text) => normalizePercentageText(String(text || "")
 /** @param {object} p `armorPool`: () => the character's total Armor; without it the per-Armor lines stay in `unsupported`. */
 // `traitLines`: the hero's trait lines (planner.modifierTexts origin "trait"), so a plain trait resistance line counts (Gemma –
 // Ice-Fire Embrace's "+10% Fire and Cold Resistance"; wiring fix W6b, 2026-11-03).
-export function calculateResistances({ equipment, talents = [], slates = [], memories, pact, pactState = {}, talentState = {}, aura, armorPool = null, traitLines = [] } = {}) {
+// The walk (collectResistanceSources) and its reduction (resistancesFromSources) are apart (unification step 2, slice 2.13): the planner registers
+// the walk's three lists in the stat pool and reduces what it reads back (resistancesAt below); calculateResistances is the two in one.
+export function calculateResistances(options = {}) {
+  return resistancesFromSources(collectResistanceSources(options));
+}
+
+/** The resistance walk: gear, talents with their prisms, cores, slates, memories, traits, the pact totals and nodes, the Auras: { sources, unsupported, conversions }. */
+export function collectResistanceSources({ equipment, talents = [], slates = [], memories, pact, pactState = {}, talentState = {}, aura, armorPool = null, traitLines = [] } = {}) {
   const sources = [], unsupported = [], conversions = [];
   const add = (text, source, multiplier = 1, capsOnly = false) => {
     for (const clause of String(text || "").split(/\n|\||;|\s+·\s+/)) {
@@ -136,6 +144,11 @@ export function calculateResistances({ equipment, talents = [], slates = [], mem
     const value = entry.effectiveEffects?.[element.toLowerCase() + "ResistancePercent"] || 0;
     if (value) add(`${value}% ${element} Resistance`, entry.name);
   }
+  return { sources, unsupported, conversions };
+}
+
+/** The resistance walk's reduction: one entry per element (the per-resistance conversions read after the plain sources). */
+export function resistancesFromSources({ sources = [], unsupported = [], conversions = [] } = {}) {
   if (!conversions.length) return { entries: resistanceEntries(sources), sources, unsupported };
   const all = withConversions(sources, conversions);
   return { entries: resistanceEntries(all), sources: all, unsupported, conversions };
@@ -178,13 +191,21 @@ function resistanceEntries(sources) {
  * @param {{ source: string, text: string, multiplier?: number }[]} lines
  */
 export function addCombatResistanceSources(resistances, lines = []) {
-  let added = 0;
+  return applyCombatResistanceSources(resistances, combatResistanceSources(lines));
+}
+/** addCombatResistanceSources's reading (slice 2.13): each line that is a resistance line, as the source it joins with `combat: true`. */
+export function combatResistanceSources(lines = []) {
+  const out = [];
   for (const line of lines) {
     const parsed = parseResistanceModifier(String(line?.text ?? ""));
-    if (!parsed) continue;
-    resistances.sources.push({ source: line.source, text: line.text, ...parsed, value: parsed.value * (Number.isFinite(line.multiplier) ? line.multiplier : 1), combat: true });
-    added += 1;
+    if (parsed) out.push({ source: line.source, text: line.text, ...parsed, value: parsed.value * (Number.isFinite(line.multiplier) ? line.multiplier : 1), combat: true });
   }
+  return out;
+}
+/** addCombatResistanceSources's reduction: the combat sources join `resistances` in place and its entries are rebuilt. Returns how many joined. */
+export function applyCombatResistanceSources(resistances, items = []) {
+  let added = 0;
+  for (const item of items) { resistances.sources.push(item); added += 1; }
   if (added) {
     // A per-resistance conversion reads its source after the combat lines too.
     if (resistances.conversions?.length) resistances.sources = withConversions(resistances.sources, resistances.conversions);
@@ -198,4 +219,68 @@ export function townResistanceEntries(resistances) {
   const entries = resistances?.entries || [];
   if (!(resistances?.sources || []).some((source) => source.combat)) return entries;
   return resistanceEntries(withConversions(resistances.sources.filter((source) => !source.combat), resistances.conversions || []));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Resistances from the stat pool (unification step 2, slice 2.13; src/stat-pool.js statAt). The walk is not modifierTexts (it walks gear,
+// talents, prisms, cores, slates, memories, traits, the pact totals and nodes and the Auras itself, with its own labels, which
+// planner.resistances echoes), so in phase a its three lists are registered as they are (layers "walk", "walkUnsupported", "walkConversions",
+// model writes) and each read site reduces what it reads back with its unchanged reducer: resistancesFromSources (planner.resistances), the
+// combat sources after the line resolver (layer "held"), the town attribute panel's townResistanceEntries (layer "townWalk", context town).
+// The audit (TLI_POOL_STATS=oracle) compares the values only: a selection check would read back what the same walk registered (retired in
+// step 3's slice A.1c); the independent checks are the fingerprint, the town dump and the record view (src/planner.js observes 5101-5103, 5401, 5741 and the Max attributes at calculateResistances and combatSources).
+const RESISTANCE_LISTS = [["walk", "sources"], ["walkUnsupported", "unsupported"], ["walkConversions", "conversions"]];
+const resistanceReading = (layer, item) => ({ line: { source: item?.source ?? null, text: item?.text ?? null }, entry: { layer, value: item?.value ?? null, maximum: item?.maximum ?? null, elements: item?.elements ?? null, combat: item?.combat ?? null, every: item?.every ?? null, from: item?.from ?? null, armorRead: item?.armorRead ?? null, conversion: item?.conversion ?? null } });
+const resistanceReadings = (lists) => RESISTANCE_LISTS.flatMap(([layer, key]) => (lists[key] || []).map((item) => resistanceReading(layer, item)));
+
+/** planner.resistances at its read site: the walk's lists registered (snapshots) and reduced by resistancesFromSources. */
+export function resistancesAt(pool, walk) {
+  if (!pool) return resistancesFromSources(walk);
+  for (const [layer, key] of RESISTANCE_LISTS) pool.register("resistance", layer, [...(walk[key] || [])], { key: "calculateResistances" });
+  return statAt(pool, "resistance", "calculateResistances", {
+    legacy: () => resistancesFromSources(walk),
+    pooled: () => { const read = Object.fromEntries(RESISTANCE_LISTS.map(([layer, key]) => [key, pool.read("resistance", { layers: [layer] }).items])); return { value: resistancesFromSources(read), readings: resistanceReadings(read) }; }
+  });
+}
+
+/**
+ * The combat resistance lines at their read site (src/planner.js, after the line resolver): `lines` read as sources (layer "held"); the pure
+ * reduction (the sources, the conversions read again, the entries) compared under oracle; then the chosen sources join `resistances` in place
+ * as addCombatResistanceSources always did. Returns how many joined.
+ */
+export function combatResistancesAt(pool, resistances, lines = []) {
+  const items = combatResistanceSources(lines);
+  if (!pool) return applyCombatResistanceSources(resistances, items);
+  const pure = (list) => {
+    if (!list.length) return { items: list, sources: resistances.sources, entries: resistances.entries };
+    let sources = [...resistances.sources, ...list];
+    if (resistances.conversions?.length) sources = withConversions(sources, resistances.conversions);
+    return { items: list, sources, entries: resistanceEntries(sources) };
+  };
+  pool.register("resistance", "held", [...items], { key: "combatSources" });
+  const chosen = statAt(pool, "resistance", "combatSources", {
+    legacy: () => pure(items),
+    pooled: () => { const read = pool.read("resistance", { layers: ["held"] }).items; return { value: pure(read), readings: read.map((item) => resistanceReading("held", item)) }; }
+  });
+  return applyCombatResistanceSources(resistances, chosen.items);
+}
+
+/**
+ * The town panel's entries at a town read site (src/attribute-panel.js): townResistanceEntries with the build's own (non-combat) sources from
+ * the town pool (layer "townWalk", context town; one keyed block). `site` the site's name (counted apart).
+ */
+export function townResistanceEntriesAt(planner, site) {
+  const resistances = planner?.resistances;
+  const reader = resistances ? townStatReader(planner) : null;
+  if (!reader) return townResistanceEntries(resistances);
+  const walk = (resistances.sources || []).filter((source) => !source.combat);
+  // One keyed block for both town sites (each registers the same walk right before it reads): a second block would be read twice.
+  reader.register("resistance", "townWalk", [...walk], { context: "town", key: "townResistanceEntries" });
+  return statAt(reader, "resistance", site, {
+    legacy: () => townResistanceEntries(resistances),
+    pooled: () => {
+      const read = reader.read("resistance", { layers: ["townWalk"], context: "town" }).items;
+      return { value: read.length === (resistances.sources || []).length ? resistances.entries || [] : resistanceEntries(withConversions(read, resistances.conversions || [])), readings: read.map((item) => resistanceReading("townWalk", item)) };
+    }
+  });
 }

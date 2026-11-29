@@ -15,6 +15,7 @@ import { MAX_BLOCK_CHANCE_PERCENT } from "./game-attribute-defaults.js";
 import { withoutSlateCoreName } from "./granted-core-lines.js";
 import { slateTalentLines } from "./nether-king-authority.js";
 import { NO_DUAL_WIELD_SPEED } from "./weapon-damage-model.js";
+import { statAt } from "./stat-pool.js";
 
 const oneHandedWeaponTypes = new Set(["Claw", "Dagger", "One-Handed Sword", "One-Handed Hammer", "One-Handed Axe", "Wand", "Rod", "Scepter", "Cane", "Pistol"]);
 function isOneHandedWeapon(item) {
@@ -71,8 +72,15 @@ function parsePlainBlockModifier(clean) {
 
 // `traitLines`: the hero's trait lines (planner.modifierTexts origin "trait"), so a plain trait block line counts (Rosa – High Court
 // Chariot's "+30% Attack and Spell Block Chance", game record 200000032; wiring fix W6b, 2026-11-03).
-export function calculateBlock({ equipment, talents = [], slates = [], memories, pact, pactState = {}, talentState = {}, blockedRecently = false, traitLines = [] } = {}) {
-  const sources = [], unsupported = [], damageSources = [], ratingSources = [], conditionalSources = [];
+// The block walk (collectBlockSources) and its reduction (blockFromSources) are apart (unification step 2, slice 2.11): the planner registers the
+// walk's three lists in the stat pool and reduces what it reads back (src/planner.js); calculateBlock is the two in one.
+export function calculateBlock(options = {}) {
+  return blockFromSources(collectBlockSources(options), options);
+}
+
+/** The block walk: gear, talents with their prisms, cores, slates, memories, traits, the pact page: { sources, conditionalSources, unsupported }. */
+export function collectBlockSources({ equipment, talents = [], slates = [], memories, pact, pactState = {}, talentState = {}, traitLines = [] } = {}) {
+  const sources = [], unsupported = [], conditionalSources = [];
   const mainHand = equipment?.candidateItems?.find(item => item.slot === "mainHand");
   const secondaryHand = equipment?.candidateItems?.find(item => item.slot === "secondaryHand");
   const dualWielding = isOneHandedWeapon(mainHand) && isOneHandedWeapon(secondaryHand);
@@ -160,6 +168,12 @@ export function calculateBlock({ equipment, talents = [], slates = [], memories,
   }
   // Twinblade Onslaught takes the Dual Wielding status to its empty variant (record 493575840, above): its +30% goes.
   if (dualWieldStatus && dualWieldStatusOff) sources.splice(sources.indexOf(dualWieldStatus), 1);
+  return { sources, conditionalSources, unsupported };
+}
+
+/** The block walk's reduction: the block totals and the "Blocked recently" damage / rating lines, from the walk's three lists. */
+export function blockFromSources({ sources = [], conditionalSources = [], unsupported = [] } = {}, { blockedRecently = false } = {}) {
+  const damageSources = [], ratingSources = [];
   const { attackChance, spellChance, ratioCap, ratio, blockedHitTakenFactor } = summarizeBlock(sources);
   const recentlyActive = blockedRecently && (attackChance > 0 || spellChance > 0);
   for (const line of unsupported) {
@@ -196,12 +210,85 @@ function summarizeBlock(sources) {
 export function blockWithAegisOfFire(block, aegis) {
   if (!block) return block;
   if (!aegis?.active) return { ...block, aegisOfFire: null };
-  const added = [
+  return blockWithAddedSources(block, aegisBlockSources(block, aegis));
+}
+/** The sources Aegis of Fire's buff adds to `block` (its own Attack / Spell Block Chance and the "… while Aegis of Fire is active" lines). */
+export function aegisBlockSources(block, aegis) {
+  return [
     ...(aegis.attackBlockChancePercent ? [{ source: "Aegis of Fire (skill)", text: `+${aegis.attackBlockChancePercent}% Attack Block Chance while the skill lasts`, stat: "attackChance", value: aegis.attackBlockChancePercent }] : []),
     ...(aegis.spellBlockChancePercent ? [{ source: "Aegis of Fire (skill)", text: `+${aegis.spellBlockChancePercent}% Spell Block Chance while the skill lasts`, stat: "spellChance", value: aegis.spellBlockChancePercent }] : []),
     ...(block.conditionalSources || []).filter(source => source.condition === "aegisOfFire")
   ];
+}
+/** `block` with Aegis of Fire's `added` sources joined (blockWithAegisOfFire's active branch; slice 2.11 reads `added` from the stat pool). */
+export function blockWithAddedSources(block, added) {
   const sources = [...(block.sources || []), ...added];
   const summary = summarizeBlock(sources);
   return { ...block, ...summary, sources, aegisOfFire: { added, panel: { attackChance: block.attackChance, spellChance: block.spellChance, ratio: block.ratio, ratioCap: block.ratioCap } }, blockedHitMitigationPercent: (1 - summary.blockedHitTakenFactor) * 100, averageAttackMitigationPercent: summary.attackChance * (1 - summary.blockedHitTakenFactor), averageSpellMitigationPercent: summary.spellChance * (1 - summary.blockedHitTakenFactor) };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Block from the stat pool (unification step 2, slice 2.11; src/stat-pool.js statAt). The block walk is not modifierTexts (it walks gear,
+// talents, slates, memories, traits and the pact page itself, with its own labels, which planner.block echoes), so in phase a its three lists
+// are registered as they are (layers "walk", "walkConditional", "walkUnsupported", model writes) and each read site reduces what it reads
+// back with its unchanged reducer: blockFromSources (planner.block), the combat block (Aegis of Fire's buff, Rosa's Murderous Intent and the
+// static held bodies: layers "aegis", "rosa", "staticHeld"), the town Effective HP view's Aegis of Fire (layer "townAegis", context town).
+// The audit (TLI_POOL_STATS=oracle) compares the values only: a selection check would read back what the same walk registered (retired in
+// step 3's slice A.1c); the independent checks are the fingerprint, the town dump and the record view (src/planner.js observes 4800 / 4801 at planner.block and combatBlock).
+const BLOCK_LISTS = [["walk", "sources"], ["walkConditional", "conditionalSources"], ["walkUnsupported", "unsupported"]];
+const blockItemReading = (layer, item) => ({ line: { source: item?.source ?? null, text: item?.text ?? null, multiplier: item?.multiplier ?? null }, entry: { layer, stat: item?.stat ?? null, value: item?.value ?? null, condition: item?.condition ?? null, held: item?.held ?? null, kind: item?.kind ?? null } });
+const blockReadings = (lists) => BLOCK_LISTS.flatMap(([layer, key]) => (lists[key] || []).map((item) => blockItemReading(layer, item)));
+
+/** planner.block at its read site: the walk's lists registered (snapshots) and reduced by blockFromSources. `options`: { blockedRecently }. */
+export function blockAt(pool, walk, options = {}) {
+  if (!pool) return blockFromSources(walk, options);
+  for (const [layer, key] of BLOCK_LISTS) pool.register("block", layer, [...(walk[key] || [])], { key: "calculateBlock" });
+  return statAt(pool, "block", "planner.block", {
+    legacy: () => blockFromSources(walk, options),
+    pooled: () => { const read = Object.fromEntries(BLOCK_LISTS.map(([layer, key]) => [key, pool.read("block", { layers: [layer] }).items])); return { value: blockFromSources(read, options), readings: blockReadings(read) }; }
+  });
+}
+
+// The combat block's reduction (src/planner.js): Aegis of Fire's added sources joined while its buff is up, then Rosa's Murderous Intent block and
+// the static held bodies added to each chance and capped at Max Block Chance; a "Cannot Block" line keeps that chance at 0.
+function combatBlockFrom(block, active, added, rosa, held) {
+  const combatBlock = !block ? block : !active ? { ...block, aegisOfFire: null } : blockWithAddedSources(block, added);
+  const cap = (value) => Math.max(0, Math.min(MAX_BLOCK_CHANCE_PERCENT, value));
+  const attack = block.attackChance === 0 && (block.sources || []).some((item) => item.stat === "cannotAttack") ? 0 : cap((combatBlock.attackChance || 0) + rosa + (held.attack || 0));
+  const spell = block.spellChance === 0 && (block.sources || []).some((item) => item.stat === "cannotSpell") ? 0 : cap((combatBlock.spellChance || 0) + rosa + (held.spell || 0));
+  return { combatBlock, attack, spell };
+}
+const firstSum = (items) => items.reduce((sum, item, index) => (index ? sum + item.value : item.value), 0);
+/**
+ * The combat block at its read site: `block` (planner.block), `aegis` (src/aegis-of-fire.js state), `rosaPercent` (Rosa's Murderous Intent block),
+ * `held` (the static held block: { attack, spell, sources }). Returns { combatBlock, attack, spell }.
+ */
+export function combatBlockAt(pool, block, aegis, { rosaPercent = 0, held = null } = {}) {
+  const heldBlock = held || { attack: 0, spell: 0 };
+  const legacy = () => combatBlockFrom(block, Boolean(aegis?.active), aegis?.active && block ? aegisBlockSources(block, aegis) : [], rosaPercent, heldBlock);
+  if (!pool) return legacy();
+  const added = aegis?.active && block ? aegisBlockSources(block, aegis) : [];
+  const rosa = rosaPercent ? [{ source: "Rosa: Murderous Intent", text: "Murderous Intent's Attack and Spell Block (record 5623221)", stat: "bothChance", value: rosaPercent }] : [];
+  pool.register("block", "aegis", [...added], { key: "combatBlock" });
+  pool.register("block", "rosa", rosa, { key: "combatBlock" });
+  pool.register("block", "staticHeld", held ? [held] : [], { key: "combatBlock" });
+  const readings = (lists) => [...lists.added.map((item) => blockItemReading("aegis", item)), ...lists.rosa.map((item) => blockItemReading("rosa", item)), ...lists.held.map((item) => ({ line: { source: "Static held block", text: null }, entry: { layer: "staticHeld", attack: item.attack ?? null, spell: item.spell ?? null } }))];
+  return statAt(pool, "block", "combatBlock", {
+    legacy,
+    pooled: () => {
+      const lists = { added: pool.read("block", { layers: ["aegis"] }).items, rosa: pool.read("block", { layers: ["rosa"] }).items, held: pool.read("block", { layers: ["staticHeld"] }).items };
+      return { value: combatBlockFrom(block, Boolean(aegis?.active), lists.added, firstSum(lists.rosa), lists.held[0] || { attack: 0, spell: 0 }), readings: readings(lists) };
+    }
+  });
+}
+
+/** The town Effective HP view's block (src/effective-hp.js): blockWithAegisOfFire(`block`, `aegis`) with Aegis of Fire's sources from the town pool. */
+export function townBlockAt(pool, block, aegis) {
+  if (!pool || !block) return blockWithAegisOfFire(block, aegis);
+  const added = aegis?.active ? aegisBlockSources(block, aegis) : [];
+  pool.register("block", "townAegis", [...added], { context: "town", key: "effectiveHp" });
+  return statAt(pool, "block", "town:effectiveHp", {
+    legacy: () => blockWithAegisOfFire(block, aegis),
+    pooled: () => { const read = pool.read("block", { layers: ["townAegis"], context: "town" }).items; return { value: aegis?.active ? blockWithAddedSources(block, read) : { ...block, aegisOfFire: null }, readings: read.map((item) => blockItemReading("townAegis", item)) }; }
+  });
 }

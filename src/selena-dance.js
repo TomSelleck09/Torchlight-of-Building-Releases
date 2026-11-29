@@ -268,7 +268,7 @@ export function windRhythmTerraTrigger({ setup = null, castRate = null, modifier
 
 /** The build's "±X% [additional] Cooldown Recovery Speed" lines ({ source, text, value, additional }). */
 export function buildCooldownRecoveryLines(modifierTexts = []) {
-  // Recipe step 3 (src/recipe-hit-layers.js): the game recipe reads the line where it places it; TLI_SPEED_PATH=text keeps the text.
+  // Recipe step 3 (src/recipe-hit-layers.js): the game recipe reads the line where it places it (the TLI_SPEED_PATH toggle was retired in slice 3.10).
   return cooldownRecoveryLines(modifierTexts, classifyHitLine);
 }
 

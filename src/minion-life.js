@@ -15,15 +15,13 @@
 // reader in src/minion-damage-model.js, which also passes the Aura ally Life buffs), Minion Energy Shield. Banishment: Tangle's reader
 // (src/planner.js) runs before the Auras resolve, so it still leaves out their ally Life buffs.
 import { minionBaseDamage } from "./minion-base-damage.js";
-import { normalizePercentageText } from "./percentage-text.js";
 import { supportDataMode, supportGameLine } from "./game-skill-data.js";
+// The line wordings and the text normalisation live in src/minion-life-lines.js (the stat pool's producer reads the same; slice 2.9).
+import { MINION_LIFE_INCREASED as INCREASED, MINION_LIFE_ADDITIONAL as ADDITIONAL, minionLifeClean as clean } from "./minion-life-lines.js";
 
 const TROOP_FAMILIES = new Set(["module", "synthetic-troop"]);
 const LIFE_PER_BASE_DAMAGE = { troop: 5, "spirit-magus": 15 };
-const INCREASED = /^([+-]\d+(?:\.\d+)?)% Minion Max Life$/i;
-const ADDITIONAL = /^([+-]\d+(?:\.\d+)?)% additional Minion Max Life(?: \(Not affected by Aura Effects\))?$/i;
 const SUPPORT_ADDITIONAL = /([+-]?\d+(?:\.\d+)?)\s*% additional Life for Minions summoned by the supported skill/i;
-const clean = (text) => normalizePercentageText(String(text ?? "")).replace(/\s+/g, " ").trim().replace(/^\[[^\]]+\]\s*/, "");
 const round = (value) => Math.round(value * 10000) / 10000;
 
 /** Whether a Minion profile family is a Synthetic Troop (game tag 6000320: modules and the troop summons). */

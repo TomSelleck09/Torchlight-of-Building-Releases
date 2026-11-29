@@ -35,7 +35,9 @@ export function resolvePeriodicBurst({ setups = [], activeNames = new Set(), mob
     const value = round(speed.value * uptime);
     const active = mobilitySkillUsed && value > 0;
     const text = `${setup.name}: Periodic Burst +${speed.value}% Attack and Cast Speed for ${durationSeconds} s, a stack every max(${speed.everySeconds} s, cooldown ${round(cooldownSeconds)} s) = ${round(periodSeconds)} s → uptime ${round(uptime)} = +${value}% Attack and Cast Speed on average for every skill (${setup.name} used whenever its cooldown allows: user rule 2026-10-14; provisional)`;
-    entries.push({ setupKey: setup.setupKey, skill: setup.name, value: active ? value : 0, uptime: round(uptime), periodSeconds: round(periodSeconds), durationSeconds, active, text: active ? text : `${setup.name}: Periodic Burst inactive (${mobilitySkillUsed ? "no buff duration read" : "Mobility Skill used recently is switched off"})` });
+    // level: the support's effective level the speed was read at (buff 16201's level map, src/support-effects.js JOINED_BUFF_LINES), so the
+    // held buff's record write (src/unit-buff-set.js putTimedOwnBuffs → heldBuffWrites) reads the same level.
+    entries.push({ setupKey: setup.setupKey, skill: setup.name, value: active ? value : 0, uptime: round(uptime), ...(Number.isFinite(speed.level) ? { level: speed.level } : {}), periodSeconds: round(periodSeconds), durationSeconds, active, text: active ? text : `${setup.name}: Periodic Burst inactive (${mobilitySkillUsed ? "no buff duration read" : "Mobility Skill used recently is switched off"})` });
     if (active) lines.push({ text: `+${value}% Attack and Cast Speed`, source: `${setup.name}: Periodic Burst (+${speed.value}% × ${round(uptime)} uptime)`, origin: "derived", multiplier: 1, periodicBurst: true });
   }
   return { lines, entries };

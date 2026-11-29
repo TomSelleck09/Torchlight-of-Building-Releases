@@ -15,6 +15,7 @@ import { resolveOrigins, readsOriginLine } from "./origin-of-spirit-magus.js";
 import { resolveFollowerEffects } from "./follower-model.js";
 import { classifyCritOnlyLine } from "./crit-only-lines.js";
 import { classifyTaggedCritLine } from "./scorching-beam-critical.js";
+import { markCastSpeedSource } from "./cast-speed-producers.js";
 
 // Conditional and per-stat passive lines from every source (research/talent-batch-2026-10-12.md §7.2, chunk 2):
 // talent nodes, cores, gear, slates, prisms, pacts, kismets and hero memories (planner.modifierTexts). Each line with
@@ -209,11 +210,13 @@ export function resettleLineEffects(lineEffects, key, state, modifierTexts = [])
  * @param {object} state src/planner.js lineConditionState
  * @returns {{ lines, derived, castSpeed: { increasedPercent, additionalPercents }, blessing, groups }}
  */
-export function resolveLineEffects(modifierTexts = [], state = null) {
+export function resolveLineEffects(modifierTexts = [], state = null, { statPool = null, statReader = null } = {}) {
   const lines = [], derived = [], blessing = [];
   const castSpeed = { increasedPercent: 0, additionalPercents: [], sources: [] };
-  // Buffs, debuffs and ailment effects first: their states (Fervor, Aggression, Hasten) are conditions of other lines.
-  const combat = resolveCombatStates(modifierTexts, state || {});
+  // Buffs, debuffs and ailment effects first: their states (Fervor, Aggression, Hasten) are conditions of other lines. `statPool`: the
+  // pass's stat pool (src/stat-pool.js; TLI_POOL_STATS=oracle observes the combat pass's Effect and Max Spell Burst reads; slice 2.1b).
+  // `statReader` (slice 2.2): the pass's pool under oracle or pool, for the switched Max Spell Burst read.
+  const combat = resolveCombatStates(modifierTexts, state || {}, statPool || statReader ? { statPool, statReader } : undefined);
   combat.deterioration = deteriorationFrom(modifierTexts, state || {}, combat.entries, { hasProfane: Boolean(combat.buffs?.hasProfane) });
   // The crowd control types on the dummy (Thea – Blasphemer's Mountain of Sins reads them; hero trait audit B7).
   // The dummy's debuffs (Frail, Infiltration types) for the follower's Frail / Infiltration Effect taken (src/follower-model.js AFFIX_EFFECTS).
@@ -287,17 +290,18 @@ export function resolveLineEffects(modifierTexts = [], state = null) {
       if (speed && /Cast Speed/i.test(speed[3])) {
         const value = Number(speed[1]);
         if (speed[2]) castSpeed.additionalPercents.push(value); else castSpeed.increasedPercent += value;
-        castSpeed.sources.push({ source: line.source, text: `${item.derivedText} (${line.text})`, value, additional: Boolean(speed[2]) });
+        castSpeed.sources.push(markCastSpeedSource({ source: line.source, text: `${item.derivedText} (${line.text})`, value, additional: Boolean(speed[2]) }, "resolver"));
       }
       if (item.readers.includes("blessing")) blessing.push({ text: item.derivedText, source: `${line.source} (${resolved.conditionText})` });
     }
   }
   // Speed lines of the combat states join the cast-rate ledger like any derived line, and so do the follower's (a support
   // affix's "+X% Attack and Cast Speed", src/follower-model.js AFFIX_BUFFS, 2026-10-19) and the hero modules' (Thea's Might Flow,
-  // Agile Godhood, Divine Realm Power, Tarnished Sage; hero trait audit B7).
-  for (const line of [...combat.derived, ...follower.derived, ...hero.derived]) {
+  // Agile Godhood, Divine Realm Power, Tarnished Sage; hero trait audit B7). Each source marked with its producer (src/cast-speed-producers.js;
+  // slice 3.5, the cast-rate ledger's layers): the same lines, in the same order as the joined list.
+  for (const [layer, list] of [["combatState", combat.derived], ["follower", follower.derived], ["heroModule", hero.derived]]) for (const line of list) {
     const speed = line.text.match(SPEED);
-    if (speed && /Cast Speed/i.test(speed[3])) { const value = Number(speed[1]); if (speed[2]) castSpeed.additionalPercents.push(value); else castSpeed.increasedPercent += value; castSpeed.sources.push({ source: line.source, text: line.text, value, additional: Boolean(speed[2]) }); }
+    if (speed && /Cast Speed/i.test(speed[3])) { const value = Number(speed[1]); if (speed[2]) castSpeed.additionalPercents.push(value); else castSpeed.increasedPercent += value; castSpeed.sources.push(markCastSpeedSource({ source: line.source, text: line.text, value, additional: Boolean(speed[2]) }, layer)); }
   }
   const enhancement = resolveDamageEnhancement(modifierTexts, derived);
   lines.push(...enhancement.entries);
@@ -311,7 +315,7 @@ export function resolveLineEffects(modifierTexts = [], state = null) {
   if (!originToMagi) derived.push(...origin.derived);
   for (const line of originToMagi ? [] : origin.derived) {
     const speed = line.text.match(SPEED);
-    if (speed && /Cast Speed/i.test(speed[3])) { const value = Number(speed[1]); if (speed[2]) castSpeed.additionalPercents.push(value); else castSpeed.increasedPercent += value; castSpeed.sources.push({ source: line.source, text: line.text, value, additional: Boolean(speed[2]) }); }
+    if (speed && /Cast Speed/i.test(speed[3])) { const value = Number(speed[1]); if (speed[2]) castSpeed.additionalPercents.push(value); else castSpeed.increasedPercent += value; castSpeed.sources.push(markCastSpeedSource({ source: line.source, text: line.text, value, additional: Boolean(speed[2]) }, "origin")); }
   }
   for (const line of modifierTexts.filter((item) => readsOriginLine(item.text))) {
     const text = normalizePercentageText(String(line.text ?? "")).replace(/\s+/g, " ").trim();

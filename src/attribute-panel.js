@@ -22,9 +22,10 @@ import { ATTRIBUTE_FORMULAS } from "./data/game/attribute-formulas.generated.js"
 import { ATTRIBUTE_DEFINITIONS } from "./data/game/attribute-definitions.generated.js";
 import { createPanelEvaluator, evaluateFormula } from "./attribute-formula.js";
 import { characterStatTotals } from "./character-stats.js";
+import { townStatIntake } from "./line-intake.js";
+import { townStatPool, townStatReader, maxSpellBurstAt } from "./stat-pool.js";
 import { MAX_RESISTANCE_DEFAULT_PERCENT } from "./game-attribute-defaults.js";
-import { townResistanceEntries } from "./resistance-model.js";
-import { maxSpellBurstTotal } from "./max-spell-burst.js";
+import { townResistanceEntriesAt } from "./resistance-model.js";
 
 export const TAGS = Object.freeze({ SPELL: 6001100, ATTACK: 6001090, HIT: 6001060, DOT: 6001170, MINION: 6000340, DOT_STATE: 5100309, AILMENT_STATE: 5100001, IGNITE_STATE: 5100003, TRAUMA_STATE: 5100006, WILT_STATE: 5100007 });
 export const TYPE_ATTRIBUTES = Object.freeze({ Physical: 5002, Lightning: 5108, Cold: 5109, Fire: 5107, Erosion: 5402 });
@@ -95,7 +96,11 @@ function aggregateDamage(lines, excluded, context) {
 // bing2 F2, 2026-11-10). `townMaxSpellBurstLines` gives such lines their town value; `perMaxSpellBurstCombatPart` the combat part above it.
 const PER_MAX_SPELL_BURST = /^\+?(\d+(?:\.\d+)?)% .+? per stack of Max Spell Burst ?, up to \+?(\d+(?:\.\d+)?)%/i;
 function townMaxSpellBurstLines(planner, lines = []) {
-  const town = maxSpellBurstTotal((planner.modifierTexts || []).filter((line) => !line.lineEffect && line.origin !== "derived"));
+  const townLines = (planner.modifierTexts || []).filter((line) => !line.lineEffect && line.origin !== "derived");
+  // Slice 2.2: the town pool's selection under TLI_POOL_STATS=pool, compared under oracle.
+  const town = maxSpellBurstAt(townStatReader(planner), "town:attributePanel", townLines);
+  // Oracle (TLI_POOL_STATS=oracle; src/stat-pool.js): the town Max Spell Burst (no derived or lineEffect lines) against the record view.
+  townStatPool(planner)?.observe("maxSpellBurst", "town:attributePanel", town, { list: townLines, mods: [1, 4, 5], total: "final", note: "town" });
   return lines.map((line) => {
     const match = line?.conversion ? String(line.text ?? "").match(PER_MAX_SPELL_BURST) : null;
     return match ? { ...line, value: Math.min(Number(match[2]), Number(match[1]) * town), combatValue: line.value } : line;
@@ -330,14 +335,14 @@ export function panelInputs(planner) {
   set("A6009E", reaping?.additionalRecoveryFactor ?? theoreticalReaping?.additionalRecoveryFactor ?? 1, "reaping additionalRecoveryFactor");
   // No Reaping model (no Reaping source): the character-stats.js totals of the plain Reaping lines.
   if (!Number.isFinite(durationPercent) || !Number.isFinite(recoveryPercent)) {
-    const totals = characterStatTotals(planner).byKey;
+    const totals = characterStatTotals(planner, { intake: townStatIntake(planner) }).byKey;
     const stat = (key) => totals[key] ?? { increased: 0, additional: 1 };
     if (!Number.isFinite(durationPercent)) { set("A6008X", 1 + stat("reapingDuration").increased / 100, "character-stats.js reapingDuration (no Reaping model)"); set("A6008E", stat("reapingDuration").additional, "character-stats.js reapingDuration additional"); }
     if (!Number.isFinite(recoveryPercent)) { set("A6009X", 1 + stat("reapingRecoverySpeed").increased / 100, "character-stats.js reapingRecoverySpeed (no Reaping model)"); set("A6009E", stat("reapingRecoverySpeed").additional, "character-stats.js reapingRecoverySpeed additional"); }
   }
 
   // ---- Resistances ---- (the town panel's: the combat-held sources, an Elixir Effect's among them, left out)
-  for (const entry of townResistanceEntries(planner.resistances)) {
+  for (const entry of townResistanceEntriesAt(planner, "town:attributePanel")) {
     set(`A${RESISTANCE[entry.element]}`, entry.total, `resistances: ${entry.element} total (Elemental lines folded in)`);
     set(`A${MAX_RESISTANCE[entry.element]}`, attributeDefault(MAX_RESISTANCE[entry.element]) + ((entry.uncappedMaximum ?? entry.maximum) - MAX_RESISTANCE_DEFAULT_PERCENT), `config_attributes ${MAX_RESISTANCE[entry.element]} default ${attributeDefault(MAX_RESISTANCE[entry.element])} + the planner's Max ${entry.element} Resistance lines`);
   }
@@ -389,9 +394,9 @@ export function plannerPanelValue(planner, id, context = mainSkillContext(planne
   const crit = context.crit;
   const none = (reason) => ({ value: null, reason });
   const val = (value, path) => (Number.isFinite(value) ? { value, path } : none(`planner exposes no ${path}`));
-  const res = RES_ROW[id] && townResistanceEntries(planner.resistances).find((entry) => entry.element === RES_ROW[id]);
+  const res = RES_ROW[id] && townResistanceEntriesAt(planner, "town:panelValue").find((entry) => entry.element === RES_ROW[id]);
   if (res) return val(res.effective, `resistances.${res.element}.effective`);
-  const max = MAX_ROW[id] && townResistanceEntries(planner.resistances).find((entry) => entry.element === MAX_ROW[id]);
+  const max = MAX_ROW[id] && townResistanceEntriesAt(planner, "town:panelValue").find((entry) => entry.element === MAX_ROW[id]);
   if (max) return val(max.maximum, `resistances.${max.element}.maximum`);
   const hit = context.hit, rate = hit?.rate, shared = planner.ailments?.trauma?.shared ?? planner.ailments?.wilt?.shared ?? context.dot?.shared;
   // A rating whose increased sum is below -100% (Keep It Up's -25% per stack at 8 stacks: the 2026-11-05 shared build) or whose flat lines are

@@ -448,7 +448,7 @@ function combineBuffs(active, skillType, skill = null) {
  * @param {{ ownerField: number }|null} p.frostbite the summoner's Frostbite Rating field (10 + its Max Frostbite Rating lines), which the
  *   Frost Magus's summon shares (src/minion-frostbite.js); default 10. Read only by a Minion whose skills inflict Frostbite.
  */
-export function calculateMinion({ profile, level = 20, modifierTexts = [], traitLines = [], target = {}, timelineSeconds = 60, setups = [], windows = [5, 20], extraTaken = [], traitSkill = "cooldown", extraCritOnly = [], handledTexts = null, extraLines = [], bond = null, summonCastSpeed = null, heroTraits = null, prebuilt = true, troopMaxMinions = true, moduleMaxMinions = true, targetLife = true, batch6 = null, extraMinions = null, frostbite = null, lifeLines = [] } = {}) {
+export function calculateMinion({ profile, level = 20, modifierTexts = [], traitLines = [], target = {}, timelineSeconds = 60, setups = [], windows = [5, 20], extraTaken = [], traitSkill = "cooldown", extraCritOnly = [], handledTexts = null, extraLines = [], bond = null, summonCastSpeed = null, heroTraits = null, prebuilt = true, troopMaxMinions = true, moduleMaxMinions = true, targetLife = true, batch6 = null, extraMinions = null, frostbite = null, lifeLines = [], statPool = null, statReader = null } = {}) {
   const resolved = typeof profile === "string" ? MINION_PROFILES[profile] : profile;
   if (!resolved) return null;
   const capped = Math.max(1, Math.min(MINION_BASE_DAMAGE_FROZEN_LEVEL, Math.floor(level || 20)));
@@ -788,7 +788,13 @@ export function calculateMinion({ profile, level = 20, modifierTexts = [], trait
     // Aura ally buffs' (Precise: Radical Order) included), × the summon's supports' "+X% additional Life for Minions summoned by the
     // supported skill" (Servant Life, record 101010476 on [this skill, Minion]: user decision 2026-11-23, a support's "this skill" Minion
     // Life write reaches that skill's Minions' Max Life), + Peril of Synthetic Troops' share of your Max Life.
-    const troopLifeRead = minionMaxLife({ family: resolved.family, level, supports: setups.flatMap((setup) => setup.supports || []), modifierTexts: [...modifierTexts, ...lifeLines] });
+    // Slice 2.9 (src/stat-pool.js minionMaxLifeAt; `statReader` the pass's pool under TLI_POOL_STATS=oracle or pool): the selection of this
+    // site's own list (the build's lines and the Aura ally Life lines).
+    const troopLifeReduce = (lines) => minionMaxLife({ family: resolved.family, level, supports: setups.flatMap((setup) => setup.supports || []), modifierTexts: lines });
+    const troopLifeRead = statReader ? statReader.minionMaxLifeAt("heroicSacrifice", { list: [...modifierTexts, ...lifeLines], reduce: troopLifeReduce }) : troopLifeReduce([...modifierTexts, ...lifeLines]);
+    // Oracle (TLI_POOL_STATS=oracle; unification step 2, slice 2.1b, src/stat-pool.js): Heroic Sacrifice's troop Max Life lines, the Aura ally
+    // Life buffs included, against the record view's Minion-tagged Life writes. A side channel: nothing here reads it.
+    if (statPool && troopLifeRead) statPool.observe("minionMaxLife", "heroicSacrifice", troopLifeRead.value, { list: modifierTexts, attrs: [1001], mods: [3, 4], query: { mine: [5002060] }, requireTag: 5002060, entries: [...troopLifeRead.increased.map((item) => ({ ...item, mod: 3 })), ...troopLifeRead.additional.map((item) => ({ ...item, mod: 4, ...(/^Support: /.test(String(item.source)) ? { model: true } : {}) }))] });
     const troopLifeBase = troopLifeRead?.value ?? 5 * baseDamage;
     const troopLife = troopLifeBase + sdInput.peril.lifePercent / 100 * sdInput.peril.playerLife;
     const troopShield = sdInput.peril.shieldPercent / 100 * sdInput.peril.playerShield;

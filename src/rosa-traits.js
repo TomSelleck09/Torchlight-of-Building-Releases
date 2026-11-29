@@ -53,7 +53,8 @@
 // - Mercury Purged: each Baptism buff is held while the build keeps that ailment on the dummy (every infliction refreshes its 8 s).
 
 import { normalizePercentageText } from "./percentage-text.js";
-import { maxChanneledStacksLine } from "./channeled-stack-lines.js";
+import { maxChanneledStacksLine, maxChanneledStacksReadings } from "./channeled-stack-lines.js";
+import { statAt } from "./stat-pool.js";
 
 export const CHARIOT = "rosa-high-court-chariot";
 export const UNSULLIED = "rosa-unsullied-blade";
@@ -229,7 +230,7 @@ export function mercuryCycle({ manaLocked = true, usesPerSecond = 0, maxPts = 10
     mysticSeconds: cycles > 0 ? round((sum.time - sum.realm) / cycles) : stalled ? Infinity : 0, realmSeconds: cycles > 0 ? round(sum.realm / cycles) : realm ? Infinity : 0, baptismsPerSecond: round(sum.baptisms / time) };
 }
 
-function chariotState(lines, modifierTexts, requestedConditions) {
+function chariotState(lines, modifierTexts, requestedConditions, statReader = null) {
   const one = (key) => all(lines, key)[0] || null;
   const has = (key) => Boolean(one(key));
   const cast = one("cast"), regen = one("regen");
@@ -259,9 +260,16 @@ function chariotState(lines, modifierTexts, requestedConditions) {
   // No Guard (Desperation; 475417344): 10 × (2 + field 2006050 "+N Max Channeled Stacks") × (1 + Block Ratio × p0 / 100). The channel
   // recasts the Domain at max stacks: +100% effect for the first 2 stacks lost, +100% for each further one. The field read has no cap.
   const channel = one("despChannel"), effect = one("despEffect");
-  const maxStacks = (channel ? Number(channel.match[1]) : KEYWORDS.noGuard.firstStacksLost) + plainSum(modifierTexts, MAX_CHANNELED)
-    // The ring's "+N Max Channeled Stacks when equipped in the left / right Ring slot" from that slot (2026-11-12, src/channeled-stack-lines.js).
-    + modifierTexts.filter((line) => line && line.origin !== "derived" && !line.lineEffect).reduce((total, line) => { const read = maxChanneledStacksLine(line); return total + (read?.ringSlot && read.active ? read.value * (line.multiplier ?? 1) : 0); }, 0);
+  // The ring's "+N Max Channeled Stacks when equipped in the left / right Ring slot" from that slot (2026-11-12, src/channeled-stack-lines.js),
+  // with this reader's own filter (no derived, no lineEffect lines). Slice 2.3 (TLI_POOL_STATS=pool): the pass pool's selection, compared
+  // under oracle; the plain wording stays on plainSum (it strips a core grant's "[Name] " label, a reading of its own).
+  const ownLine = (line) => line && line.origin !== "derived" && !line.lineEffect;
+  const ringSum = (readings) => readings.reduce((total, { line, entry }) => total + (entry.ringSlot && entry.active ? entry.value * (line.multiplier ?? 1) : 0), 0);
+  const ringStacks = statAt(statReader, "maxChanneledStacks", "rosaNoGuard", {
+    legacy: () => modifierTexts.filter(ownLine).reduce((total, line) => { const read = maxChanneledStacksLine(line); return total + (read?.ringSlot && read.active ? read.value * (line.multiplier ?? 1) : 0); }, 0),
+    pooled: () => { const readings = statReader.readLines("maxChanneledStacks", modifierTexts, { filter: ownLine }).filter(({ entry }) => entry.ringSlot); return { value: ringSum(readings), readings }; },
+    legacyReadings: () => maxChanneledStacksReadings(modifierTexts, ownLine).filter(({ entry }) => entry.ringSlot) });
+  const maxStacks = (channel ? Number(channel.match[1]) : KEYWORDS.noGuard.firstStacksLost) + plainSum(modifierTexts, MAX_CHANNELED) + ringStacks;
   const lostIncrease = maxStacks >= KEYWORDS.noGuard.firstStacksLost ? KEYWORDS.noGuard.perStackLostPercent * (1 + Math.max(0, maxStacks - KEYWORDS.noGuard.firstStacksLost)) : 0;
   const noGuardIncrease = lostIncrease + plainSum(modifierTexts, NO_GUARD_EFFECT);
   const perRatio = effect ? Number(effect.match[1]) : 0;
@@ -350,11 +358,11 @@ function unsullied(lines, modifierTexts, requestedConditions, facts, inputs) {
  * @param {object|null} p.facts the hit pass's measured rates (Unsullied Blade): { attackUses, elementalByType }
  * @param {object} p.inputs { maxMana, manaUnsealedPercent, enemyAilments }
  */
-export function rosaState({ heroId = "", modifierTexts = [], requestedConditions = {}, facts = null, inputs = {} } = {}) {
+export function rosaState({ heroId = "", modifierTexts = [], requestedConditions = {}, facts = null, inputs = {}, statReader = null } = {}) {
   if (!ROSA_HEROES.has(heroId)) return null;
   const lines = linesOf(modifierTexts, heroId);
   if (heroId === CHARIOT) {
-    const chariot = chariotState(lines, modifierTexts, requestedConditions);
+    const chariot = chariotState(lines, modifierTexts, requestedConditions, statReader);
     return { heroId, chariot, mercury: null, needsRates: false, switches: chariot.switches, assumptions: chariot.assumptions };
   }
   const mercury = unsullied(lines, modifierTexts, requestedConditions, facts, inputs);

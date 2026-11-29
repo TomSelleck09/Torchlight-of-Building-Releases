@@ -660,6 +660,6 @@ export function putTimedOwnBuffs(set, { aim = null, periodicBurst = null } = {})
   if (set.series) { delete set.series.Aim; delete set.series["Periodic Burst"]; }
   // Aim at the Aim model's level and effect (W9 step 4: its record writes, 200000303 / 358287 at p0 × GetEffectScale, read as the model's damage).
   if (aim) { const base = Number(aim.baseDamagePercent) || 0; set.add({ name: "Aim", stage: "timed", kind: "empower", share: aim.active ? Math.min(1, (Number(aim.uptimePercent) || 0) / 100) : 0, level: Number.isFinite(aim.level) ? aim.level : null, effect: base > 0 && Number.isFinite(aim.damagePercent) ? aim.damagePercent / base : 1, source: "Aim (src/aim-model.js)" }); set.setSeries("Aim", aim); }
-  if (periodicBurst) { const entry = periodicBurst.entries?.find((item) => item.active); set.add({ name: "Periodic Burst", stage: "timed", kind: "support", share: entry ? Number(entry.uptime) || 0 : 0, source: "Periodic Burst (src/periodic-burst.js)" }); set.setSeries("Periodic Burst", periodicBurst); }
+  if (periodicBurst) { const entry = periodicBurst.entries?.find((item) => item.active); set.add({ name: "Periodic Burst", stage: "timed", kind: "support", share: entry ? Number(entry.uptime) || 0 : 0, ...(Number.isFinite(entry?.level) ? { level: entry.level } : {}), source: "Periodic Burst (src/periodic-burst.js)" }); set.setSeries("Periodic Burst", periodicBurst); }
   return set.markStaged("timed");
 }

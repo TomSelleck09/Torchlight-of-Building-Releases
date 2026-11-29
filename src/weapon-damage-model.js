@@ -1,6 +1,7 @@
 import { normalizePercentageText } from "./percentage-text.js";
 import { critChanceOverTime, timeShareOf } from "./crit-time-states.js";
-import { anyHitRecipeMode, hitRecipeReader, pickHitReading, recipeHitFacts, weaponLineFromFacts, weaponLocalFromFacts } from "./recipe-hit-layers.js";
+import { anyHitRecipeMode, hitRecipeReader, pickHitReading, recipeHitFacts, weaponLineFromFacts, weaponLocalFromFacts, resolvedIntoKeys } from "./recipe-hit-layers.js";
+import { pathModesKey, resolvedIntoSetKey } from "./line-intake.js";
 import { effectiveGearModifierTexts } from "./engine.js";
 import { rareBaseForItem, rareBaseByName } from "./rare-base-lookup.js";
 import { legendaryBasesSs14 } from "./data/gear/legendary-bases-ss14.generated.js";
@@ -145,14 +146,41 @@ export function legendaryWeaponBaseLines(item) {
   return (base?.modifiers || []).filter((line) => [BASE_DAMAGE, BASE_CRIT, BASE_SPEED].some((pattern) => pattern.test(clean(line))));
 }
 
-/** One equipped weapon: base lines, its own local affixes, and the resulting per-hit damage / speed / crit. */
-export function readWeapon(item) {
+// A held weapon's own Attack Speed and crit rating lists (readWeapon below; unification step 3, slice 3.3): entries { kind, source, text,
+// value } in the item's line order. Speed: kind "base" (its "N Attack Speed", the last one read) or "local" ("+X% gear Attack Speed", Σ);
+// crit: "base" (its "N Critical Strike Rating", the last one read), "local" ("+X% Attack Critical Strike Rating for this gear", Σ) or
+// "localFlat" ("+N Critical Strike Rating for this gear", Σ, added to the base before the local increase). The reducers walk the list in
+// its order from 0, as the accumulators they replace did.
+function ownSpeedFrom(list) {
+  let baseAttackSpeed = null, attackSpeedPercent = 0;
+  for (const entry of list) { if (entry.kind === "base") baseAttackSpeed = entry.value; else attackSpeedPercent += entry.value; }
+  return { baseAttackSpeed, attackSpeedPercent, attackSpeed: baseAttackSpeed != null ? baseAttackSpeed * (1 + attackSpeedPercent / 100) : null };
+}
+function ownCritFrom(list) {
+  let baseCritRating = null, critRatingPercent = 0, critFlat = 0;
+  for (const entry of list) { if (entry.kind === "base") baseCritRating = entry.value; else if (entry.kind === "localFlat") critFlat += entry.value; else critRatingPercent += entry.value; }
+  return { baseCritRating, critRatingPercent, critRating: baseCritRating != null ? (baseCritRating + critFlat) * (1 + critRatingPercent / 100) : null };
+}
+
+/**
+ * One equipped weapon: base lines, its own local affixes, and the resulting per-hit damage / speed / crit.
+ * @param {object} item the equipped item
+ * @param {object} [o]
+ * @param {null|{site:string,list:function}} o.speedPool a switched call site's handle (src/speed-pool.js speedListHandle; unification step
+ *   3, slice 3.3): the weapon's own Attack Speed and crit rating lists go through the pass's pool under the sub-site `part` and the reducers
+ *   above read them back (null: the reducers run on the lists themselves, today's path)
+ * @param {string|null} o.part the sub-site ("item:main" / "item:off")
+ */
+export function readWeapon(item, { speedPool = null, part = null } = {}) {
   if (!item) return null;
   const type = weaponTypeOf(item);
   const hands = weaponHands(type);
   if (!hands || hands === "shield") return { slot: item.slot, name: item.name, type, hands, weapon: false, damage: {}, attackSpeed: null, critRating: null, sources: [], notes: hands === "shield" ? [`${item.name}: a shield, no weapon damage.`] : [`${item.name}: base type ${type || "unknown"} is not a weapon type.`] };
   const base = {}, added = {}, sources = [];
-  let physicalPercent = 0, elementalPercent = 0, speedPercent = 0, critPercent = 0, attackSpeed = null, critRating = null, critFlat = 0;
+  let physicalPercent = 0, elementalPercent = 0;
+  // The weapon's own speed and crit lists (the value-carrying entries stay internal: `sources` is echoed in the planner result).
+  const speedLines = [], critLines = [];
+  const own = (list, kind, text, value) => list.push({ kind, source: item.name, text, value });
   const recipeOn = anyHitRecipeMode();
   for (const raw of [...effectiveGearModifierTexts(item), ...legendaryWeaponBaseLines(item)]) {
     const text = clean(raw);
@@ -161,26 +189,31 @@ export function readWeapon(item) {
     const local = recipeOn ? pickHitReading(null, weaponLocalFromFacts(recipeHitFacts({ origin: "gear", source: item.name, text }))) : undefined;
     if (local) {
       if (local.kind === "baseDamage") { base[local.type] = { min: local.min, max: local.max }; sources.push({ kind: "base", text, type: local.type, recipe: local.recipe }); continue; }
-      if (local.kind === "baseCrit") { critRating = local.value; sources.push({ kind: "base", text, recipe: local.recipe }); continue; }
-      if (local.kind === "baseSpeed") { attackSpeed = local.value; sources.push({ kind: "base", text, recipe: local.recipe }); continue; }
+      if (local.kind === "baseCrit") { own(critLines, "base", text, local.value); sources.push({ kind: "base", text, recipe: local.recipe }); continue; }
+      if (local.kind === "baseSpeed") { own(speedLines, "base", text, local.value); sources.push({ kind: "base", text, recipe: local.recipe }); continue; }
       if (local.kind === "localPhysical") { physicalPercent += local.value; sources.push({ kind: "local", text, recipe: local.recipe }); continue; }
       if (local.kind === "localElemental") { elementalPercent += local.value; sources.push({ kind: "local", text, recipe: local.recipe }); continue; }
       if (local.kind === "localAdded") { for (const type of local.types || []) { added[type] = { min: (added[type]?.min || 0) + local.min, max: (added[type]?.max || 0) + local.max }; sources.push({ kind: "local", text, type, recipe: local.recipe }); } continue; }
-      if (local.kind === "localSpeed") { speedPercent += local.value; sources.push({ kind: "local", text, recipe: local.recipe }); continue; }
-      if (local.kind === "localCrit") { critPercent += local.value; sources.push({ kind: "local", text, recipe: local.recipe }); continue; }
-      if (local.kind === "localCritFlat") { critFlat += local.value; sources.push({ kind: "local", text, recipe: local.recipe }); continue; }
+      if (local.kind === "localSpeed") { own(speedLines, "local", text, local.value); sources.push({ kind: "local", text, recipe: local.recipe }); continue; }
+      if (local.kind === "localCrit") { own(critLines, "local", text, local.value); sources.push({ kind: "local", text, recipe: local.recipe }); continue; }
+      if (local.kind === "localCritFlat") { own(critLines, "localFlat", text, local.value); sources.push({ kind: "local", text, recipe: local.recipe }); continue; }
     }
     let match;
     if ((match = text.match(BASE_DAMAGE))) { const type = match[3][0].toUpperCase() + match[3].slice(1).toLowerCase(); base[type] = { min: number(match[1]), max: number(match[2]) }; sources.push({ kind: "base", text, type }); }
-    else if ((match = text.match(BASE_CRIT))) { critRating = number(match[1]); sources.push({ kind: "base", text }); }
-    else if ((match = text.match(BASE_SPEED))) { attackSpeed = number(match[1]); sources.push({ kind: "base", text }); }
+    else if ((match = text.match(BASE_CRIT))) { own(critLines, "base", text, number(match[1])); sources.push({ kind: "base", text }); }
+    else if ((match = text.match(BASE_SPEED))) { own(speedLines, "base", text, number(match[1])); sources.push({ kind: "base", text }); }
     else if ((match = text.match(LOCAL_PHYSICAL))) { physicalPercent += number(match[1]); sources.push({ kind: "local", text }); }
     else if ((match = text.match(LOCAL_ELEMENTAL))) { elementalPercent += number(match[1]); sources.push({ kind: "local", text }); }
     else if ((match = text.match(LOCAL_ADDED))) { const named = match[3][0].toUpperCase() + match[3].slice(1).toLowerCase(); for (const type of named === "Elemental" ? ["Fire", "Cold", "Lightning"] : [named]) { added[type] = { min: (added[type]?.min || 0) + number(match[1]), max: (added[type]?.max || 0) + number(match[2]) }; sources.push({ kind: "local", text, type }); } }
-    else if ((match = text.match(LOCAL_SPEED))) { speedPercent += number(match[1]); sources.push({ kind: "local", text }); }
-    else if ((match = text.match(LOCAL_CRIT))) { critPercent += number(match[1]); sources.push({ kind: "local", text }); }
-    else if ((match = text.match(LOCAL_CRIT_FLAT))) { critFlat += number(match[1]); sources.push({ kind: "local", text }); }
+    else if ((match = text.match(LOCAL_SPEED))) { own(speedLines, "local", text, number(match[1])); sources.push({ kind: "local", text }); }
+    else if ((match = text.match(LOCAL_CRIT))) { own(critLines, "local", text, number(match[1])); sources.push({ kind: "local", text }); }
+    else if ((match = text.match(LOCAL_CRIT_FLAT))) { own(critLines, "localFlat", text, number(match[1])); sources.push({ kind: "local", text }); }
   }
+  // Slice 3.3 (unification step 3): with a switched call site's handle each list goes through the pass's pool under the sub-site `part`
+  // (registered, read back, the read-back checked entry by entry) and its reducer runs on the read-back; without one on the list itself.
+  const viaPool = (stat, list, reduce) => (speedPool ? speedPool.list(stat, list, reduce, part) : reduce(list));
+  const speed = viaPool("attackSpeed", speedLines, ownSpeedFrom);
+  const crit = viaPool("critRating", critLines, ownCritFrom);
   // Local layers: "Gear Physical Damage" multiplies the weapon's Physical damage (base + Physical added to the gear);
   // "Gear Elemental Damage" multiplies the elemental damage added to the gear (reading of attr 5002 / 5107–5109).
   const damage = {};
@@ -192,10 +225,10 @@ export function readWeapon(item) {
   }
   return {
     slot: item.slot, name: item.name, type, hands, weapon: true,
-    base, added, local: { physicalPercent, elementalPercent, attackSpeedPercent: speedPercent, critRatingPercent: critPercent },
+    base, added, local: { physicalPercent, elementalPercent, attackSpeedPercent: speed.attackSpeedPercent, critRatingPercent: crit.critRatingPercent },
     damage, hasWeaponDamage: Object.keys(damage).length > 0,
-    attackSpeed: attackSpeed != null ? attackSpeed * (1 + speedPercent / 100) : null, baseAttackSpeed: attackSpeed,
-    critRating: critRating != null ? (critRating + critFlat) * (1 + critPercent / 100) : null, baseCritRating: critRating,
+    attackSpeed: speed.attackSpeed, baseAttackSpeed: speed.baseAttackSpeed,
+    critRating: crit.critRating, baseCritRating: crit.baseCritRating,
     sources, notes: []
   };
 }
@@ -289,15 +322,37 @@ const addRange = (into, type, range) => { into[type] = { min: (into[type]?.min |
  * @param {string[]} p.disabledSlots
  * @param {object[]} p.modifierTexts flattened build lines (planner.modifierTexts)
  * @param {"alternate"|"main-hand"} p.dualWieldMode which weapon(s) strike while dual wielding (provisional)
+ * @param {null|{site:string,list:function}} p.speedPool a switched call site's handle (src/speed-pool.js speedListHandle; unification step 3,
+ *   slice 3.2): the Attack Speed and crit rating lists go through the pass's pool and the reducers below read them back (null: today's path);
+ *   slice 3.3: the per-hand lists too, each under its sub-site (`part`: "fixed", "item:main", "item:off", "mainHand", "joinedForce"), and
+ *   the build-wide lists by producer (`runs`, each entry under its line's producer, `layerOf`: the lines the call site added by hand)
  */
-export function calculateWeaponAttack({ equipment, disabledSlots = [], modifierTexts = [], dualWieldMode = "alternate" } = {}) {
+export function calculateWeaponAttack({ equipment, disabledSlots = [], modifierTexts = [], dualWieldMode = "alternate", intake = null, speedPool = null } = {}) {
   const items = (equipment?.candidateItems || []).filter((item) => !disabledSlots.includes(item.slot));
+  // Recipe step 3 (research/recipe-interpreter-step1-2026-10-25.md §15): each line's game recipe gives its reading where it places it
+  // (src/recipe-hit-layers.js weaponLineFromFacts: Attack Speed 6001, the attack crit rating 4802, added damage to Attacks); handedness,
+  // fixed-value and Main-Hand lines keep the text reader. TLI_HIT_PATH=text restores it for the damage lines (the
+  // TLI_SPEED_PATH / TLI_CRIT_PATH toggles for the speed and crit lines were retired in slice 3.10).
+  // Slice 3.1 (unification step 3): each line's { textParsed, parsed } is memoised by the pass's intake when one is handed in (the key:
+  // the path modes and the list's resolved-into set), else read here; the fixed-value scan and the line loop share it.
+  const readRecipe = anyHitRecipeMode() ? hitRecipeReader(modifierTexts) : null;
+  const readingOf = (line) => {
+    const textParsed = classifyWeaponAttackLine(line.text);
+    return { textParsed, parsed: readRecipe ? pickHitReading(textParsed, weaponLineFromFacts(readRecipe(line), textParsed)) : textParsed };
+  };
+  const memoRead = intake ? intake.lineReader("weapon", `${+Boolean(readRecipe)}#${readRecipe ? resolvedIntoSetKey(resolvedIntoKeys(modifierTexts)) : ""}#${pathModesKey()}`) : null;
+  const lineReading = memoRead ? (line) => memoRead(line, readingOf) : readingOf;
+  // Slice 3.3 (unification step 3): the per-hand lists (the fixed weapon values, each held weapon's own speed and crit, the Main-Hand
+  // lines, Joined Force's source list) go through the pass's pool like the build-wide lists of slice 3.2, each under its own sub-site of
+  // the call site (src/speed-pool.js SPEED_HAND_PARTS); without a handle their reducers run on the lists themselves.
+  const viaPool = (part, stat, list, reduce) => (speedPool ? speedPool.list(stat, list, reduce, part) : reduce(list));
   // Fixed weapon values from other items (WEAPON_CRIT_FIXED / WEAPON_SPEED_FIXED): the lowest fixed value wins when several apply.
-  const fixedOf = (kind) => { const values = modifierTexts.map((line) => classifyWeaponAttackLine(line.text)).filter((parsed) => parsed?.kind === kind).map((parsed) => parsed.value); return values.length ? Math.min(...values) : null; };
-  const fixedCrit = fixedOf("weaponCritFixed"), fixedSpeed = fixedOf("weaponSpeedFixed");
+  const fixedLinesOf = (kind) => modifierTexts.flatMap((line) => { const parsed = memoRead ? lineReading(line).textParsed : classifyWeaponAttackLine(line.text); return parsed?.kind === kind ? [{ source: line.source, text: line.text, value: parsed.value }] : []; });
+  const lowestFixed = (list) => (list.length ? Math.min(...list.map((item) => item.value)) : null);
+  const fixedCrit = viaPool("fixed", "critRating", fixedLinesOf("weaponCritFixed"), lowestFixed), fixedSpeed = viaPool("fixed", "attackSpeed", fixedLinesOf("weaponSpeedFixed"), lowestFixed);
   const fixWeapon = (weapon) => (weapon?.weapon && (fixedCrit != null || fixedSpeed != null) ? { ...weapon, ...(fixedCrit != null ? { critRating: fixedCrit, fixedCritRating: fixedCrit } : {}), ...(fixedSpeed != null ? { attackSpeed: fixedSpeed, fixedAttackSpeed: fixedSpeed } : {}) } : weapon);
-  const mainHand = fixWeapon(readWeapon(items.find((item) => item.slot === "mainHand") || null));
-  const offHand = fixWeapon(readWeapon(items.find((item) => item.slot === "secondaryHand") || null));
+  const mainHand = fixWeapon(readWeapon(items.find((item) => item.slot === "mainHand") || null, { speedPool, part: "item:main" }));
+  const offHand = fixWeapon(readWeapon(items.find((item) => item.slot === "secondaryHand") || null, { speedPool, part: "item:off" }));
   const notes = [], warnings = [];
   const dualWielding = Boolean(mainHand?.weapon && offHand?.weapon && mainHand.hands === "one" && offHand.hands === "one");
   const twoHanded = mainHand?.hands === "two";
@@ -305,31 +360,35 @@ export function calculateWeaponAttack({ equipment, disabledSlots = [], modifierT
   // Build-wide lines.
   const lines = { attackSpeed: [], crit: [], added: [], additional: [], increased: [] };
   const twoHandedBaseLines = [];
-  let twoHandedBasePercent = 0, offHandBasePercent = 0, offHandSharePercent = 0, mainHandSpeedPercent = 0, mainHandCritPercent = 0;
+  let twoHandedBasePercent = 0, offHandBasePercent = 0, offHandSharePercent = 0;
+  // The Main-Hand lines (slice 3.3: lists, in line order, reduced to their Σ below): "+X% Main-Hand Weapon Attack Speed", and "+X% Critical
+  // Strike Rating for the Main-Hand Weapon" with Kismet: Double Blade's main-hand rating.
+  const mainHandSpeedLines = [], mainHandCritLines = [];
   const offHandNoAttackSources = [];
   const addedMainHand = {}, addedOffHand = {}, doubleBladeSources = [];
-  // Recipe step 3 (research/recipe-interpreter-step1-2026-10-25.md §15): each line's game recipe gives its reading where it places it
-  // (src/recipe-hit-layers.js weaponLineFromFacts: Attack Speed 6001, the attack crit rating 4802, added damage to Attacks); handedness,
-  // fixed-value and Main-Hand lines keep the text reader. TLI_SPEED_PATH / TLI_CRIT_PATH / TLI_HIT_PATH=text restore it.
-  const readRecipe = anyHitRecipeMode() ? hitRecipeReader(modifierTexts) : null;
+  // Slice 3.3 (the producer layers; src/speed-pool.js speedRunsAt): with a handle, each Attack Speed and crit entry's producer (the handle's
+  // layerOf of the line it came from; the Dual Wielding status below is "status"), aligned with lines.attackSpeed / lines.crit. The
+  // entries themselves gain no field (they are echoed in attackSpeed.sources / crit.sources).
+  const layerOf = speedPool?.layerOf ?? null;
+  const speedLayers = layerOf ? [] : null, critLayers = layerOf ? [] : null;
   for (const line of modifierTexts) {
-    const textParsed = classifyWeaponAttackLine(line.text);
-    const parsed = readRecipe ? pickHitReading(textParsed, weaponLineFromFacts(readRecipe(line), textParsed)) : textParsed;
+    const { parsed } = lineReading(line);
     if (!parsed) continue;
+    const speedCount = lines.attackSpeed.length, critCount = lines.crit.length;
     const value = parsed.value * (line.multiplier ?? 1);
     const entry = { source: line.source, text: line.text, origin: line.origin, value, ...(parsed.recipe ? { recipe: parsed.recipe } : {}), ...(timeShareOf(line) ? { timeShare: timeShareOf(line) } : {}) };
     switch (parsed.kind) {
       case "attackSpeed": lines.attackSpeed.push({ ...entry, additional: parsed.additional }); break;
       case "attackSpeedDual": if (dualWielding) lines.attackSpeed.push({ ...entry, additional: parsed.additional, condition: "while Dual Wielding" }); break;
-      case "mainHandSpeed": mainHandSpeedPercent += value; break;
+      case "mainHandSpeed": mainHandSpeedLines.push(entry); break;
       case "critFlat": lines.crit.push({ ...entry, layer: "flat" }); break;
       case "critPercent": lines.crit.push({ ...entry, layer: "increased" }); break;
       case "critAdditional": lines.crit.push({ ...entry, layer: "additional" }); break;
-      case "critMainHand": mainHandCritPercent += value; break;
+      case "critMainHand": mainHandCritLines.push(entry); break;
       case "critTwoHanded": if (twoHanded) lines.crit.push({ ...entry, layer: "increased", condition: "holding a Two-Handed Weapon" }); break;
       case "addedAttacks": lines.added.push({ ...entry, type: parsed.type, min: parsed.min * (line.multiplier ?? 1), max: parsed.max * (line.multiplier ?? 1) }); break;
       case "addedMainHand": addRange(addedMainHand, parsed.type, { min: parsed.min * (line.multiplier ?? 1), max: parsed.max * (line.multiplier ?? 1) }); break;
-      case "doubleBlade": if (dualWielding) { mainHandCritPercent += value; addRange(addedOffHand, parsed.type, { min: parsed.min * (line.multiplier ?? 1), max: parsed.max * (line.multiplier ?? 1) }); doubleBladeSources.push(entry); } break;
+      case "doubleBlade": if (dualWielding) { mainHandCritLines.push(entry); addRange(addedOffHand, parsed.type, { min: parsed.min * (line.multiplier ?? 1), max: parsed.max * (line.multiplier ?? 1) }); doubleBladeSources.push(entry); } break;
       // Record 101010697: attr 5719 mod 4 on the Attack tag behind node 21's two-handed gate (tag 5000792); the node sits behind filter 103,
       // read as the equipped items (inferred: its other node-101 writes are weapon stats, e.g. 841487, 101010652). The 2 T Whirlwind town
       // panel proves it is the held two-hander's own stat (user decision 2026-11-22, superseding the 2026-11-14 A1 reading of one additional
@@ -348,7 +407,18 @@ export function calculateWeaponAttack({ equipment, disabledSlots = [], modifierT
       case "offHandNoAttack": offHandNoAttackSources.push(entry); break;
       default: break;
     }
+    if (layerOf && (lines.attackSpeed.length > speedCount || lines.crit.length > critCount)) {
+      const layer = layerOf(line);
+      for (let index = speedCount; index < lines.attackSpeed.length; index += 1) speedLayers.push(layer);
+      for (let index = critCount; index < lines.crit.length; index += 1) critLayers.push(layer);
+    }
   }
+  // The per-hand lists' reductions (slice 3.3): the Main-Hand Σ from 0 in line order, as the accumulators they replace; Joined Force's
+  // source list (it makes every attack a main-hand attack: the main hand's speed, crit rating and damage), its entries as read back.
+  const sumValues = (list) => list.reduce((sum, item) => sum + item.value, 0);
+  const mainHandSpeedPercent = viaPool("mainHand", "attackSpeed", mainHandSpeedLines, sumValues);
+  const mainHandCritPercent = viaPool("mainHand", "critRating", mainHandCritLines, sumValues);
+  const noAttack = viaPool("joinedForce", "attackSpeed", offHandNoAttackSources, (list) => ({ sources: list, any: list.length > 0 }));
 
   // Per-weapon damage with handedness layers: Off-Hand base bonus on the off-hand weapon, "Adds … to the Main-Hand Weapon" on the
   // main hand only, and the Two-Handed base bonus on a held two-hander, one factor per copy (record 101010697; 2 T Whirlwind audit F1).
@@ -384,13 +454,13 @@ export function calculateWeaponAttack({ equipment, disabledSlots = [], modifierT
   // 0.01% only this way): the 60% is of the off-hand's own final damage, so the main-hand weapon's own lines ("+X% additional damage for
   // Main-Hand Weapons", record 103210002: node 321 on the item in slot 2) do not reach it; every other multiplier does, as above.
   // `joinedShareByType` is that part (inside damageByType); src/skill-hit-model.js keeps it out of the main-hand-only factor.
-  const joinedForce = dualWielding && offHandNoAttackSources.length > 0 && Boolean(mainHand?.weapon);
+  const joinedForce = dualWielding && noAttack.any && Boolean(mainHand?.weapon);
   // The damage one Weapon Attack Damage hit scales from.
   let damageByType = {}, mode = "main-hand";
   if (joinedForce) {
     damageByType = mainDamage;
     mode = "main-hand-only";
-    notes.push(`Dual wielding ${mainHand.type} + ${offHand.type} with "Off-Hand Weapons do not participate in Attacks while Dual Wielding" (${offHandNoAttackSources.map((line) => line.source).join(", ")}): every attack uses the main-hand weapon${offHandSharePercent ? ` plus ${offHandSharePercent}% of the off-hand weapon's damage, added to the main-hand weapon's damage before the skill's Weapon Attack Damage % and the build's multipliers (user-supplied reading, 2026-10-14)` : ""}; still dual wielding.`);
+    notes.push(`Dual wielding ${mainHand.type} + ${offHand.type} with "Off-Hand Weapons do not participate in Attacks while Dual Wielding" (${noAttack.sources.map((line) => line.source).join(", ")}): every attack uses the main-hand weapon${offHandSharePercent ? ` plus ${offHandSharePercent}% of the off-hand weapon's damage, added to the main-hand weapon's damage before the skill's Weapon Attack Damage % and the build's multipliers (user-supplied reading, 2026-10-14)` : ""}; still dual wielding.`);
   } else if (mainHand?.weapon && dualWielding && dualWieldMode === "alternate") {
     mode = "alternate";
     const types = new Set([...Object.keys(mainDamage), ...Object.keys(offDamage)]);
@@ -413,47 +483,59 @@ export function calculateWeaponAttack({ equipment, disabledSlots = [], modifierT
   const offSpeed = offHand?.attackSpeed ?? null;
   const weaponAttacksPerSecond = mode === "alternate" && mainSpeed && offSpeed ? 2 / (1 / mainSpeed + 1 / offSpeed) : mode === "off-hand" ? offSpeed : mainSpeed;
   const noDualWieldSpeed = modifierTexts.filter((line) => NO_DUAL_WIELD_SPEED.test(clean(line.text)));
-  if (dualWielding && !noDualWieldSpeed.length) lines.attackSpeed.push({ source: "Dual Wielding status", text: `+${DUAL_WIELD_STATUS.additionalAttackSpeedPercent}% additional Attack Speed while Dual Wielding`, origin: "derived", value: DUAL_WIELD_STATUS.additionalAttackSpeedPercent, additional: true });
+  if (dualWielding && !noDualWieldSpeed.length) { lines.attackSpeed.push({ source: "Dual Wielding status", text: `+${DUAL_WIELD_STATUS.additionalAttackSpeedPercent}% additional Attack Speed while Dual Wielding`, origin: "derived", value: DUAL_WIELD_STATUS.additionalAttackSpeedPercent, additional: true }); speedLayers?.push("status"); }
   if (dualWielding && noDualWieldSpeed.length) notes.push(`Dual Wielding status: its +${DUAL_WIELD_STATUS.additionalAttackSpeedPercent}% additional Attack Speed is not granted (${noDualWieldSpeed.map((line) => line.source).join(", ")}: "No additional Attack Speed bonus is granted while Dual Wielding"; provisional reading).`);
-  const increasedSpeedPercent = lines.attackSpeed.filter((line) => !line.additional).reduce((sum, line) => sum + line.value, 0);
-  const additionalSpeedFactor = lines.attackSpeed.filter((line) => line.additional).reduce((factor, line) => factor * (1 + line.value / 100), 1);
-  const attacksPerSecondAtOneSecond = (weaponAttacksPerSecond || 0) * Math.max(0, 1 + increasedSpeedPercent / 100) * additionalSpeedFactor;
-  const attackSpeed = {
-    weaponAttacksPerSecond: weaponAttacksPerSecond || 0, mainHandAttackSpeed: mainSpeed, offHandAttackSpeed: offSpeed, mainHandSpeedPercent,
-    increasedPercent: increasedSpeedPercent, additionalFactor: additionalSpeedFactor, sources: lines.attackSpeed,
-    // Multiplier on a skill's uses per second at its base attack time (1 s for the attack channels): factor = attacks/s.
-    factor: attacksPerSecondAtOneSecond,
-    note: "weapon Attack Speed read as attacks per second at a 1 s base attack time (hypothesis; in-game check pending)"
+  // The reducers of the two lists (Attack Speed: Σ increased, Π additional; crit rating below), each over its list in the list's order.
+  // Slice 3.2 (unification step 3): with a switched call site's handle (`speedPool`, src/speed-pool.js speedListHandle) each list goes
+  // through the pass's pool (registered under the site, read back, the read-back checked entry by entry against the list) and its reducer
+  // runs on the read-back; without one (ledger, a caller outside a pass) on the list itself. The arithmetic is the same either way.
+  // Slice 3.3: registered by producer (speedPool.runs: each run of one producer's entries in its layer, the runs joined in order).
+  const attackSpeedFrom = (speedLines) => {
+    const increasedSpeedPercent = speedLines.filter((line) => !line.additional).reduce((sum, line) => sum + line.value, 0);
+    const additionalSpeedFactor = speedLines.filter((line) => line.additional).reduce((factor, line) => factor * (1 + line.value / 100), 1);
+    const attacksPerSecondAtOneSecond = (weaponAttacksPerSecond || 0) * Math.max(0, 1 + increasedSpeedPercent / 100) * additionalSpeedFactor;
+    return {
+      weaponAttacksPerSecond: weaponAttacksPerSecond || 0, mainHandAttackSpeed: mainSpeed, offHandAttackSpeed: offSpeed, mainHandSpeedPercent,
+      increasedPercent: increasedSpeedPercent, additionalFactor: additionalSpeedFactor, sources: speedLines,
+      // Multiplier on a skill's uses per second at its base attack time (1 s for the attack channels): factor = attacks/s.
+      factor: attacksPerSecondAtOneSecond,
+      note: "weapon Attack Speed read as attacks per second at a 1 s base attack time (hypothesis; in-game check pending)"
+    };
   };
+  const attackSpeed = speedPool ? speedPool.runs("attackSpeed", lines.attackSpeed, speedLayers, attackSpeedFrom) : attackSpeedFrom(lines.attackSpeed);
   if (!weaponAttacksPerSecond && !unarmed) warnings.push("The equipped weapon has no \"N Attack Speed\" line, so the attack rate is 0.");
 
   // Attack crit: weapon rating × (1 + increased) + flat, 100 rating per chance point.
   const weaponRating = mode === "alternate" && mainHand?.critRating != null && offHand?.critRating != null ? (mainHand.critRating * (1 + mainHandCritPercent / 100) + offHand.critRating) / 2 : mode === "off-hand" ? offHand?.critRating || 0 : (mainHand?.critRating || 0) * (1 + mainHandCritPercent / 100);
-  const flatRating = lines.crit.filter((line) => line.layer === "flat").reduce((sum, line) => sum + line.value, 0);
-  const increasedRatingPercent = lines.crit.filter((line) => line.layer === "increased").reduce((sum, line) => sum + line.value, 0);
-  const additionalRatingFactor = lines.crit.filter((line) => line.layer === "additional").reduce((product, line) => product * Math.max(0, 1 + line.value / 100), 1);
-  const rating = Math.max(0, (weaponRating + flatRating) * Math.max(0, 1 + increasedRatingPercent / 100) * additionalRatingFactor);
-  // Part-time crit lines (`timeShare`; research/lucky-crit-mechanics-2026-10-27.md): on / off states at their full value, each state's
-  // chance capped on its own (src/crit-time-states.js); `states` lets the caller apply Lucky per state (src/planner.js attackChance).
-  const permanent = lines.crit.filter((line) => !line.timeShare);
-  const critTerms = lines.crit.filter((line) => line.timeShare).map((line) => ({ share: line.timeShare, source: line.source, text: line.text, ...(line.layer === "flat" ? { flat: line.value / line.timeShare } : line.layer === "increased" ? { increased: line.value / line.timeShare } : { additionalFactor: Math.max(0, 1 + line.value / line.timeShare / 100) }) }));
-  const critOverTime = (weaponRatingValue) => critChanceOverTime({ baseRating: weaponRatingValue, flat: permanent.filter((line) => line.layer === "flat").reduce((sum, line) => sum + line.value, 0), increased: permanent.filter((line) => line.layer === "increased").reduce((sum, line) => sum + line.value, 0), additionalFactor: permanent.filter((line) => line.layer === "additional").reduce((product, line) => product * Math.max(0, 1 + line.value / 100), 1), terms: critTerms });
-  const overall = critOverTime(weaponRating);
-  const crit = { weaponRating, flatRating, increasedRatingPercent, additionalRatingFactor, rating, chancePercent: critTerms.length ? overall.plainChancePercent : Math.min(100, rating / 100), ...(critTerms.length ? { states: overall.states } : {}), sources: lines.crit, rule: "100 Critical Strike Rating = 1% chance (the spell crit model's observed rule); increased Attack Critical Strike Rating multiplies weapon + flat rating" };
   // Alternate dual wielding (user-confirmed 2026-10-14): each swing uses its own hand's local damage, crit rating and speed;
   // the game does not average the two weapons' crit. Each hand makes half the swings (the alternating harmonic rate above).
   // `hands` carries the per-hand inputs; `crit.hands` each hand's rating with the build-wide flat and increased lines, and
   // the swing-average chance (each hand capped on its own) replaces the averaged-rating chance.
-  let hands = null;
-  if (mode === "alternate") {
-    const handRating = (weaponRatingValue) => Math.max(0, (weaponRatingValue + flatRating) * Math.max(0, 1 + increasedRatingPercent / 100) * additionalRatingFactor);
-    hands = [
-      { hand: "main", name: mainHand.name, type: mainHand.type, share: 0.5, damageByType: mainDamage, critRating: (mainHand.critRating || 0) * (1 + mainHandCritPercent / 100), attackSpeed: mainSpeed },
-      { hand: "off", name: offHand.name, type: offHand.type, share: 0.5, damageByType: offDamage, critRating: offHand.critRating || 0, attackSpeed: offSpeed }
-    ];
-    crit.hands = hands.map((hand) => { const handRatingValue = handRating(hand.critRating); const over = critTerms.length ? critOverTime(hand.critRating) : null; return { hand: hand.hand, share: hand.share, weaponRating: hand.critRating, flatRating, increasedRatingPercent, rating: handRatingValue, chancePercent: over ? over.plainChancePercent : Math.min(100, handRatingValue / 100), ...(over ? { states: over.states } : {}) }; });
-    crit.chancePercent = crit.hands.reduce((total, hand) => total + hand.share * hand.chancePercent, 0);
-  }
+  const hands = mode === "alternate" ? [
+    { hand: "main", name: mainHand.name, type: mainHand.type, share: 0.5, damageByType: mainDamage, critRating: (mainHand.critRating || 0) * (1 + mainHandCritPercent / 100), attackSpeed: mainSpeed },
+    { hand: "off", name: offHand.name, type: offHand.type, share: 0.5, damageByType: offDamage, critRating: offHand.critRating || 0, attackSpeed: offSpeed }
+  ] : null;
+  // The crit rating list's reducer (the permanent and the part-time lines are its two views: `timeShare` filters, in list order).
+  const critFrom = (critLines) => {
+    const flatRating = critLines.filter((line) => line.layer === "flat").reduce((sum, line) => sum + line.value, 0);
+    const increasedRatingPercent = critLines.filter((line) => line.layer === "increased").reduce((sum, line) => sum + line.value, 0);
+    const additionalRatingFactor = critLines.filter((line) => line.layer === "additional").reduce((product, line) => product * Math.max(0, 1 + line.value / 100), 1);
+    const rating = Math.max(0, (weaponRating + flatRating) * Math.max(0, 1 + increasedRatingPercent / 100) * additionalRatingFactor);
+    // Part-time crit lines (`timeShare`; research/lucky-crit-mechanics-2026-10-27.md): on / off states at their full value, each state's
+    // chance capped on its own (src/crit-time-states.js); `states` lets the caller apply Lucky per state (src/planner.js attackChance).
+    const permanent = critLines.filter((line) => !line.timeShare);
+    const critTerms = critLines.filter((line) => line.timeShare).map((line) => ({ share: line.timeShare, source: line.source, text: line.text, ...(line.layer === "flat" ? { flat: line.value / line.timeShare } : line.layer === "increased" ? { increased: line.value / line.timeShare } : { additionalFactor: Math.max(0, 1 + line.value / line.timeShare / 100) }) }));
+    const critOverTime = (weaponRatingValue) => critChanceOverTime({ baseRating: weaponRatingValue, flat: permanent.filter((line) => line.layer === "flat").reduce((sum, line) => sum + line.value, 0), increased: permanent.filter((line) => line.layer === "increased").reduce((sum, line) => sum + line.value, 0), additionalFactor: permanent.filter((line) => line.layer === "additional").reduce((product, line) => product * Math.max(0, 1 + line.value / 100), 1), terms: critTerms });
+    const overall = critOverTime(weaponRating);
+    const crit = { weaponRating, flatRating, increasedRatingPercent, additionalRatingFactor, rating, chancePercent: critTerms.length ? overall.plainChancePercent : Math.min(100, rating / 100), ...(critTerms.length ? { states: overall.states } : {}), sources: critLines, rule: "100 Critical Strike Rating = 1% chance (the spell crit model's observed rule); increased Attack Critical Strike Rating multiplies weapon + flat rating" };
+    if (hands) {
+      const handRating = (weaponRatingValue) => Math.max(0, (weaponRatingValue + flatRating) * Math.max(0, 1 + increasedRatingPercent / 100) * additionalRatingFactor);
+      crit.hands = hands.map((hand) => { const handRatingValue = handRating(hand.critRating); const over = critTerms.length ? critOverTime(hand.critRating) : null; return { hand: hand.hand, share: hand.share, weaponRating: hand.critRating, flatRating, increasedRatingPercent, rating: handRatingValue, chancePercent: over ? over.plainChancePercent : Math.min(100, handRatingValue / 100), ...(over ? { states: over.states } : {}) }; });
+      crit.chancePercent = crit.hands.reduce((total, hand) => total + hand.share * hand.chancePercent, 0);
+    }
+    return crit;
+  };
+  const crit = speedPool ? speedPool.runs("critRating", lines.crit, critLayers, critFrom) : critFrom(lines.crit);
 
   return {
     mainHand, offHand, dualWielding, dualWieldMode: mode, twoHanded, unarmed, doubleBladeSources,
@@ -461,7 +543,7 @@ export function calculateWeaponAttack({ equipment, disabledSlots = [], modifierT
     damageByType, damageTypes: Object.keys(damageByType), hands,
     twoHandedBasePercent, offHandBasePercent, offHandSharePercent,
     ...(twoHandedBaseLines.length ? { twoHandedBase: { factor: twoHandedBaseFactor, sources: twoHandedBaseLines } } : {}),
-    joinedForce: joinedForce ? { sources: offHandNoAttackSources, offHandSharePercent, mainHandAttacksPerSecond: mainSpeed, shareByType, reading: "off-hand share = % of the off-hand's local damage, added to the main hand's damage before the build's multipliers, but not under the main-hand weapon's own lines (the panel, 2026-11-13); main-hand speed and crit only; Dual Wielding status kept", source: "user-supplied (Google AI Mode answer, 2026-10-14; not an in-game test); the main-hand-only exclusion from the Hero Ranking panel rows (9 T Double Thrusts audit G3)" } : null,
+    joinedForce: joinedForce ? { sources: noAttack.sources, offHandSharePercent, mainHandAttacksPerSecond: mainSpeed, shareByType, reading: "off-hand share = % of the off-hand's local damage, added to the main hand's damage before the build's multipliers, but not under the main-hand weapon's own lines (the panel, 2026-11-13); main-hand speed and crit only; Dual Wielding status kept", source: "user-supplied (Google AI Mode answer, 2026-10-14; not an in-game test); the main-hand-only exclusion from the Hero Ranking panel rows (9 T Double Thrusts audit G3)" } : null,
     joinedShareByType: joinedForce && Object.keys(shareByType).length ? shareByType : null,
     addedToAttacks: lines.added, additional: lines.additional, increased: lines.increased,
     attackSpeed, crit, notes, warnings,

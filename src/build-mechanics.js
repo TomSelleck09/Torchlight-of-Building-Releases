@@ -22,6 +22,8 @@ import { hitPathMode, hitRecipeReader, hitLineFromFacts } from "./recipe-hit-lay
 import { lineHeard } from "./trigger-rows.js";
 import { focusBuffRecordLines, focusBuffId, readsFocusBuffRecord } from "./focus-buffs.js";
 import { intakeMode, createLineIntake, reportLateShadow, noteLateFallback } from "./line-intake.js";
+import { beamMaxChanneledStacksReadings } from "./channeled-stack-lines.js";
+import { statAt } from "./stat-pool.js";
 
 // Build-wide mechanics that every damage path shares: support bonuses for the
 // main skill, channeled-stack scaling, curses triggered by gear, Torment, Focus
@@ -160,7 +162,7 @@ function intelligenceFromSheetReading(line, intelligence, mark) {
   if (read) { intelligence.sources.push({ source: line.source, text: line.text }); mark(line, "Intelligence (main-stat damage; the stat sheet's reading)"); }
 }
 
-export function collectBuildMechanics({ main, setups = [], activeNames = new Set(), modifierTexts = [], specialSupportConfigs = {}, castsPerSecond = 0, curseLimitMaximum = 1, skillCurses = [], heroMemories = { lines: [] }, targetLife = true, auraAilmentChance = null, minionsDealDamage = false, twoHandedWeapon = false, grantedSupportLevelBonus = () => 0, triggeredSkillLevel = null, minionAilmentTypes = [], eventSources = null, tenacityGain = null, dealtTypesBySetup = null } = {}) {
+export function collectBuildMechanics({ main, setups = [], activeNames = new Set(), modifierTexts = [], specialSupportConfigs = {}, castsPerSecond = 0, curseLimitMaximum = 1, skillCurses = [], heroMemories = { lines: [] }, targetLife = true, auraAilmentChance = null, minionsDealDamage = false, twoHandedWeapon = false, grantedSupportLevelBonus = () => 0, triggeredSkillLevel = null, minionAilmentTypes = [], eventSources = null, tenacityGain = null, dealtTypesBySetup = null, statReader = null } = {}) {
   const recognized = new Map();
   // A curse an item or a talent casts (node 2320 at the level parameter: "Triggers Lv. N X Curse …", Fiery Oath, Dual Kismet: Spindle, the Minion
   // and Nearby Sentries triggers) takes the build's skill level lines from its printed level (user decision 2026-11-16; src/planner.js
@@ -211,9 +213,21 @@ export function collectBuildMechanics({ main, setups = [], activeNames = new Set
     const minValue = clausesOf(support).find((clause) => clause.family === "channel" && clause.kind === "min")?.value || 0;
     if (minValue) { minStacks += minValue; supportMinStacks += minValue; stackSources.push({ source: support.name, text: `+${minValue} to the Min Channeled Stacks (Lv.${level})`, value: minValue, kind: "min" }); }
   }
+  // Slice 2.3 (TLI_POOL_STATS=pool; src/stat-pool.js): the Max lines (plain and ring-slot) from the pass pool's selection, compared under
+  // oracle against this loop's own reading (beamMaxChanneledStacksLine: the raw text); the Min lines and the marks stay here, in line order.
+  const poolStacks = statAt(statReader, "maxChanneledStacks", "beamChannel", { legacy: () => null, compareValue: false,
+    pooled: () => { const readings = statReader.readLines("maxChanneledStacks", modifierTexts); return { value: new Map(readings.map(({ line, entry }) => [line, entry])), readings }; },
+    legacyReadings: () => beamMaxChanneledStacksReadings(modifierTexts) });
   for (const line of modifierTexts) {
-    let match = line.text.match(/^\+(\d+) (?:to )?Max Channeled Stacks?$/i);
-    if (match) { maxStacks += Number(match[1]) * line.multiplier; lineMaxStacks += Number(match[1]) * line.multiplier; stackSources.push({ source: line.source, text: line.text, value: Number(match[1]) * line.multiplier }); mark(line, "Max channeled stacks"); continue; }
+    const poolRead = poolStacks ? poolStacks.get(line) : undefined;
+    let match = poolStacks ? null : line.text.match(/^\+(\d+) (?:to )?Max Channeled Stacks?$/i);
+    if (match || (poolRead && !poolRead.ringSlot)) { const amount = (match ? Number(match[1]) : poolRead.value) * line.multiplier; maxStacks += amount; lineMaxStacks += amount; stackSources.push({ source: line.source, text: line.text, value: amount }); mark(line, "Max channeled stacks"); continue; }
+    if (poolRead?.ringSlot) {
+      if (!poolRead.active) { mark(line, `Inactive: not equipped in the ${poolRead.ringSlot.replace(/Ring$/, "")} Ring slot`); continue; }
+      const amount = poolRead.value * line.multiplier;
+      maxStacks += amount; lineMaxStacks += amount; stackSources.push({ source: line.source, text: line.text, value: amount }); mark(line, "Max channeled stacks");
+      continue;
+    }
     match = line.text.match(/^Min Channeled Stacks \+(\d+)$/i);
     if (match) { minStacks += Number(match[1]) * line.multiplier; lineMinStacks += Number(match[1]) * line.multiplier; mark(line, "Starting channeled stacks"); continue; }
     // Ring-slot channel lines ("+4 Max Channeled Stacks when equipped in the left Ring slot"; residual batch): only from that
@@ -367,7 +381,8 @@ export function collectBuildMechanics({ main, setups = [], activeNames = new Set
   }
 
   // Channeled-skill lines, curses, Torment, Focus buffs.
-  let curseEffectPercent = 0;
+  // Slice 2.16d: the Curse Effect lines' entries (the walk below), then their reduction at the curse Effect site (curseEffectAt).
+  const curseEffectEntries = [];
   const gearCurses = [];
   const grantedSupports = [];
   let tormentLines = 0;
@@ -447,7 +462,7 @@ export function collectBuildMechanics({ main, setups = [], activeNames = new Set
     match = text.match(/^\+(\d+(?:\.\d+)?)% damage against Cursed enemies$/i);
     if (match) { pushAll({ source: line.source, text, value: number(match[1]) * scale, category: "Increased damage", condition: "cursed target" }, { hitBucket: "increased", igniteBucket: "increased" }); mark(line, "Increased damage vs Cursed (target cursed)"); continue; }
     match = text.match(/^([+-]?\d+(?:\.\d+)?)% Curse Effect$/i);
-    if (match) { curseEffectPercent += number(match[1]) * scale; mark(line, "Curse Effect"); continue; }
+    if (match) { curseEffectEntries.push({ source: line.source, text, value: number(match[1]) * scale }); mark(line, "Curse Effect"); continue; }
     // Item-granted supports: game node 244 installs support stone P1-level on skillPos 1 (the Main Skill),
     // e.g. TOWER Sequence "Main Skill is supported by Lv. 25 Cataclysm" (affix 202674 family). Cataclysm
     // feeds the installed-support path (theoretical-sources.js); other names stay unmodeled. An item grant takes the build's
@@ -662,10 +677,12 @@ export function collectBuildMechanics({ main, setups = [], activeNames = new Set
   // 2026-10-10).
   // Shackles of Malice: Defile (chunk 9, recipe 218176832): the skill's hits hold +X% additional Curse Effect on the target (a 4 s buff per hit): one additional term on
   // the build's Curse Effect, so every curse on the dummy reads it, skill bar and gear alike (provisional: attr 3410 read as the curse's effect on that target; §6 test 111).
+  const curseEffectClauses = [];
   for (const setup of setups) {
     if (setup.name !== "Shackles of Malice" || setup.enabled === false || !activeNames.has(setup.name)) continue;
-    for (const clause of supportEffectsFor(setup, { specialSupportConfigs }).clauses.filter((item) => item.family === "curseEffectOnHit")) curseEffectPercent = ((1 + curseEffectPercent / 100) * (1 + clause.value / 100) - 1) * 100;
+    for (const clause of supportEffectsFor(setup, { specialSupportConfigs }).clauses.filter((item) => item.family === "curseEffectOnHit")) curseEffectClauses.push({ source: clause.source, text: clause.text, value: clause.value });
   }
+  const curseEffectPercent = curseEffectAt(statReader, curseEffectEntries, curseEffectClauses);
   const uniqueGearCurses = gearCurses.map((curse, index) => ({ curse, index })).sort((a, b) => triggeredCurseRank(a.curse) - triggeredCurseRank(b.curse) || a.index - b.index).map((entry) => entry.curse)
     .filter((curse, index, all) => all.findIndex((item) => item.name === curse.name) === index && !skillCurses.includes(curse.name));
   const freeSlots = Math.max(0, curseLimitMaximum - skillCurses.length);
@@ -952,12 +969,16 @@ export function collectBuildMechanics({ main, setups = [], activeNames = new Set
 // legacy regex accepts on the raw text (the regex stays the acceptance test: sign, spacing, wording); the value and the bucket come from
 // the intake's reading of the same shape, and where the intake does not read the line that way (it is case-sensitive, the regexes are not)
 // the regex's own number is used and counted (lineIntakeShadowCounts().lateFallback: 0 on every fixture). So the pushes, their order and
-// their values are the legacy ones (tests/late-adapters.test.js: call against pass on every late call of the fingerprint states and on edge
-// texts). A shape the intake reads as damage that the guard rejects gives no push (phase b).
-// "pass" is the default (slice 6); "call" runs the legacy body; "shadow" runs both, uses the legacy one and reports any difference (lineIntakeShadowReport()).
+// their values are the legacy ones (tests/late-adapters.test.js: pass against the d8508e7 golden of every late call of the fingerprint
+// states and of the edge texts). A shape the intake reads as damage that the guard rejects gives no push (phase b).
+// "pass" (the default since slice 6) and "shadow" both push pass's reading; "shadow" also computes the legacy reading (the regex alone) and
+// reports any difference (lineIntakeShadowReport()). "call" (the legacy body) was retired in step 2's slice 2.0c (2026-11-26); the regexes
+// stay as pass's shape guards and fallbacks (LATE_TAKEN_SHAPE, lateMechanicsLegacy, noteLateFallback).
 // The planner-made late lines have no game record, so the recipe reading falls back to the text; classifyHitLine ignores the state here.
 export const LATE_READING_STATE = Object.freeze({ targetCursed: false, enemyAilments: null, recipeState: null, resolvedInto: false });
-const LATE_TAKEN_SHAPE = /^([+-]\d+(?:\.\d+)?)% (?:additional )?damage taken$/i;
+export const LATE_TAKEN_SHAPE = /^([+-]\d+(?:\.\d+)?)% (?:additional )?damage taken$/i;
+/** The legacy reading of a late damage-taken line: the shape guard's own number × the multiplier (0: no push). */
+export const lateTakenLegacyValue = (line) => number(String(line.text).match(LATE_TAKEN_SHAPE)?.[1] || 0) * (line.multiplier ?? 1);
 /** The intake's reading of a late line (one part), or null for a compound line or no reading. */
 function lateIntakeReading(line, intake) {
   const reading = (intake ?? createLineIntake({ lines: [line] })).read(line, LATE_READING_STATE);
@@ -980,9 +1001,8 @@ export function addLateDamageTakenLine(mechanics, line, activeNames, { intake = 
   // Flames: Spontaneous Combustion's, 2026-11-13, src/support-chunk8.js chunk8EnemyLines; `takenCondition` names its condition):
   // the Ignite ledger's damage-taken bucket (Paralysis's), which the generic Ignite, Trauma, Wilt and skill-DoT layers read
   // (src/ailment-shared.js `taken`), and so their Reaps; the beam's hits too. One additional factor per line, like Paralysis.
-  const mode = intakeMode();
-  const value = mode === "pass" ? lateTakenPassValue(line, intake) : number(String(line.text).match(/^([+-]\d+(?:\.\d+)?)% (?:additional )?damage taken$/i)?.[1] || 0) * (line.multiplier ?? 1);
-  if (mode === "shadow") reportLateShadow({ label: "late taken", line, field: "lateTaken", legacy: lateTakenPushes(value, activeNames), intake: lateTakenPushes(lateTakenPassValue(line, intake), activeNames) });
+  const value = lateTakenPassValue(line, intake);
+  if (intakeMode() === "shadow") reportLateShadow({ label: "late taken", line, field: "lateTaken", legacy: lateTakenPushes(lateTakenLegacyValue(line), activeNames), intake: lateTakenPushes(value, activeNames) });
   if (!value) return;
   mechanics.ignite.combatTaken.push({ source: line.source, text: line.text, value, category: "Additional damage taken", condition: line.takenCondition ?? "target cursed by the supported skill for its delay or more" });
   if (activeNames?.has?.("Scorching Beam")) mechanics.hit.push({ source: line.source, bucket: "additional", percent: value, text: `${line.text} (enemy debuff)` });
@@ -1047,7 +1067,7 @@ const ELEMENTAL_TYPES = ["Cold", "Fire", "Lightning"];
 const typeNames = (types) => (types == null ? null : [...(types instanceof Set || Array.isArray(types) ? types : Object.keys(types))].map(String).sort());
 const sameTypes = (types, expected) => { const names = typeNames(types); return Boolean(names) && names.length === expected.length && names.every((name, index) => name === [...expected].sort()[index]); };
 const lateRounded = (number, line) => Math.round(number * (line.multiplier ?? 1) * 10000) / 10000;
-function lateMechanicsLegacy(line) {
+export function lateMechanicsLegacy(line) {
   const value = Math.round((Number(String(line.text).match(/^\+([\d.]+)%/)?.[1]) || 0) * (line.multiplier ?? 1) * 10000) / 10000;
   const bucket = /^\+[\d.]+% additional damage$/i.test(line.text) ? "additional" : /^\+[\d.]+% Elemental Damage$/i.test(line.text) ? "increased" : null;
   return { value, bucket };
@@ -1067,9 +1087,9 @@ function lateMechanicsPass(line, intake) {
 const lateMechanicsPushes = ({ value, bucket }, line) => (value ? [...(bucket ? [["bucket", bucket, value]] : []), ...(line.resistanceTypes || []).map((type) => ["penetration", type, value])] : []);
 
 export function addLateMechanicsLine(mechanics, line, { intake = null } = {}) {
-  const mode = intakeMode();
-  const { value, bucket } = mode === "pass" ? lateMechanicsPass(line, intake) : lateMechanicsLegacy(line);
-  if (mode === "shadow") reportLateShadow({ label: "late mechanics", line, field: "lateMechanics", legacy: lateMechanicsPushes({ value, bucket }, line), intake: lateMechanicsPushes(lateMechanicsPass(line, intake), line) });
+  const reading = lateMechanicsPass(line, intake);
+  const { value, bucket } = reading;
+  if (intakeMode() === "shadow") reportLateShadow({ label: "late mechanics", line, field: "lateMechanics", legacy: lateMechanicsPushes(lateMechanicsLegacy(line), line), intake: lateMechanicsPushes(reading, line) });
   if (!value) return;
   if (bucket) {
     mechanics.hit.push({ source: line.source, bucket, percent: value, text: line.text });
@@ -1181,3 +1201,23 @@ export function collectSkillScopedAilmentLines(main) {
 }
 
 function round(value) { return Math.round(value * 100) / 100; }
+
+// The build's Curse Effect (attr 3401 on the Curse tag 5100301; unification step 2, slice 2.16d; src/stat-pool.js statAt): the "+X% Curse Effect"
+// lines (layer "curseLines", the mechanics walk's entries) summed in order, then each Shackles of Malice: Defile clause (layer "curseSupport") as
+// one additional term, the reduction this module always ran.
+function curseEffectFrom(lines, clauses) {
+  let percent = lines.reduce((sum, item) => sum + item.value, 0);
+  for (const clause of clauses) percent = ((1 + percent / 100) * (1 + clause.value / 100) - 1) * 100;
+  return percent;
+}
+const curseReadings = (lines, clauses) => [...lines.map((item) => ({ line: { source: item.source ?? null, text: item.text ?? null }, entry: { layer: "curseLines", value: item.value } })),
+  ...clauses.map((item) => ({ line: { source: item.source ?? null, text: item.text ?? null }, entry: { layer: "curseSupport", value: item.value } }))];
+function curseEffectAt(pool, lines, clauses) {
+  if (!pool) return curseEffectFrom(lines, clauses);
+  pool.register("effect", "curseLines", [...lines], { key: "curseEffect" });
+  pool.register("effect", "curseSupport", [...clauses], { key: "curseEffect" });
+  return statAt(pool, "effect", "curseEffect", {
+    legacy: () => curseEffectFrom(lines, clauses),
+    pooled: () => { const read = (layer) => pool.read("effect", { layers: [layer], key: "curseEffect" }).items; const list = read("curseLines"), support = read("curseSupport"); return { value: curseEffectFrom(list, support), readings: curseReadings(list, support) }; }
+  });
+}

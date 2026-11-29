@@ -1,7 +1,7 @@
 // The per-pass line intake (unification step 1, slice 1b, 2026-11-25; research/attribute-pool-unification-design-2026-11-24.md §3.2 row 1):
-// one reading of each modifier line per planner pass, `compileLineWrites(modifierTexts, state)`. Read by the generic hits under
-// TLI_POOL_INTAKE=pass (slice 2a) and by the late adapters (src/build-mechanics.js addLateDamageTakenLine / addLateMechanicsLine, slices
-// 3a / 3b), the default since slice 6; TLI_POOL_INTAKE=call never reads it.
+// one reading of each modifier line per planner pass, `compileLineWrites(modifierTexts, state)`. Read by the generic hits (slice 2a) and by
+// the late adapters (src/build-mechanics.js addLateDamageTakenLine / addLateMechanicsLine, slices 3a / 3b) in every mode since step 2's
+// slice 2.0c retired TLI_POOL_INTAKE=call (2026-11-26).
 //   - read(line, callState): the generic skill hit's line reading (src/skill-hit-model.js calculateSkillHit's line loop), part by part:
 //     the channel readings (maxChanneledStacksLine, classifyChannelLine), the text reading (classifyHitLine), the recipe facts
 //     (hitRecipeReader's, src/recipe-hit-layers.js hitRecipePartFacts), the recipe reading (hitLineFromFacts), the picked one
@@ -9,12 +9,23 @@
 //     (`stateKey`), so a line made after the intake (a per-call line, a hero extra, a late push onto the pass list) is read the same way.
 //   - recordFor({ heldAttrs, conversions }): the build pool's record layer of the pass list (src/attribute-pool-build.js compileRecordLines),
 //     compiled when asked (the planner never asks yet: the held buffs it needs come after the intake is made).
-// Mode (TLI_POOL_INTAKE): "call" the hit model reads each line itself and never touches the intake; "shadow" it also reads the
-// intake and compares every part it read (lineIntakeShadowReport(), a side channel: never the planner result); "pass" (slice 2a; the
-// default since slice 6, 2026-11-26) the hit
-// model takes each part's readings (the channel readings and `parsed`) from the intake instead of reading the line itself, and builds the
-// part object, its ledger entry and its writes per call as before (src/skill-hit-model.js line loop; scripts/hit-pool-trace.mjs proves the
-// order); the late adapters take a late line's reading from it and keep their legacy shape guards (phase a). A memoised reading is
+//   - readStat(line, compute): the stat sheet's per-line reading (step 2, slice 2.1a, 2026-11-26: src/character-stats.js statLineReading,
+//     the line's text contributions and the chosen recipe / text reading), memoised by the line object, the stat path mode and the installed
+//     recipe table, a line whose reading inputs changed being read again (counted stale). `compute` is the reader (character-stats hands its
+//     own in: this module must not import src/character-stats.js, whose import closure reaches this one). Read by characterStatTotals under
+//     TLI_POOL_STATS=pool and oracle (the memo drives; under oracle a fresh reading is compared with it: src/stat-pool.js
+//     compareStatReading, the stat side channel since slice 2.1b); pool is the default since slice 2.18 (ledger, which ran nothing here, was
+//     retired in step 3's slice A.1b).
+//   - lineReader(kind, key): the speed and crit ledgers' per-line readings (step 3, slice 3.1, 2026-11-27): the cast-rate and spell crit
+//     adjusters (src/recipe-hit-aggregates.js) and the weapon model (src/weapon-damage-model.js), memoised by the line object, the
+//     caller's call-constant key and the recipe table's version; audited under "shadow" (the block above createLineIntake).
+// Mode (TLI_POOL_INTAKE): "pass" (slice 2a; the default since slice 6) the hit model takes each part's readings (the channel readings and
+// `parsed`) from the intake instead of reading the line itself, and builds the part object, its ledger entry and its writes per call as
+// before (src/skill-hit-model.js line loop; scripts/hit-pool-trace.mjs against its d8508e7 golden proves the order); the late adapters take
+// a late line's reading from it and keep their legacy shape guards (phase a). "shadow" (an audit) is pass, and beside it the direct
+// reading (the hit model's own classifiers, the late adapters' legacy regexes, Indifference's core model) is computed and compared with
+// what the intake gave (lineIntakeShadowReport(), a side channel: never the planner result), so a stale memo shows. "call" (the old path,
+// the hit model reading each line itself) was retired in step 2's slice 2.0c (2026-11-26) and now reads "pass", as any other value does. A memoised reading is
 // shared by every call of the pass: nothing downstream mutates it (the mutation check below, on in
 // scripts/hit-pool-trace.mjs); a memo entry whose line changed text or source since it was read is read again (counted as stale).
 // Browser-safe: src/ imports only.
@@ -23,7 +34,7 @@ import { anyHitRecipeMode, hitPathMode, critPathMode, speedPathMode, hitRecipePa
 import { maxChanneledStacksLine, classifyChannelLine } from "./channeled-stack-lines.js";
 import { lineKeyOf, SYNTHETIC, UNIT_OF, compileRecordLines, heldRecordAttrs, resolveLine } from "./attribute-pool-build.js";
 import { heldBuffWrites } from "./unit-buff-writes.js";
-import { affixRecipe } from "./recipe-interpreter.js";
+import { affixRecipe, recipeDataVersion } from "./recipe-interpreter.js";
 import { admits } from "./attribute-pool.js";
 import { HIT_ATTRS } from "./attribute-pool-hit.js";
 
@@ -149,14 +160,23 @@ export function dynamicWriteValue(write, facts) {
 // Mode.
 let override = null;
 const flagOf = (name, value) => value ?? globalThis[name] ?? globalThis.process?.env?.[name] ?? null;
-// Slice 6 (2026-11-26): "pass" is the default; TLI_POOL_INTAKE=call keeps the old path, "shadow" the audit; any other value reads "pass".
-export const intakeMode = () => { const value = flagOf("TLI_POOL_INTAKE", override); return value === "call" || value === "shadow" ? value : "pass"; };
-export const setIntakeMode = (mode) => { override = mode === "call" || mode === "pass" || mode === "shadow" ? mode : null; };
+// Slice 6 (2026-11-26): "pass" is the default; "shadow" the audit. Step 2 slice 2.0c (2026-11-26) retired "call": it and any other value
+// read "pass".
+export const intakeMode = () => (flagOf("TLI_POOL_INTAKE", override) === "shadow" ? "shadow" : "pass");
+export const setIntakeMode = (mode) => { override = mode === "pass" || mode === "shadow" ? mode : null; };
+// The stat pool's mode (TLI_POOL_STATS; step 2, slice 2.1a, 2026-11-26): "pool" (the stat memo drives; every switched read site reads the
+// stat pool), "oracle" (the audit; since step 3's slice A.1c the pool drives exactly as in pool mode, and the old readers' values, the
+// fresh stat readings beside the memo and the record view are computed beside it and compared, every difference a side-channel entry). Slice 2.18 (2026-11-27): "pool" is the default. Step 3, slice A.1b (2026-11-27):
+// "ledger" (no pool anywhere) is retired; it and any other value read "pool". The null-pool path stays for every caller outside a planner
+// pass (the unit probes, the tools, a town view with no line list): each switched read site runs its own reader when handed no pool.
+let statOverride = null;
+export const statPoolMode = () => (flagOf("TLI_POOL_STATS", statOverride) === "oracle" ? "oracle" : "pool");
+export const setStatPoolMode = (mode) => { statOverride = mode === "oracle" || mode === "pool" ? mode : null; };
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // The intake.
 // Memo hits and misses of every intake's readPart (diagnostics: the shadow is a staleness test only where later calls hit the memo).
-const memoCounts = { hits: 0, misses: 0, stale: 0, intakeParts: 0 };
+const memoCounts = { hits: 0, misses: 0, stale: 0, intakeParts: 0, statHits: 0, statMisses: 0, statStale: 0, statReads: 0 };
 // The mutation check (diagnostics, off unless globalThis.__lineIntakeMutationCheck = { entries: [], violations: [], checks: 0 }): each
 // memoised reading's canonical form is kept when it is made and compared again at every memo hit and at checkLineIntakeMutations().
 const mutationCheck = () => { const check = globalThis.__lineIntakeMutationCheck; return check && Array.isArray(check.entries) ? check : null; };
@@ -177,13 +197,66 @@ export function checkLineIntakeMutations() {
 const LINE_INPUTS = ["text", "source", "origin", "slot", "lineEffect", "grantedCore", "pactDestiny", "reflectedFrom", "talentGameId"];
 const lineInputs = (item) => LINE_INPUTS.map((field) => item?.[field]);
 const sameLineInputs = (inputs, item) => LINE_INPUTS.every((field, index) => inputs[index] === item?.[field]);
+// The stat reading's inputs (slice 2.1a): the hit reading's, and `derivedFrom` (src/recipe-stat-layers.js recipeStatReading keeps a derived
+// line on its text reading).
+const STAT_LINE_INPUTS = [...LINE_INPUTS, "derivedFrom"];
+const statLineInputs = (item) => STAT_LINE_INPUTS.map((field) => item?.[field]);
+const sameStatLineInputs = (inputs, item) => STAT_LINE_INPUTS.every((field, index) => inputs[index] === item?.[field]);
 const isModelLine =(line) => Boolean(line?.lineEffect) || SYNTHETIC.has(line?.origin);
 /** A reading's source kind: "recipe" a game record placed it, "model" a planner-made line's text reading, "text" a catalog line's text reading. */
 export const sourceKindOf = (line, parsed) => (!parsed ? null : parsed.recipe ? "recipe" : isModelLine(line) ? "model" : "text");
 
+// ---------------------------------------------------------------------------------------------------------------------------
+// The speed / crit line memo (unification step 3, slice 3.1, 2026-11-27; research/attribute-pool-unification-design-2026-11-24.md §3.2):
+// the per-line readings the speed and crit ledgers take from each line, memoised per pass like readStat. Kinds: "speed" (the cast-rate
+// ledger's recipe adjuster, src/recipe-hit-aggregates.js speedRecipeAdjuster: the line's recipe facts, textSpeedOfLine and
+// speedFromFacts), "crit" (critRecipeAdjuster: the combat-only test, the facts, textCritOfLine with critLineReading, critFromFacts on the
+// rating and the damage tags) and "weapon" (src/weapon-damage-model.js calculateWeaponAttack: classifyWeaponAttackLine and
+// pickHitReading(weaponLineFromFacts)). A caller builds one reader per call, `intake.lineReader(kind, key)`, whose key holds every
+// call-constant reading input (the path modes, the main's own tags, the memory index, the list's resolved-into set, the channel flag);
+// each line's reading is memoised by the line object, that key and the recipe table's version, and a line whose reading inputs changed is
+// read again (counted stale). The reducers keep their own order and arithmetic: only the readings come from the memo. Under
+// TLI_POOL_INTAKE=shadow (the audit) every memo hit also computes the reading afresh from the caller's own arguments and compares the two
+// (speedIntakeAudit(), a side channel: never the planner result), so a key that misses an input, or a reading mutated after it was made,
+// shows. A memoised reading is shared by every call of the pass: nothing downstream may mutate it.
+export const SPEED_INTAKE_KINDS = Object.freeze(["speed", "crit", "critText", "critOwn", "weapon"]);
+// The line fields these readings read: the hit reading's, `multiplier` (cachedRead's key, critLineReading and talentKey scale by it),
+// `derivedFrom` and `compoundText` (recipeHitFacts).
+const SPEED_LINE_INPUTS = [...LINE_INPUTS, "multiplier", "derivedFrom", "compoundText"];
+const speedLineInputs = (item) => SPEED_LINE_INPUTS.map((field) => item?.[field]);
+const sameSpeedLineInputs = (inputs, item) => SPEED_LINE_INPUTS.every((field, index) => inputs[index] === item?.[field]);
+const speedCounts = () => Object.fromEntries(SPEED_INTAKE_KINDS.map((kind) => [kind, { reads: 0, hits: 0, misses: 0, stale: 0, audited: 0, mismatches: 0 }]));
+let speedMemoCounts = speedCounts();
+const speedAudit = [];
+const speedAuditEntries = [];
+let speedCorrupt = null; // a test hook: (kind, reading) → reading, stored in place of a fresh reading (a stale memo the audit must report)
+/** The speed / crit memo's counts per kind: { reads, hits, misses, stale, audited, mismatches }. */
+export const speedIntakeCounts = () => Object.fromEntries(Object.entries(speedMemoCounts).map(([kind, value]) => [kind, { ...value }]));
+/** The audit's mismatches: [{ kind, source, text, when, held, fresh }] (canonical forms, cut to 400 characters). */
+export const speedIntakeAudit = () => speedAudit.slice();
+export function clearSpeedIntakeAudit() { speedMemoCounts = speedCounts(); speedAudit.length = 0; speedAuditEntries.length = 0; }
+export const setSpeedIntakeCorruption = (fn) => { speedCorrupt = typeof fn === "function" ? fn : null; };
+/** The audit's end-of-run check: every memoised reading made under the audit compared with its snapshot (a later mutation). */
+export function checkSpeedIntakeMutations() {
+  let checks = 0;
+  for (const entry of speedAuditEntries) {
+    checks += 1;
+    const now = canonical(entry.held.reading);
+    if (now !== entry.snapshot) { speedMemoCounts[entry.kind].mismatches += 1; speedAudit.push(auditRow(entry.kind, entry.item, "end of run", entry.snapshot, now)); entry.snapshot = now; }
+  }
+  return { checks, mismatches: speedAudit.length };
+}
+/** A lineReader key part for a resolved-into set (the list's derived-line keys, src/recipe-hit-layers.js resolvedIntoKeys): its contents. */
+export const resolvedIntoSetKey = (set) => (set && set.size ? [...set].sort().join("\u0001") : "");
+/** The path modes a reading depends on (pickHitReading, anyHitRecipeMode): a lineReader key part. */
+export const pathModesKey = () => `${hitPathMode()}${critPathMode()}${speedPathMode()}`;
+const auditRow = (kind, item, when, held, fresh) => ({ kind, source: item?.source ?? null, text: item?.text ?? null, when, held: held.slice(0, 400), fresh: fresh.slice(0, 400) });
+
 export function createLineIntake({ lines = [], state = {} } = {}) {
   const parts = new WeakMap(); // original line → its parts ({ line, partKey }), splitHitLineText's split
   const readings = new WeakMap(); // original line → Map<`${part}|${stateKey}`, part reading>
+  const statReadings = new WeakMap(); // original line → { key, inputs, reading } (readStat, slice 2.1a)
+  const speedReadings = Object.fromEntries(SPEED_INTAKE_KINDS.map((kind) => [kind, new WeakMap()])); // kind → line → Map<key, entry> (lineReader, slice 3.1)
   const ids = new WeakMap();
   let nextId = 1;
   const idOf = (value) => { if (value == null || typeof value !== "object") return "-"; if (!ids.has(value)) ids.set(value, nextId++); return ids.get(value); };
@@ -260,6 +333,61 @@ export function createLineIntake({ lines = [], state = {} } = {}) {
     },
     readPart,
     readerFor,
+    /**
+     * One line's stat reading ({ textContributions, choice }: src/character-stats.js statLineReading, handed in as `compute`), memoised by
+     * the line object and the recipe table's version; a line whose reading inputs changed is read again (stale).
+     */
+    readStat(item, compute) {
+      memoCounts.statReads += 1;
+      const key = recipeDataVersion();
+      const held = statReadings.get(item);
+      if (held && held.key === key) {
+        if (sameStatLineInputs(held.inputs, item)) { memoCounts.statHits += 1; return held.reading; }
+        memoCounts.statStale += 1;
+      }
+      memoCounts.statMisses += 1;
+      const reading = compute(item);
+      statReadings.set(item, { key, inputs: statLineInputs(item), reading });
+      return reading;
+    },
+    /**
+     * A per-call reader of one speed / crit kind (slice 3.1): (item, compute) → the line's reading, memoised by the line object, `key`
+     * (every call-constant reading input, built once by the caller) and the recipe table's version. `compute(item)` is the caller's own
+     * reader with its own arguments; under the audit it also runs at every memo hit and the two readings are compared.
+     */
+    /** A small id of an object by identity (a memory index in a lineReader key). */
+    idOf,
+    lineReader(kind, key = "") {
+      const store = speedReadings[kind];
+      if (!store) throw new Error(`unknown speed / crit memo kind ${kind}`);
+      const audit = intakeMode() === "shadow";
+      const version = recipeDataVersion();
+      return (item, compute) => {
+        const counts = speedMemoCounts[kind];
+        counts.reads += 1;
+        let memo = store.get(item);
+        if (!memo) store.set(item, (memo = new Map()));
+        const held = memo.get(key);
+        if (held && held.version === version) {
+          if (sameSpeedLineInputs(held.inputs, item)) {
+            counts.hits += 1;
+            if (audit) {
+              counts.audited += 1;
+              const was = canonical(held.reading), now = canonical(compute(item));
+              if (was !== now) { counts.mismatches += 1; speedAudit.push(auditRow(kind, item, "memo hit", was, now)); }
+            }
+            return held.reading;
+          }
+          counts.stale += 1;
+        }
+        counts.misses += 1;
+        const fresh = compute(item);
+        const entry = { version, inputs: speedLineInputs(item), reading: speedCorrupt ? speedCorrupt(kind, fresh) : fresh };
+        memo.set(key, entry);
+        if (audit) speedAuditEntries.push({ kind, item, held: entry, snapshot: canonical(entry.reading) });
+        return fresh;
+      };
+    },
     /** The parts of a line (the objects the readings name), splitHitLineText's split of the original line. */
     partsOf: (item) => partsOf(item).map((part) => part.line),
     /** hitRecipeReader's resolved-into set of a call's list (src/recipe-hit-layers.js resolvedIntoKeys). */
@@ -276,6 +404,18 @@ export function createLineIntake({ lines = [], state = {} } = {}) {
 /** The design's name: an intake of a list (`state`: { playerBuffs, conversions } for its record layer). */
 export const compileLineWrites = (modifierTexts = [], state = {}) => createLineIntake({ lines: modifierTexts, state });
 
+// The town views' stat intake (slice 2.1a): the stat sheet, the attribute panel and the Effective HP model run outside the planner pass, so
+// each reads its stat lines through a local intake of the planner's list, one per list (kept by the list object, so the three views share
+// its memo). Null when the planner has no line list: characterStatTotals then reads each line itself.
+const TOWN_STAT_INTAKES = new WeakMap();
+export function townStatIntake(planner) {
+  const lines = planner?.modifierTexts;
+  if (!Array.isArray(lines)) return null;
+  let intake = TOWN_STAT_INTAKES.get(lines);
+  if (!intake) TOWN_STAT_INTAKES.set(lines, (intake = createLineIntake({ lines })));
+  return intake;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------------
 // Shadow comparison (the hit model's line loop in "shadow" mode): a side channel, never the planner result.
 const report = [];
@@ -287,8 +427,8 @@ export const lineIntakeShadowReport = () => report.slice();
 const findings = [];
 export const lineIntakeShadowFindings = () => findings.slice();
 export function noteStepFinding(kind, { label = null, field, detail = null }) { findings.push({ kind, label, field: `${kind}:${field}`, detail }); }
-export const lineIntakeShadowCounts = () => ({ ...counts, memoHits: memoCounts.hits, memoMisses: memoCounts.misses, memoStale: memoCounts.stale, intakeParts: memoCounts.intakeParts });
-export function clearLineIntakeShadowReport() { report.length = 0; counts.calls = 0; counts.parts = 0; counts.compared = 0; counts.late = 0; counts.lateFallback = 0; counts.facts = 0; counts.factsNonEmpty = 0; counts.partQueries = 0; counts.partQueriesNonEmpty = 0; counts.perStackRecords = 0; counts.triggeredOnlyWrites = 0; counts.mainQueries = 0; findings.length = 0; memoCounts.hits = 0; memoCounts.misses = 0; memoCounts.stale = 0; memoCounts.intakeParts = 0; }
+export const lineIntakeShadowCounts = () => ({ ...counts, memoHits: memoCounts.hits, memoMisses: memoCounts.misses, memoStale: memoCounts.stale, intakeParts: memoCounts.intakeParts, statMemoHits: memoCounts.statHits, statMemoMisses: memoCounts.statMisses, statMemoStale: memoCounts.statStale, statReads: memoCounts.statReads });
+export function clearLineIntakeShadowReport() { report.length = 0; counts.calls = 0; counts.parts = 0; counts.compared = 0; counts.late = 0; counts.lateFallback = 0; counts.facts = 0; counts.factsNonEmpty = 0; counts.partQueries = 0; counts.partQueriesNonEmpty = 0; counts.perStackRecords = 0; counts.triggeredOnlyWrites = 0; counts.mainQueries = 0; findings.length = 0; memoCounts.hits = 0; memoCounts.misses = 0; memoCounts.stale = 0; memoCounts.intakeParts = 0; memoCounts.statHits = 0; memoCounts.statMisses = 0; memoCounts.statStale = 0; memoCounts.statReads = 0; }
 export const setLineIntakeShadowCorruption = (fn) => { corrupt = typeof fn === "function" ? fn : null; };
 
 /**
@@ -480,14 +620,16 @@ export function canonical(value) {
 
 /**
  * The shadow of one hit call: `intake` (the pass's, or a local one of the call's list), `callState` the call's reading inputs (its list's
- * resolved-into set included), `label` the setup. Returns { origin(part) → [item, index] registry, check(part, field, legacy) }.
+ * resolved-into set included), `label` the setup. Returns { origin(part) → [item, index] registry, check(part, field, legacy) }. Since
+ * slice 2.0c the intake's reading drives the call and `legacy` is the direct reading the hit model computes beside it as the comparator.
  */
 export function shadowCall(intake, callState, label = null) {
   counts.calls += 1;
   const origin = new Map();
   return {
     register(part, item, index) { origin.set(part, [item, index]); },
-    begin(part) { counts.parts += 1; const [item, index] = origin.get(part) ?? [part, 0]; return intake.readPart(item, index, callState); },
+    // `reading`: the part reading that drives the call (pass's, slice 2.0c); without one the part is read here.
+    begin(part, reading = null) { counts.parts += 1; if (reading) return reading; const [item, index] = origin.get(part) ?? [part, 0]; return intake.readPart(item, index, callState); },
     check(reading, part, field, legacy) {
       counts.compared += 1;
       let mine;

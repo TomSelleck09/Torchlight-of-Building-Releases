@@ -5,6 +5,7 @@ import { classifyHitLine } from "./skill-hit-lines.js";
 import { cooldownRecoveryLines } from "./recipe-hit-layers.js";
 import { incisiveUptime, felineFuryChances } from "./erika-traits.js";
 import { taggedCritLines } from "./scorching-beam-critical.js";
+import { hitLevelReading, triggerSpeedAggregates, triggerSpeedTerms, reduceTriggerSpeedTerms, triggerCritAggregates, triggerCritTerms, reduceTriggerCritTerms } from "./hit-level-terms.js";
 
 // Vendetta and Endless Vendetta (engine "trigger-main"): player-activated skills that trigger the equipped Main Skill.
 //
@@ -108,11 +109,11 @@ export function hitCritChances(hit) {
  * (src/skill-hit-model.js supportLayers: the setup's Attack Speed and "Attack and Cast Speed" lines), and join the weapon Attack
  * Speed by the hit model's pooled formula: (1 + (I_weapon + I_supports)) ÷ (1 + I_weapon) × Π(1 + additional).
  */
-export function ownSupportSpeedFactor(lines = [], attackSpeed = null) {
-  const increased = lines.filter((line) => !line.additional).reduce((total, line) => total + line.value, 0);
-  const additional = lines.filter((line) => line.additional).reduce((factor, line) => factor * (1 + line.value / 100), 1);
+export function ownSupportSpeedFactor(lines = [], attackSpeed = null, { handle = null, layerOf = undefined } = {}) {
   const weaponIncreased = Number.isFinite(attackSpeed?.increasedPercent) ? attackSpeed.increasedPercent : 0;
-  return Math.max(0, 1 + (weaponIncreased + increased) / 100) / Math.max(1e-9, 1 + weaponIncreased / 100) * additional;
+  // Slice 3.8 (src/hit-level-terms.js triggerSpeedTerms): without a handle today's folds, one term each; with one (the planner's
+  // hitLevelHandle on the trigger setup, TLI_POOL_SPEED=pool / oracle) each line its own term, registered by producer, read back, checked.
+  return hitLevelReading(handle, "attackSpeed", "vendetta:ownSpeed", { inputs: { lines, weaponIncreased, aggregates: triggerSpeedAggregates(lines), ...(layerOf ? { layerOf } : {}) }, termsOf: triggerSpeedTerms, reduce: (terms) => reduceTriggerSpeedTerms(terms).factor });
 }
 
 /**
@@ -128,22 +129,23 @@ export function ownSupportSpeedFactor(lines = [], attackSpeed = null) {
  *     Attack Focus's "+3% per 10 Fervor Rating", record 348216192), from the hit model's support reader.
  * The Main Skill's own supports' crit lines do not reach it. Without an attack crit base (no weapon model) the Main Skill's stands in.
  */
-export function vendettaCritChances({ mainHit, spec, ownCrit = [], modifierTexts = [] } = {}) {
+export function vendettaCritChances({ mainHit, spec, ownCrit = [], modifierTexts = [], handle = null, layerOf = undefined } = {}) {
   const crit = mainHit?.crit || {};
   const base = crit.supportRating?.base || crit.attackCrit || null;
   if (!base) return { ...hitCritChances(mainHit), standIn: true };
   const tags = new Set(spec?.tags || []);
-  const tagged = taggedCritLines(modifierTexts, { tags: [...tags] });
+  const taggedParts = [];
+  const tagged = taggedCritLines(modifierTexts, { tags: [...tags] }, taggedParts);
   const aura = tags.has("Melee") ? (crit.supportRating?.sources || []).filter((line) => /^Aura: /.test(line.source || "") && line.kind === "ratingPercent" && /for Melee Skills/i.test(line.text || "")) : [];
-  const flat = ownCrit.filter((line) => line.kind === "ratingFlat").reduce((total, line) => total + line.value, 0) + tagged.ratingFlat;
-  const percent = ownCrit.filter((line) => line.kind === "ratingPercent").reduce((total, line) => total + line.value, 0) + tagged.ratingPercent + aura.reduce((total, line) => total + line.value, 0);
-  const additional = ownCrit.filter((line) => line.kind === "ratingAdditional").reduce((factor, line) => factor * (1 + line.value / 100), 1);
-  const rating = Math.max(0, ((base.weaponRating || 0) + (base.flatRating || 0) + flat) * Math.max(0, 1 + ((base.increasedRatingPercent || 0) + percent) / 100) * additional);
+  // Slice 3.8 (src/hit-level-terms.js triggerCritTerms): ((weapon + flat) + (own flat + tagged flat)) × (1 + (increased + ((own % + tagged %)
+  // + Aura %)) / 100) × Π own additional; without a handle one term per operand (today's folds), with one each line its own term, by producer.
+  const inputs = { weaponRating: base.weaponRating, flatRating: base.flatRating, increasedRatingPercent: base.increasedRatingPercent, ownCrit, tagged, taggedParts, aura, aggregates: triggerCritAggregates({ ownCrit, tagged, aura }), ...(layerOf ? { layerOf } : {}) };
+  const rating = hitLevelReading(handle, "critRating", "vendetta:ownCrit", { inputs, termsOf: triggerCritTerms, reduce: (terms) => reduceTriggerCritTerms(terms).rating });
   const raw = rating / 100;
   return { effective: Math.max(0, Math.min(100, raw)), raw, rating, standIn: false, sources: [...ownCrit.map((line) => ({ source: line.source, text: line.text, value: line.value, kind: line.kind })), ...aura.map((line) => ({ source: line.source, text: line.text, value: line.value, kind: line.kind })), ...(tagged.ratingPercent || tagged.ratingFlat ? [{ source: "Tag-scoped crit rating lines", text: `+${round(tagged.ratingPercent)}% / +${round(tagged.ratingFlat)} for ${[...tags].join(", ")}`, value: tagged.ratingPercent }] : [])], base: { weaponRating: base.weaponRating || 0, flatRating: base.flatRating || 0, increasedRatingPercent: base.increasedRatingPercent || 0 } };
 }
 
-export function calculateVendettaTriggers({ sources = [], setups = [], resolvedMain = null, skillHits = [], weaponAttack = null, modifierTexts = [], windows = [5, 20], erika = null, hasHasten = false, bardSong = null, setupSupports = null } = {}) {
+export function calculateVendettaTriggers({ sources = [], setups = [], resolvedMain = null, skillHits = [], weaponAttack = null, modifierTexts = [], windows = [5, 20], erika = null, hasHasten = false, bardSong = null, setupSupports = null, onCrit = null, speedPoolFor = null, layerOf = undefined } = {}) {
   if (!sources.length) return [];
   const cooldownLines = cooldownRecoveryLines(modifierTexts, classifyHitLine);
   const cooldownFactor = Math.max(0.0001, 1 + cooldownLines.filter((line) => !line.additional).reduce((sum, line) => sum + line.value, 0) / 100) * cooldownLines.filter((line) => line.additional).reduce((factor, line) => factor * (1 + line.value / 100), 1);
@@ -170,7 +172,11 @@ export function calculateVendettaTriggers({ sources = [], setups = [], resolvedM
     // Vendetta's Sting (B5): the triggered-skill factors, Feline Fury, Leisurely Stroll, Vengeful Night Wraith.
     // Feline Fury rolls Vendetta's own crit (G2): its own supports' crit lines on the attack crit base.
     const own = setup && typeof setupSupports === "function" ? setupSupports(setup, spec) : null;
-    const crit = vendettaCritChances({ mainHit, spec, ownCrit: own?.critRating || [], modifierTexts });
+    // Slice 3.8: the speed / crit pool's handle on the trigger setup (src/planner.js; null in ledger mode and for every direct caller).
+    const handle = setup && typeof speedPoolFor === "function" ? speedPoolFor(setup) : null;
+    const crit = vendettaCritChances({ mainHit, spec, ownCrit: own?.critRating || [], modifierTexts, handle, layerOf });
+    // The speed / crit oracle (src/speed-pool.js, TLI_POOL_SPEED=oracle; src/planner.js passes it only then): Vendetta's own crit.
+    if (typeof onCrit === "function") onCrit({ setup, spec, mainHit, crit, ownCrit: own?.critRating || [] });
     const fury = felineFuryChances({ critPercent: crit.raw, extraTrigger: erika?.extraTrigger, excess: erika?.excess });
     const excessChance = fury.excessChance;
     const pool = [...(erika?.triggered || []).map((item) => ({ source: item.source, text: `+${item.value}% additional Attack Damage for skills triggered by Vendetta`, value: item.value })),
@@ -199,7 +205,7 @@ export function calculateVendettaTriggers({ sources = [], setups = [], resolvedM
     const ownTime = bardSong ? bardSong.stacksPerBubble * bardSong.intervalSeconds : spec.timing.useTime;
     // Its own supports (G1): the setup's support speed lines, read by the hit model's reader (setupSupports, from src/planner.js).
     const ownSpeedLines = own?.castSpeed || [];
-    const ownSpeed = ownSupportSpeedFactor(ownSpeedLines, weaponAttack?.attackSpeed);
+    const ownSpeed = ownSupportSpeedFactor(ownSpeedLines, weaponAttack?.attackSpeed, { handle, layerOf });
     const useTime = ownTime / speedFactor / ownSpeed / (hastened ? 1 + erika.hasten.attackSpeedPercent / 100 : 1);
     if (ownSpeed !== 1) notes.push(`${spec.name}: its own supports' Attack Speed ×${round(ownSpeed)} on its use time (${ownSpeedLines.map((line) => `${line.source} ${line.text}`).join("; ")}; G1, record 75564 for Quick Decision).`);
     if (bardSong) notes.push(`${spec.name}: Bard Song (Sing with the Tide, hero trait audit B13, provisional): a bubble every ${bardSong.stacksPerBubble} stack(s) × ${bardSong.intervalSeconds} s ÷ Attack Speed uses it once (its attack takes ${round(spec.timing.useTime)} s).`);

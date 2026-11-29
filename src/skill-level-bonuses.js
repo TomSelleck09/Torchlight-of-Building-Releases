@@ -5,6 +5,7 @@ import { hitPathMode, recipeHitFacts, skillLevelFromFacts } from "./recipe-hit-l
 import { recipeDataVersion } from "./recipe-interpreter.js";
 import { talentNodeClauses } from "./inverse-image-values.js";
 import { normalizePercentageText } from "./percentage-text.js";
+import { statAt } from "./stat-pool.js";
 
 const levelPattern = /([+-]\d+)\s+(?:to\s+)?([A-Za-z]+(?:\s+[A-Za-z]+){0,2})\s+(?:Skill Levels?\b|Skills['’]? Levels?\b)/gi;
 
@@ -134,6 +135,38 @@ function levelDetailUncached(text, skill, origin, source) {
 }
 
 export function skillLevelBonus(skill, sources) {
+  return skillLevelFromCandidates(skill, skillLevelCandidates(sources), sources);
+}
+
+/**
+ * The level walk (unification step 2, slice 2.14): the build's level line candidates, skill-independent, in the walk's order: gear items'
+ * modifiers and corrosion (a duplicate core copy's lines left out), talent node clauses with their rank multipliers, active cores, slates, pact
+ * lines ({ text, name, multiplier, origin }), and the gated levels (Hatch Out). Which candidates a skill takes is skillLevelFromCandidates'.
+ */
+export function skillLevelCandidates(sources) {
+  const lines = [];
+  const add = (text, name, multiplier = 1, origin = "gear") => { lines.push({ text, name, multiplier, origin }); };
+  for (const item of sources.gear || []) {
+    // A duplicate core copy's lines (src/granted-core-lines.js resolveCoreCopies; cores never stack, 2026-10-21) are left out.
+    for (const modifier of [...(item.modifiers || []), ...(item.corrosionModifiers || [])]) add(item.inactiveCoreLines?.length ? String(modifier).split(/\r?\n/).filter((line) => !isInactiveCoreLine(item, line)).join("\n") : modifier, item.name);
+  }
+  for (const panel of sources.talents || []) {
+    for (const node of panel.allocatedNodes || []) {
+      if (node.rank > 0 && !node.replacedBy) for (const { text, multiplier } of talentNodeClauses(node)) add(text, `${panel.name} talent`, multiplier, "talent");
+    }
+    for (const core of panel.activeCores || []) add(core.description, `${panel.name} core talent`, 1, "core");
+  }
+  for (const slate of sources.slates || []) {
+    for (const affix of slateTalentLines(slate)) add(affix, slate.name, 1, "slate");
+  }
+  // Pact spirit lines (G6, 2026-11-12; src/planner.js levelSources.pacts): "+N Spirit Magus Skill Level" (record 557054), read like a talent's.
+  for (const line of sources.pacts || []) add(line.text, line.source, line.multiplier ?? 1, "pact");
+  return { lines, gated: [...(sources.gatedLevels || [])] };
+}
+
+/** One skill's levels from the walk's candidates (skillLevelBonus's reduction; the per-line Math.trunc kept). `sources` gives the empty skill
+ * slots and the level facts, read at the call. */
+export function skillLevelFromCandidates(skill, candidates, sources) {
   const contributions = [];
   const add = (text, name, multiplier = 1, origin = "gear") => {
     const empty = emptySlotLevelLine(text);
@@ -153,27 +186,39 @@ export function skillLevelBonus(skill, sources) {
     // Shown in the level breakdown with the rule that lets an active-slot Magus take it.
     if (levels) contributions.push({ name: detail.activeSlot ? `${name} · ${ACTIVE_SLOT_MAGUS_LEVEL_NOTE}` : name, text, levels, ...(detail.activeSlot ? { activeSlotMagus: true } : {}) });
   };
-  for (const item of sources.gear || []) {
-    // A duplicate core copy's lines (src/granted-core-lines.js resolveCoreCopies; cores never stack, 2026-10-21) are left out.
-    for (const modifier of [...(item.modifiers || []), ...(item.corrosionModifiers || [])]) add(item.inactiveCoreLines?.length ? String(modifier).split(/\r?\n/).filter((line) => !isInactiveCoreLine(item, line)).join("\n") : modifier, item.name);
-  }
-  for (const panel of sources.talents || []) {
-    for (const node of panel.allocatedNodes || []) {
-      if (node.rank > 0 && !node.replacedBy) for (const { text, multiplier } of talentNodeClauses(node)) add(text, `${panel.name} talent`, multiplier, "talent");
-    }
-    for (const core of panel.activeCores || []) add(core.description, `${panel.name} core talent`, 1, "core");
-  }
-  for (const slate of sources.slates || []) {
-    for (const affix of slateTalentLines(slate)) add(affix, slate.name, 1, "slate");
-  }
-  // Pact spirit lines (G6, 2026-11-12; src/planner.js levelSources.pacts): "+N Spirit Magus Skill Level" (record 557054), read like a talent's.
-  for (const line of sources.pacts || []) add(line.text, line.source, line.multiplier ?? 1, "pact");
+  for (const line of candidates.lines || []) add(line.text, line.name, line.multiplier, line.origin);
   // Levels the planner settles behind a gate (Dual Kismet: Hatch Out's "-5 to Aura Skill Level" with no Energy Shield, game affix 916287744:
   // field 2006400 on the Aura tag; src/planner.js levelSources.gatedLevels): { name, text, levels, tag }. An Aura skill only, not a support
   // whose catalog tags list Aura (Aura Amplification): the record names the skill tag.
-  for (const entry of sources.gatedLevels || []) {
+  for (const entry of candidates.gated || []) {
     if (skill.role === "support" || !(skill.tags || []).includes(entry.tag) || !entry.levels) continue;
     contributions.push({ name: entry.name, text: entry.text, levels: entry.levels, ...(entry.note ? { provisional: entry.note } : {}) });
   }
   return { total: contributions.reduce((sum, entry) => sum + entry.levels, 0), contributions };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Skill levels from the stat pool (unification step 2, slice 2.14; src/stat-pool.js statAt). The level walk is not modifierTexts (it walks gear,
+// talents, cores, slates and pact lines itself, and each contribution's name is echoed into the setups' level breakdowns), so in phase a its
+// candidates are registered once per pass as they are (layers "walk" and "gated", model writes; src/planner.js registers them once the pact
+// lines and the gated levels are known) and each read site reduces what it reads back with skillLevelFromCandidates. The oracle's selection
+// check compares the registered candidates with a fresh walk at the site's own point (a stale registration shows), and its value check the
+// whole bonus; the independent checks are the fingerprint, the town dump and the record view (src/planner.js observeSkillLevel).
+const candidateReadings = (candidates) => [...(candidates.lines || []).map((item) => ({ line: { source: item.name ?? null, text: item.text ?? null, multiplier: item.multiplier ?? null, origin: item.origin ?? null }, entry: { layer: "walk" } })),
+  ...(candidates.gated || []).map((item) => ({ line: { source: item.name ?? null, text: item.text ?? null }, entry: { layer: "gated", levels: item.levels ?? null, tag: item.tag ?? null, note: item.note ?? null } }))];
+/** The level walk's candidates registered in the pass pool (keyed: a second registration replaces the first). */
+export function registerSkillLevelCandidates(pool, sources) {
+  if (!pool) return;
+  const candidates = skillLevelCandidates(sources);
+  pool.register("skillLevel", "walk", candidates.lines, { key: "levelSources" });
+  pool.register("skillLevel", "gated", candidates.gated, { key: "levelSources" });
+}
+/** A skill's level bonus at a read site (`site`, its own name): skillLevelBonus, with the candidates from the pool under oracle / pool. */
+export function skillLevelAt(pool, site, skill, sources) {
+  if (!pool) return skillLevelBonus(skill, sources);
+  return statAt(pool, "skillLevel", site, {
+    legacy: () => skillLevelBonus(skill, sources),
+    pooled: () => { const candidates = { lines: pool.read("skillLevel", { layers: ["walk"] }).items, gated: pool.read("skillLevel", { layers: ["gated"] }).items }; return { value: skillLevelFromCandidates(skill, candidates, sources), readings: candidateReadings(candidates) }; },
+    legacyReadings: () => candidateReadings(skillLevelCandidates(sources))
+  });
 }

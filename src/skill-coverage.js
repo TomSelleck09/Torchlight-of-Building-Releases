@@ -784,7 +784,7 @@ export function supportClauseCoverage(planner, { skillName, supportName, install
   const setup = coverageSetup(planner, skillName);
   const base = classifySkillCoverage(planner, { skillName, supportName, installed, enabled });
   const clauses = supportClauseEntries(planner, setup, supportName);
-  const lines = clauses.map((clause) => ({ text: clause.text, baseText: clause.baseText, origin: clause.origin, ...(["Inactive", "Not installed"].includes(base.status) && (!enabled || !installed || /^cannot support|^disabled$/.test(base.reason) || IDLE_SKILL_REASON.test(base.reason)) ? result(base.status, base.reason) : refineSupportClause(planner, setup, supportName, clause, base)) }));
+  const lines = clauses.map((clause) => ({ text: clause.text, baseText: clause.baseText, origin: clause.origin, ...(clause.game?.source?.startsWith("config_char_buff") && clause.text !== clause.baseText ? { displayText: clause.text } : {}), ...(["Inactive", "Not installed"].includes(base.status) && (!enabled || !installed || /^cannot support|^disabled$/.test(base.reason) || IDLE_SKILL_REASON.test(base.reason)) ? result(base.status, base.reason) : refineSupportClause(planner, setup, supportName, clause, base)) }));
   // A clause that only states how long the previous clause's buff lasts ("The buff lasts 2s") shares its status.
   return inheritBuffDuration(lines);
 }

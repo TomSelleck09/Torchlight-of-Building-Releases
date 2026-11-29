@@ -67,7 +67,9 @@ const supportText = (support) => {
   return normalizePercentageText(configured && /^Activation Medium:/.test(support.name) ? configured : effects.join(" | "));
 };
 
-export function calculateAim(setup, { enabled = true, uptimePercent, charges, battleStacks = 3, modifierTexts = [], itemTrigger = null, conditions = null } = {}) {
+// `statReader` (unification step 2, slice 2.16c): the pass's stat pool under TLI_POOL_STATS=oracle or pool (aimEffectAt below); `statPool` the same
+// pool under oracle only (Aim's Effect observes the record view).
+export function calculateAim(setup, { enabled = true, uptimePercent, charges, battleStacks = 3, modifierTexts = [], itemTrigger = null, conditions = null, statReader = null, statPool = null } = {}) {
   if (!setup || setup.enabled === false || !enabled) return inactive();
   const level = Number(setup.effectiveLevel || setup.baseLevel || 20);
   // Aim's buff (config_char_buff 10320, game mode; research §17): "+X% additional damage for Projectile and Beam Skills" (200000303) and
@@ -164,18 +166,22 @@ export function calculateAim(setup, { enabled = true, uptimePercent, charges, ba
   }
 
   // The other "this skill" Effect clauses by their records (G5): mod 3 joins the increased sum, mod 4 is its own factor.
-  let ownAdditionalFactor = 1;
+  const recordSources = [];
   for (const item of aimRecordEffectClauses(setup, conditions)) {
     if (!item.held) continue;
     const source = item.clause.source || "Support";
-    if (item.write.mod === 4) { ownAdditionalFactor *= Math.max(0, 1 + item.value / 100); sources.push({ source, value: item.value, category: "Aim effect (additional)", additional: true, record: Number(item.clause.game?.id) || null }); }
-    else sources.push({ source, value: item.value, category: "Aim effect", record: Number(item.clause.game?.id) || null });
+    if (item.write.mod === 4) recordSources.push({ source, value: item.value, category: "Aim effect (additional)", additional: true, record: Number(item.clause.game?.id) || null });
+    else recordSources.push({ source, value: item.value, category: "Aim effect", record: Number(item.clause.game?.id) || null });
   }
-  const effectPercent = sources.filter((entry) => !entry.additional).reduce((sum, entry) => sum + entry.value, 0);
   // "+X% additional Empower Skill (and Defensive Skill) Effect" (Storm's Command's -99%, game affix 12665181 attr 3401 additional on
   // Empower-tagged effects; core audit B8): Aim is an Empower Skill, so its damage bonus takes it; its -16% Attack and Cast Speed
   // "is not affected by the effects of Empower Skills" (skill text) and stays.
-  const empowerAdditional = empowerAdditionalLines(modifierTexts);
+  // Slice 2.16c (aimEffectAt below): the three producers as stat pool layers, reduced as this site always reduced them.
+  const effect = aimEffectAt(statReader, sources, recordSources, empowerAdditionalLines(modifierTexts));
+  const { effectPercent, ownAdditionalFactor, empowerAdditional } = effect;
+  // Oracle (§3.15): Aim's Effect (attr 3401 queried with buff 10320's tags) against the record view: the character's additional Empower Effect
+  // lines are lines; the supports' readings (Mass Effect, Well-Fought Battle by name, the others by their records) are not (model entries).
+  statPool?.observe("effect", "aimEffect", effectPercent, { list: modifierTexts, query: { mine: AIM_BUFF_TAGS }, mods: [3, 4], entries: [...effect.sources.map((item) => ({ source: item.source, text: item.category, value: item.value, mod: item.additional ? 4 : 3, model: true })), ...empowerAdditional.sources.map((item) => ({ ...item, mod: 4 }))], note: "Aim's Effect: its supports' readings and the additional Empower Effect lines" });
   const damagePercent = base * (1 + effectPercent / 100) * ownAdditionalFactor * empowerAdditional.factor;
   const durationSeconds = baseDurationSeconds * Math.max(0, 1 + durationPercent / 100) * additionalDurationFactor;
   const cooldownSeconds = baseCooldownSeconds / Math.max(1e-9, (1 + cooldownRecoveryPercent / 100) * additionalCooldownRecoveryFactor);
@@ -200,7 +206,39 @@ export function calculateAim(setup, { enabled = true, uptimePercent, charges, ba
     castSpeedPercent: -16, averageCastSpeedPercent: -16 * uptime,
     durationSeconds, cooldownSeconds, recastSeconds, trigger, durationSources, cooldownSources,
     uptimePercent: resolvedUptimePercent, derivedUptimePercent, uptimeSource: manualUptime ? "manual" : "derived", uptimeLabel,
-    sources, maxCharges, chargeSources, charges: effectiveCharges, chargesSource: manualCharges ? "manual" : "derived",
+    sources: effect.sources, maxCharges, chargeSources, charges: effectiveCharges, chargesSource: manualCharges ? "manual" : "derived",
     battleStacks: Math.max(0, Math.min(3, battleStacks))
   };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Aim's Effect from the stat pool (unification step 2, slice 2.16c; src/stat-pool.js statAt through the pool object). Its producers are stat pool
+// layers: "aimSupport" (Mass Effect's per-Charge and Well-Fought Battle's per-stack readings, by name), "aimRecord" (the other supports' "this
+// skill" 3401 clauses by their records: increased, or their own factor) and "empowerAdditional" (the character's "+X% additional Empower Skill
+// Effect" lines); the reduction is the one calculateAim always ran: the increased sum, the records' additional product, the Empower lines'
+// product.
+function aimEffectFrom(supportSources, recordSources, empowerSources) {
+  const sources = [...supportSources, ...recordSources];
+  let ownAdditionalFactor = 1;
+  for (const item of recordSources) if (item.additional) ownAdditionalFactor *= Math.max(0, 1 + item.value / 100);
+  const effectPercent = sources.filter((entry) => !entry.additional).reduce((sum, entry) => sum + entry.value, 0);
+  return { sources, effectPercent, ownAdditionalFactor, empowerAdditional: { factor: empowerSources.reduce((product, item) => product * Math.max(0, 1 + item.value / 100), 1), sources: empowerSources } };
+}
+const aimReadings = (support, record, empower) => [...support.map((item) => ({ line: { source: item.source ?? null, text: item.category ?? null }, entry: { layer: "aimSupport", value: item.value } })),
+  ...record.map((item) => ({ line: { source: item.source ?? null, text: item.category ?? null }, entry: { layer: "aimRecord", value: item.value, additional: Boolean(item.additional), record: item.record ?? null } })),
+  ...empower.map((item) => ({ line: { source: item.source ?? null, text: item.text ?? null }, entry: { layer: "empowerAdditional", value: item.value } }))];
+function aimEffectAt(pool, supportSources, recordSources, empowerAdditional) {
+  const legacy = () => { const out = aimEffectFrom(supportSources, recordSources, empowerAdditional.sources); return { ...out, empowerAdditional }; };
+  if (!pool?.statAt) return legacy();
+  pool.register("effect", "aimSupport", [...supportSources], { key: "aimEffect" });
+  pool.register("effect", "aimRecord", [...recordSources], { key: "aimEffect" });
+  pool.register("effect", "empowerAdditional", [...empowerAdditional.sources], { key: "aimEffect" });
+  return pool.statAt("effect", "aimEffect", {
+    legacy,
+    pooled: () => {
+      const read = (layer) => pool.read("effect", { layers: [layer], key: "aimEffect" }).items;
+      const support = read("aimSupport"), record = read("aimRecord"), empower = read("empowerAdditional");
+      return { value: aimEffectFrom(support, record, empower), readings: aimReadings(support, record, empower) };
+    }
+  });
 }

@@ -4,6 +4,8 @@ import { level85DummyDefenses } from "./target-hit-mitigation.js";
 import { collectNormalizedGearModifiers } from "./engine.js";
 import { recountTilesMarkup, recountDetailsMarkup, recountTotalModeledDps, toggleNumberMarkup } from "./dummy-recount-panel.js";
 import { characterStatTotals } from "./character-stats.js";
+import { townStatIntake } from "./line-intake.js";
+import { townStatPool, townStatReader, sheetAt } from "./stat-pool.js";
 import { effectiveHpModel, effectiveHpMarkup } from "./effective-hp.js";
 import { hasActiveReaping } from "./damage-path-views.js";
 import { statSheetPanelModel, statSheetPanelMarkup } from "./stat-sheet-panel.js";
@@ -265,7 +267,12 @@ export function statSheetModel(planner, selectedKey, resources = {}) {
   // Per-Armor resistance lines (src/resistance-model.js) sum in their rows as what they add at this build's Armor.
   const armorResistanceLines = (planner.resistances?.sources || []).filter((line) => line.armorRead).map((line) => ({ text: `+${Math.round(line.value * 1000) / 1000}% ${line.armorRead.kind} Resistance`, source: `${line.source} (${line.text}; Armor ${Math.round(line.armorRead.armor)}; provisional)`, origin: "derived", multiplier: 1 }));
   const extraLines = [...panelLines, ...armorResistanceLines];
-  const statTotals = characterStatTotals(planner, { extraLines });
+  // Slice 2.7 (src/stat-pool.js sheetAt): the town sheet (its Sealed Mana Compensation, Movement Speed and Skill Area rows among the rest)
+  // through the town views' pool under TLI_POOL_STATS=pool, compared under oracle.
+  const statTotals = sheetAt(townStatReader(planner), "town:statSheet", { list: planner.modifierTexts || [], extraLines, planner, context: "town", totalsOf: characterStatTotals, legacy: () => characterStatTotals(planner, { extraLines, intake: townStatIntake(planner) }) });
+  // Oracle (TLI_POOL_STATS=oracle; unification step 2, slice 2.1b, src/stat-pool.js): the town sheet's Sealed Mana Compensation, Movement
+  // Speed and Skill Area rows against the record view (context town). A side channel: nothing here reads it.
+  { const oracle = townStatPool(planner); if (oracle) for (const key of ["sealedManaCompensation", "movementSpeed", "skillArea"]) oracle.observe(key, "town:statSheet", statTotals.byKey[key]?.value ?? 0, { list: planner.modifierTexts || [], sheet: statTotals, mods: [1, 3, 4], note: "town" }); }
   const resistanceEntries = panelResistanceEntries(planner, statTotals, panelLines);
   const ehp = effectiveHpModel(panelLines.length ? { ...planner, resistances: { ...planner.resistances, entries: resistanceEntries } } : planner, { extraLines });
   const defense = [

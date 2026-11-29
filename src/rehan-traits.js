@@ -322,8 +322,14 @@ export function rehanState({ heroId = "", modifierTexts = [], requestedCondition
   const ddLine = one("doubleDamage");
   const ddPer = ddLine ? Number(ddLine.match[1]) / Number(ddLine.match[2]) : 0;
   const spiritDoubleChance = Math.min(1, (ddPer * berserkLevel + plainSum(modifierTexts, DOUBLE_DAMAGE)) / 100);
+  // The Spirit's skill instances a second: each Combo step is its own instance, and each untriggered instance raises 1000074 (SS14 client
+  // 0x1423fced0 / 0x142417e30, proven), so every row on the Spirit's use events counts its Combo cycles × the Main Skill's steps, as the
+  // Rage cost (1000070) and the Attack consume copies already do (Rehan Seething Silhouette audit 2026-11-27, F1 / P1): Growing Anger
+  // (788232064 row 1), Ancestral Hate's Life (11461973 row 6) and Starfall Wasteland's Ranged Rage. A non-Combo Main Skill is one step.
+  const mainSteps = Math.max(1, Number(facts?.mainStepsPerUse) || 1), spiritAttacks = Boolean(facts?.mainIsAttack);
+  const spiritStepsIn = spiritUsesIn * mainSteps;
   const growing = one("growing");
-  const growingUses = growing ? Math.min(spiritUsesIn, 1 / Math.max(EPS, Number(growing.match[2]))) : 0;
+  const growingUses = growing ? Math.min(spiritStepsIn, 1 / Math.max(EPS, Number(growing.match[2]))) : 0;
   const growingRate = growing ? G * Number(growing.match[1]) * (1 + spiritDoubleChance) * growingUses : 0;
   const selfDamage = one("ritualSelfDamage"), hysteriaTaken = one("hysteriaTaken");
   const lifeShare = maxLife > 0 ? maxLife / (maxLife + maxEnergyShield) : 0;
@@ -335,12 +341,11 @@ export function rehanState({ heroId = "", modifierTexts = [], requestedCondition
   // use) and the Spirit's Attack Main Skill casts, and the skill costs paid in Life (src/resource-consumption.js; inputs.lifeConsume).
   const lifeConsume = inputs.lifeConsume || {};
   const perUsePercent = Math.max(0, Number(lifeConsume.percentOfMaxPerAttackUse) || 0), otherPercent = Math.max(0, Number(lifeConsume.otherPercentPerSecond) || 0);
-  const mainSteps = Math.max(1, Number(facts?.mainStepsPerUse) || 1), spiritAttacks = Boolean(facts?.mainIsAttack);
   const perRagePercent = consumed ? Number(consumed.match[2]) / Number(consumed.match[1]) : Infinity;
   // Ancestral Hate reads current Life: the Life balance's level when the planner settled one (lifeConsume.currentLifeShare, 2026-11-11 build
   // audit G4), else Max Life (an upper bound).
   const hateShare = Number.isFinite(Number(lifeConsume.currentLifeShare)) ? Math.max(0, Math.min(1, Number(lifeConsume.currentLifeShare))) : 1;
-  const consumedRate = consumed ? G * ((hate ? spiritUsesIn * Number(hate.match[1]) * hateShare : 0) + (spiritAttacks ? perUsePercent * spiritUsesIn * mainSteps : 0) + otherPercent) / perRagePercent : 0;
+  const consumedRate = consumed ? G * ((hate ? spiritStepsIn * Number(hate.match[1]) * hateShare : 0) + (spiritAttacks ? perUsePercent * spiritStepsIn : 0) + otherPercent) / perRagePercent : 0;
   // Your own Attack uses: while you attack (Berserk's attacking phase, and outside Berserk).
   const playerConsumedIn = consumed ? G * perUsePercent * inside.attackSteps / perRagePercent : 0;
   const playerConsumedOut = consumed ? G * (perUsePercent * out.attackSteps + otherPercent) / perRagePercent : 0;
@@ -351,8 +356,8 @@ export function rehanState({ heroId = "", modifierTexts = [], requestedCondition
   const castCostRate = castCostPerUse * inside.melee + channelCostRate;
   const rangedRateIn = G * perRanged * inside.ranged;
   // The Spirit's casts: its Melee Attack casts pay the same cost, its Ranged casts give Starfall's Rage (no notMine on either row).
-  const spiritCostRate = starfall ? 0 : castCostPerUse * spiritUsesIn * mainSteps;
-  const spiritRangedRate = starfall ? G * perRanged * spiritUsesIn : 0;
+  const spiritCostRate = starfall ? 0 : castCostPerUse * spiritStepsIn;
+  const spiritRangedRate = starfall ? G * perRanged * spiritStepsIn : 0;
   outParts.consumed = playerConsumedOut;
   const outGain = outGainBase + playerConsumedOut;
   // Outside Berserk the Rage fills linearly from 0 (its bonuses read Max ÷ 2); with no Rage gained it stays at 0.
@@ -419,7 +424,7 @@ export function rehanState({ heroId = "", modifierTexts = [], requestedCondition
   const projectiles = one("starfallProjectiles"), returning = one("starfallReturn");
   const spirit = spiritSource ? {
     source: spiritSource, eligible: eligible.ok, reason: eligible.reason, mainSetupKey: inputs.main?.setupKey || null, mainName: inputs.main?.name || null, starfall,
-    presence: round(spiritPresence), onslaughtSeconds, speedFactor: round(spiritSpeedFactor), usesInBerserk: round(spiritUsesIn), active: eligible.ok && spiritPresence > 0 && uptime > 0,
+    presence: round(spiritPresence), onslaughtSeconds, speedFactor: round(spiritSpeedFactor), usesInBerserk: round(spiritUsesIn), ...(mainSteps > 1 ? { stepsPerUse: round(mainSteps), stepsInBerserk: round(spiritStepsIn) } : {}), active: eligible.ok && spiritPresence > 0 && uptime > 0,
     additional: [...(spiritDamage ? [{ source: spiritDamage.line.source, text: `${spiritDamage.line.clean} (Seething Spirit casts)`, value: Number(spiritDamage.match[1]) }] : []),
       ...(onslaughtRage && furyOffset !== null ? [{ source: onslaughtRage.line.source, text: `${furyOffset}% additional damage for the Seething Spirit while Berserk (Fury's Onslaught: game record 187841424's second parameter, the Spirit's offset to the player's +${furyBonus}%)`, value: furyOffset }] : [])],
     extraLines: projectiles && starfall ? [{ text: `+${projectiles.match[1]} Projectile Quantity`, source: projectiles.line.source, origin: "memory", multiplier: 1 }, { text: `+${projectiles.match[3]} Horizontal Projectile Penetration(s)`, source: projectiles.line.source, origin: "memory", multiplier: 1 }] : [],
@@ -739,7 +744,7 @@ function lineRead(key, text, state) {
       const settled = state.spiritHit;
       if (settled && !settled.modeled) return L("Inactive", `the Spirit's casts deal no damage here${settled.inactiveReason ? ` (${settled.inactiveReason})` : ""}`);
       if (key === "hateConsume") return rage.consumedRate > EPS && rage.matters.consumed ? L("In calc", `Hysteria: ${fmt(rage.consumedRate)} Rage/s in Berserk from the Life consumed (provisional)`) : L("No DPS effect", "a Life cost (Hysteria would turn it into Rage)");
-      if (key === "growing") return !(rage.growingRate > EPS) ? L("Inactive", `the Spirit's casts are measured by the hit pass${pending}`) : rage.matters.growing ? L("In calc", `+${fmt(rage.growingRate)} Rage/s in Berserk (${fmt(spirit.usesInBerserk)} Spirit casts/s, doubled on its ${pct(spirit.doubleChance)}% Double Damage; ${cycle})`) : L("No DPS effect", "Berserk never ends without it");
+      if (key === "growing") return !(rage.growingRate > EPS) ? L("Inactive", `the Spirit's casts are measured by the hit pass${pending}`) : rage.matters.growing ? L("In calc", `+${fmt(rage.growingRate)} Rage/s in Berserk (${spirit.stepsInBerserk ? `${fmt(spirit.stepsInBerserk)} Spirit Combo steps/s` : `${fmt(spirit.usesInBerserk)} Spirit casts/s`}, doubled on its ${pct(spirit.doubleChance)}% Double Damage; ${cycle})`) : L("No DPS effect", "Berserk never ends without it");
       if (key === "starfallReturn") {
         const ret = spirit.returning;
         if (!ret) return L("Inactive", "Starfall Wasteland is not in the build");

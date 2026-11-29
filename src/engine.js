@@ -1,4 +1,4 @@
-import { normalizePercentageText } from "./percentage-text.js"; import { stripGrantedCore, carryNameReadBracket, withoutSlateCoreName, isInactiveCoreLine, slateCoreName } from "./granted-core-lines.js"; import { averageRotatingBuffs, expandScriptedItemLine } from "./gear-unique-modules.js";
+import { normalizePercentageText } from "./percentage-text.js"; import { stripGrantedCore, carryNameReadBracket, withoutSlateCoreName, isInactiveCoreLine, slateCoreName, talentGrantLines } from "./granted-core-lines.js"; import { averageRotatingBuffs, expandScriptedItemLine } from "./gear-unique-modules.js";
 import { matchTalentTextClause } from "./talent-text-effects.js";
 import { activeKismetEffects, parseKismetEffect } from "./kismet-effects.js";
 import { auraBaseEffects, auraOwnStackEffect, auraSupportEffects, auraSupportSealedManaCompensation } from "./aura-effects.js";
@@ -498,7 +498,7 @@ export function splitStatSentences(line) {
 // array is frozen and only ever spread into a new one.
 const gearLineCache = new Map();
 function gearTextLines(itemName, text) {
-  const run = () => carryNameReadBracket(averageRotatingBuffs(splitJoinedLegendaryLines(text)).split(/\r?\n/).map((line) => line.trim()).filter(Boolean)).flatMap((line) => expandScriptedItemLine(itemName, line));
+  const run = () => carryNameReadBracket(averageRotatingBuffs(splitJoinedLegendaryLines(text)).split(/\r?\n/).map((line) => line.trim()).filter(Boolean)).flatMap((line) => talentGrantLines(line) ?? [line]).flatMap((line) => expandScriptedItemLine(itemName, line));
   if (typeof text !== "string") return run();
   const key = String(itemName ?? "") + "\u0001" + text;
   let lines = gearLineCache.get(key);

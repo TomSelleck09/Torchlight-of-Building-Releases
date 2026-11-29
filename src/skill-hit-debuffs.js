@@ -87,7 +87,9 @@ function timedParts({ type, hitOnly, percent, first, hitTypes }) {
  * @param {Map<string, string[]>} p.hitTypes the damage types each hit source deals (the windows' timed part reaches the sources of the write's type)
  * @returns {{ lines: object[], entries: object[], timedEffects: object[], records: Map<string, Set<number>> }}
  */
-export function resolveSkillHitDebuffs({ setups = [], activeNames = new Set(), damagingSetupKeys = new Set(), modifierTexts = [], bySetup = null, prebuiltSelfBuffs = true, skillEffectDurationPercent = 0, hitTypes = new Map() } = {}) {
+// `statReader` (unification step 2, slice 2.16b): the pass's stat pool under TLI_POOL_STATS=oracle or pool (hitDebuffEffectAt below); `statPool`
+// the same pool under oracle only (each debuff's Effect observes the record view).
+export function resolveSkillHitDebuffs({ setups = [], activeNames = new Set(), damagingSetupKeys = new Set(), modifierTexts = [], bySetup = null, prebuiltSelfBuffs = true, skillEffectDurationPercent = 0, hitTypes = new Map(), statReader = null, statPool = null } = {}) {
   const lines = [], entries = [], timedEffects = [], records = new Map();
   for (const setup of setups) {
     if (setup.enabled === false || !activeNames.has(setup.name)) continue;
@@ -105,7 +107,11 @@ export function resolveSkillHitDebuffs({ setups = [], activeNames = new Set(), d
         if (found.writes.some((write) => write.attr === 3402 && fits(write.tags, record.tags))) durationClauses.push(clause);
       }
       const global = record.tags.includes(EMPOWER) ? empowerGlobalLines(modifierTexts, setup.name) : {};
-      const effect = empowerEffectFactor(effectClauses, { ...global, prebuiltSelfBuffs });
+      const site = `skillHitDebuff:${setup.setupKey}:${recordId}`;
+      const effect = hitDebuffEffectAt(statReader, site, effectClauses, global, prebuiltSelfBuffs);
+      // Oracle (§3.15): the debuff's Effect (attr 3401 queried with the buff's tags) against the record view: the character's Empower Effect lines
+      // are lines; the supports' "this skill" clauses are not in the line list (model entries).
+      statPool?.observe("effect", site, effect.increasedPercent, { list: modifierTexts, query: { mine: record.tags }, mods: [3, 4], entries: [...(global.globalSources || []).map((item) => ({ ...item, mod: 3 })), ...(global.globalAdditional?.sources || []).map((item) => ({ ...item, mod: 4 })), ...effectClauses.map((clause) => ({ source: clause.source, text: clause.text, value: clause.value, mod: 3, model: true }))], note: `buff ${record.buff}'s Effect: the character's Empower Effect lines and the supports' "this skill" clauses` });
       const durationClause = clauses.find((clause) => Number(clause.game?.id) === recordId && /for ([\d.]+) ?s\b/i.test(clause.text));
       const baseDuration = typeof record.duration === "number" ? record.duration : Number(durationClause?.text.match(/for ([\d.]+) ?s\b/i)?.[1]) || 0;
       const durationPercent = (Number(skillEffectDurationPercent) || 0) + durationClauses.reduce((sum, clause) => sum + (Number(clause.value) || 0), 0);
@@ -165,4 +171,27 @@ export function settleSkillHitDebuffStarts(resolved, skillHits = []) {
     entry.firstHitSeconds = round(first);
     for (const effect of resolved.timedEffects) if (effect.id.startsWith(`skillHitDebuff:${entry.setupKey}:${entry.record}:`)) for (const part of effect.parts) part.schedule = { ...part.schedule, points: [[0, 0], [first, 1]] };
   }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// The debuff's Effect from the stat pool (unification step 2, slice 2.16b; src/stat-pool.js statAt through the pool object: this module is in
+// the stat pool's import closure). Its producers are registered under the site's key: "support" (the setup's clauses whose "this skill" 3401
+// write sits inside the buff's tags) and "global" (the character's Empower Effect lines: increased, additional); the site reduces what it reads
+// back with empowerEffectFactor, as it always did.
+function hitDebuffEffectAt(pool, site, clauses, global, prebuiltSelfBuffs) {
+  const reduce = (list, lines) => empowerEffectFactor(list, { ...lines, prebuiltSelfBuffs });
+  if (!pool?.statAt) return reduce(clauses, global);
+  const increased = global.globalSources || [], additional = global.globalAdditional?.sources || [];
+  pool.register("effect", "support", [...clauses], { key: site });
+  pool.register("effect", "global", { increased: [...increased], additional: [...additional] }, { key: site });
+  const lines = (inc, add) => (global.globalSources ? { globalIncreasedPercent: inc.reduce((sum, item) => sum + item.value, 0), globalSources: inc, globalAdditional: { ...global.globalAdditional, sources: add } } : {});
+  const readings = (list, inc, add) => [...list.map((clause) => ({ line: { source: clause.source ?? null, text: clause.text ?? null }, entry: { layer: "support", family: clause.family ?? null, kind: clause.kind ?? null, value: clause.value ?? null, appliedValue: clause.appliedValue ?? null, active: clause.active ?? null } })),
+    ...inc.map((item) => ({ line: { source: item.source ?? null, text: item.text ?? null }, entry: { layer: "global", bucket: "increased", value: item.value } })), ...add.map((item) => ({ line: { source: item.source ?? null, text: item.text ?? null }, entry: { layer: "global", bucket: "additional", value: item.value } }))];
+  return pool.statAt("effect", site, {
+    legacy: () => reduce(clauses, global),
+    pooled: () => {
+      const list = pool.read("effect", { layers: ["support"], key: site }).items, read = pool.read("effect", { layers: ["global"], key: site });
+      return { value: reduce(list, lines(read.increased, read.additional)), readings: readings(list, read.increased, read.additional) };
+    }
+  });
 }

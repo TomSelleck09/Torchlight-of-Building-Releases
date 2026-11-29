@@ -11,7 +11,8 @@ import { parseKismetEffect } from "./kismet-effects.js";
 import { nativePactspiritNodeEffect, pactDestinyValue } from "./pactspirit-levels.js";
 import { modeledCoreTalents } from "./core-talent-model.js";
 import { isDamageToLifeEntry } from "./damage-to-life.js";
-import { hitRecipeReader, factReaches, critFromFacts, speedFromFacts, settledConditionOf } from "./recipe-hit-layers.js";
+import { hitRecipeReader, factReaches, critFromFacts, speedFromFacts, settledConditionOf, resolvedIntoKeys } from "./recipe-hit-layers.js";
+import { pathModesKey, resolvedIntoSetKey } from "./line-intake.js";
 
 const squash = (text) => normalizePercentageText(String(text ?? "")).replace(/\s+/g, " ").trim();
 const round4 = (value) => Math.round(value * 10000) / 10000;
@@ -229,7 +230,8 @@ const CRIT_TOTALS = Object.freeze({
 });
 // Hero memory totals the crit model reads through the memory-merged equipment (src/planner.js memoryEquipment).
 const MEMORY_CRIT = Object.freeze({ "spellCriticalStrikeRating:flat": "flat", "spellCriticalStrikeRatingPercent:increased": "increased", "criticalStrikeDamagePercent:increased": "damage" });
-const memoryIndexOf = (heroMemories) => {
+// (Exported for the speed / crit oracle, src/speed-pool.js, which rebuilds these ledgers' per-line listings.)
+export const memoryIndexOf = (heroMemories) => {
   const index = new Map();
   for (const line of heroMemories?.lines || []) { const key = `${line.source}|${squash(line.text)}`; index.set(key, [...(index.get(key) || []), line]); }
   return index;
@@ -244,17 +246,28 @@ const sumOf = (readers, line, label) => readers.reduce((total, read, i) => total
 
 /** What the text side of the spell crit model takes from one line ({ flat, increased, additional: [], damage, spellOnlyDamage }). */
 export function textCritOfLine(line, main, memoryIndex = new Map(), critLineReading = null) {
-  const own = critLineReading ? critLineReading(line, main) : { flat: 0, increased: 0, additional: [], damage: 0, spellOnlyDamage: 0 };
+  return composeTextCrit(textCritTotalsOfLine(line, memoryIndex), critLineReading ? critLineReading(line, main) : NO_OWN_CRIT);
+}
+const NO_OWN_CRIT = Object.freeze({ flat: 0, increased: 0, additional: Object.freeze([]), damage: 0, spellOnlyDamage: 0 });
+/** The tag-free part of textCritOfLine: the totals' parsers and the memory values, summed left to right as there ({ flat, increased, damage, spellDamage }). */
+export function textCritTotalsOfLine(line, memoryIndex = new Map()) {
   const memory = memoryValues(memoryIndex, line, MEMORY_CRIT);
   const spellDamage = sumOf(CRIT_TOTALS.spellDamage, line, "critSpellDamage");
   return {
-    flat: sumOf(CRIT_TOTALS.flat, line, "critFlat") + (memory.flat || 0) + own.flat,
-    increased: sumOf(CRIT_TOTALS.increased, line, "critIncreased") + (memory.increased || 0) + own.increased,
-    additional: own.additional,
-    damage: sumOf(CRIT_TOTALS.damage, line, "critDamage") + spellDamage + (memory.damage || 0) + own.damage,
-    spellOnlyDamage: spellDamage + own.spellOnlyDamage
+    flat: sumOf(CRIT_TOTALS.flat, line, "critFlat") + (memory.flat || 0),
+    increased: sumOf(CRIT_TOTALS.increased, line, "critIncreased") + (memory.increased || 0),
+    damage: sumOf(CRIT_TOTALS.damage, line, "critDamage") + spellDamage + (memory.damage || 0),
+    spellDamage
   };
 }
+/** textCritOfLine from its two parts: the own reading added last, the same association as the one expression it replaces. */
+const composeTextCrit = (totals, own) => ({
+  flat: totals.flat + own.flat,
+  increased: totals.increased + own.increased,
+  additional: own.additional,
+  damage: totals.damage + own.damage,
+  spellOnlyDamage: totals.spellDamage + own.spellOnlyDamage
+});
 const critKey = (reading) => JSON.stringify([round4(reading.flat), round4(reading.increased), reading.additional.map(round4).sort(), round4(reading.damage), round4(reading.spellOnlyDamage)]);
 // Lines the model reads in combat only (recent strikes, against ailing enemies, per Fire Resistance): they keep their readers.
 const CRIT_COMBAT_ONLY = /Critical Strike Damage per recent|Critical Strike Damage against enemies affected by Ailments|^For every 1% Fire Resistance, \+[\d.]+% Critical Strike Damage/i;
@@ -265,7 +278,7 @@ const CRIT_COMBAT_ONLY = /Critical Strike Damage per recent|Critical Strike Dama
  * @returns {(main: object, lines?: object[]) => { flat, increased, additionalFactor, damage, spellOnlyDamage, sources: object[], differences: object[] }}
  *   `lines`: the lines the caller's model reads (a skill's own list); the planner's list by default.
  */
-export function critRecipeAdjuster({ modifierTexts = [], heroMemories = null, critLineReading = null } = {}) {
+export function critRecipeAdjuster({ modifierTexts = [], heroMemories = null, critLineReading = null, intake = null } = {}) {
   const memoryIndex = memoryIndexOf(heroMemories);
   const memo = new WeakMap();
   return (main, lines = modifierTexts) => {
@@ -279,12 +292,24 @@ export function critRecipeAdjuster({ modifierTexts = [], heroMemories = null, cr
     if (cache.has(key)) return cache.get(key);
     const modifierTexts = lines;
     const read = hitRecipeReader(modifierTexts);
+    // The per-line readings (slice 3.1), memoised by the pass's intake when one is handed in, else read here: "crit" the tag-free part
+    // (the combat-only test and the recipe facts; key: the list's resolved-into set and the path modes), "critText" the text totals'
+    // tag-free part (textCritTotalsOfLine; key: the memory index) and "critOwn" critLineReading, which reads the main's own tags (key:
+    // those tags). The text reading is the two composed as textCritOfLine composes them.
+    const baseOf = (line) => (CRIT_COMBAT_ONLY.test(squash(line.text)) ? { combatOnly: true } : { facts: read(line) });
+    const totalsOf = (line) => textCritTotalsOfLine(line, memoryIndex);
+    const ownOf = (line) => (critLineReading ? critLineReading(line, main) : NO_OWN_CRIT);
+    const memoBase = intake ? intake.lineReader("crit", `${resolvedIntoSetKey(resolvedIntoKeys(modifierTexts))}#${pathModesKey()}`) : null;
+    const memoTotals = intake ? intake.lineReader("critText", `${intake.idOf(memoryIndex)}`) : null;
+    const memoOwn = intake ? intake.lineReader("critOwn", `${[...new Set(main?.tags || [])].sort().join("|")}#${critLineReading ? 1 : 0}`) : null;
+    const textOf = (line) => composeTextCrit(memoTotals ? memoTotals(line, totalsOf) : totalsOf(line), memoOwn ? memoOwn(line, ownOf) : ownOf(line));
     const result = { flat: 0, increased: 0, additionalFactor: 1, damage: 0, spellOnlyDamage: 0, sources: [], differences: [] };
     for (const line of modifierTexts) {
-      if (CRIT_COMBAT_ONLY.test(squash(line.text))) continue;
-      const facts = read(line);
+      const base = memoBase ? memoBase(line, baseOf) : baseOf(line);
+      if (base.combatOnly) continue;
+      const { facts } = base;
       if (facts.status === "fallback") continue;
-      const text = textCritOfLine(line, main, memoryIndex, critLineReading);
+      const text = textOf(line);
       const counted = text.flat || text.increased || text.additional.length || text.damage;
       const ratingRecipe = critFromFacts(facts, tags, { textCounted: Boolean(counted) });
       if (!ratingRecipe) continue;
@@ -333,19 +358,26 @@ export function textSpeedOfLine(line, { channeledCounted = false, memoryIndex = 
  * term with Quick Decision). `textAdditional` is what the text ledger's gear additional term held from the lines.
  * @returns {(main: object, options: { channeledCounted: boolean }) => { increased, additional: object[], textAdditional, differences }}
  */
-export function speedRecipeAdjuster({ modifierTexts = [], heroMemories = null } = {}) {
+export function speedRecipeAdjuster({ modifierTexts = [], heroMemories = null, intake = null } = {}) {
   const read = hitRecipeReader(modifierTexts);
   const memoryIndex = memoryIndexOf(heroMemories);
+  const listKey = intake ? `${resolvedIntoSetKey(resolvedIntoKeys(modifierTexts))}#${intake.idOf(memoryIndex)}` : null;
   const memo = new Map();
   return (main, { channeledCounted = false } = {}) => {
     const tags = new Set(main?.tags || []);
     const key = `${[...tags].sort().join("|")}|${channeledCounted}`;
     if (memo.has(key)) return memo.get(key);
     const result = { increased: 0, additional: [], textAdditional: 0, differences: [] };
-    for (const line of modifierTexts) {
+    // The per-line reading (slice 3.1): the recipe facts and the text reading, memoised by the pass's intake when one is handed in (the
+    // key: the channel flag, the list's resolved-into set, the memory index and the path modes; the tags are read below), else read here.
+    const readingOf = (line) => {
       const facts = read(line);
       const text = textSpeedOfLine(line, { channeledCounted, memoryIndex });
-      const textAdditional = text.additional.reduce((sum, value) => sum + value, 0);
+      return { facts, text, textAdditional: text.additional.reduce((sum, value) => sum + value, 0) };
+    };
+    const memoRead = intake ? intake.lineReader("speed", `${channeledCounted}#${listKey}#${pathModesKey()}`) : null;
+    for (const line of modifierTexts) {
+      const { facts, text, textAdditional } = memoRead ? memoRead(line, readingOf) : readingOf(line);
       result.textAdditional += textAdditional;
       if (facts.status === "fallback") { if (textAdditional) result.additional.push({ source: line.source, text: line.text, value: textAdditional }); continue; }
       const recipe = speedFromFacts(facts, tags, "castSpeed", { textCounted: Boolean(text.increased || textAdditional) });
@@ -373,7 +405,7 @@ export function scopedAttackSpeedAdjuster({ modifierTexts = [], weaponLineKind =
   return (tags) => {
     const key = [...tags].sort().join("|");
     if (memo.has(key)) return memo.get(key);
-    const out = { increased: 0, additional: [], lines: [] };
+    const lines = [];
     for (const line of modifierTexts) {
       if (line?.lineEffect) continue;
       const text = squash(line.text);
@@ -389,14 +421,23 @@ export function scopedAttackSpeedAdjuster({ modifierTexts = [], weaponLineKind =
         const wanted = match ? match[3].split(/ and | /).filter(Boolean) : [];
         if (match && wanted.every((tag) => tags.has(tag))) parts = [{ value: Number(match[1]) * scale, additional: Boolean(match[2]), tags: wanted }];
       }
-      for (const part of parts) {
-        if (part.additional) out.additional.push(part.value); else out.increased += part.value;
-        out.lines.push({ source: line.source, text: `${line.text} (Attack Speed on ${part.tags.join(" + ")} skills; this skill carries the tag${part.tags.length > 1 ? "s" : ""})`, value: part.value, additional: part.additional, origin: line.origin });
-      }
+      for (const part of parts) lines.push({ source: line.source, text: `${line.text} (Attack Speed on ${part.tags.join(" + ")} skills; this skill carries the tag${part.tags.length > 1 ? "s" : ""})`, value: part.value, additional: part.additional, origin: line.origin });
     }
+    const out = reduceScopedAttackSpeed(lines);
     memo.set(key, out);
     return out;
   };
+}
+
+/**
+ * The scoped Attack Speed lines' reducer (slice 3.4): { increased, additional, lines } from the list in its order, the increased values summed
+ * from 0, each additional value kept in order. The adjuster's own result and the pass pool's read-back (src/speed-pool.js scopedSpeedAt) run
+ * this one reducer, so both walk the same float sequence.
+ */
+export function reduceScopedAttackSpeed(lines) {
+  const out = { increased: 0, additional: [], lines };
+  for (const line of lines) { if (line.additional) out.additional.push(line.value); else out.increased += line.value; }
+  return out;
 }
 
 export { round4 };

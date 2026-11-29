@@ -76,8 +76,9 @@ export const repeatEffects = (effects, batch) => batch > 1 ? Array.from({ length
 export const ownPerUse = (hit) => hit.rehanSpirit?.modeled && hit.rehanSpirit.playerUsesPerSecond > 0 ? (hit.combat.dps - hit.rehanSpirit.dps) / hit.rehanSpirit.playerUsesPerSecond : hit.combat.perUse;
 
 const componentOf = (hit, part) => hit.components[Number(String(part.key).split("#")[1])] ?? null;
-// A later Combo Finisher of the cycle (src/skill-hit-model.js finisherCharges: `<key>:chargeN`) lands with its Finisher step.
-const baseKey = (key) => String(key).split(/[+>]/)[0].replace(/:charge\d+(?::none)?$/, "");
+// A later Combo Finisher of the cycle (src/skill-hit-model.js finisherCharges: `<key>:chargeN`) lands with its Finisher step; an outcome of
+// a Combo sequence shared with the Seething Spirit (`<key>:chargeN:gK`, K crit gains) too.
+const baseKey = (key) => String(key).split(/[+>]/)[0].replace(/:charge\d+(?::(?:none|g\d+))?$/, "");
 
 // A path over some of a skill's parts: the same series, its own events.
 const subPath = (path, key, parts) => ({ ...path, key, source: path.key, parts, modifiers: (path.modifiers || []).filter((modifier) => !modifier.parts || modifier.parts.some((name) => parts.some((part) => part.key === name))) });
@@ -116,7 +117,7 @@ function areaEffects(hit, path, reading, paths) {
 // of its action time (rate.rotation, an action budget as in useTiming) stretches every step ÷ that share, and the Multistrike rate factor
 // (rate.multistrike.rateFactor: a repeated sequence counts as more of the same cycle) scales each step's hits, so the loop's long-run cycle
 // rate × count is the planner's player use rate (research/spectral-slash-cycle-rate-2026-11-14.md).
-const chargeOf = (key) => { const match = String(key).split(/[+>]/)[0].match(/:charge(\d+)(?::none)?$/); return match ? Number(match[1]) : null; };
+const chargeOf = (key) => { const match = String(key).split(/[+>]/)[0].match(/:charge(\d+)(?::(?:none|g\d+))?$/); return match ? Number(match[1]) : null; };
 function cycleSteps(hit, path, paths) {
   const { rate } = hit, scale = rate.intervalSeconds / rate.useTimeSeconds;
   const rotation = rate.rotation && !(rate.rotation.pressEverySeconds > 0) && rate.rotation.timeBound !== false ? Math.max(1e-9, Math.min(1, rate.rotation.share ?? 1)) : 1;

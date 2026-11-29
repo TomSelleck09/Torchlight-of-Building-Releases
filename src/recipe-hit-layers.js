@@ -20,10 +20,11 @@
 // condition state: a conditional write counts where the text path counted the line and is left out otherwise (the rule of §9). The dummy
 // is a Boss and an Elite (src/dummy-target.js).
 //
-// Modes (dev-only switches back to the text readers): TLI_HIT_PATH=text (damage, taken, penetration, added, Min / Max, double damage,
-// skill levels, the weapon's damage lines), TLI_CRIT_PATH=text (crit rating and damage, spell and attack), TLI_SPEED_PATH=text (Cast /
-// Attack Speed, Cooldown Recovery Speed) in the environment, globalThis.TLI_HIT_PATH = "text" … in a browser console, or
-// setHitPathMode("text") / setCritPathMode / setSpeedPathMode in a script or test.
+// Modes (a dev-only switch back to the text readers): TLI_HIT_PATH=text (damage, taken, penetration, added, Min / Max, double damage,
+// skill levels, the weapon's damage lines) in the environment, globalThis.TLI_HIT_PATH = "text" in a browser console, or
+// setHitPathMode("text") in a script or test. Crit (rating and damage, spell and attack) and speed (Cast / Attack Speed, Cooldown
+// Recovery Speed) always read the recipes: their TLI_CRIT_PATH / TLI_SPEED_PATH toggles were retired in unification step 3, slice 3.10.
+// critPathMode() / speedPathMode() stay: they read "text" only while the recipe table is not loaded (the text readers' fallback).
 //
 // This module reads only the interpreter (no text reader is imported), so every hit model can import it without a cycle; the per-line
 // text side of the aggregates (talent / slate / gear / pact totals) is src/recipe-hit-aggregates.js.
@@ -34,23 +35,17 @@ try { await loadAffixRecipes(); } catch { /* the text paths stay */ }
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // Modes.
-const overrides = { hit: null, crit: null, speed: null };
-const FLAGS = { hit: "TLI_HIT_PATH", crit: "TLI_CRIT_PATH", speed: "TLI_SPEED_PATH" };
-function pathMode(kind) {
-  const flag = overrides[kind] ?? globalThis[FLAGS[kind]] ?? globalThis.process?.env?.[FLAGS[kind]] ?? null;
-  if (flag === "text") return "text";
-  return affixRecipesLoaded() ? "recipe" : "text";
+let hitOverride = null;
+const loadedMode = () => (affixRecipesLoaded() ? "recipe" : "text");
+/** Dev-only: "text" runs the old hit text readers, "recipe" the recipe path, null the default. */
+export function setHitPathMode(mode) { hitOverride = mode === "text" || mode === "recipe" ? mode : null; }
+export function hitPathMode() {
+  const flag = hitOverride ?? globalThis.TLI_HIT_PATH ?? globalThis.process?.env?.TLI_HIT_PATH ?? null;
+  return flag === "text" ? "text" : loadedMode();
 }
-const setter = (kind) => (mode) => { overrides[kind] = mode === "text" || mode === "recipe" ? mode : null; };
-/** Dev-only: "text" runs the old text readers, "recipe" the recipe path, null the default. */
-export const setHitPathMode = setter("hit");
-export const setCritPathMode = setter("crit");
-export const setSpeedPathMode = setter("speed");
-export const hitPathMode = () => pathMode("hit");
-export const critPathMode = () => pathMode("crit");
-export const speedPathMode = () => pathMode("speed");
-/** All three at once (scripts and tests). */
-export function setAllHitModes(mode) { setHitPathMode(mode); setCritPathMode(mode); setSpeedPathMode(mode); }
+/** Crit and speed: the recipe path whenever the recipe table is loaded (no toggle since slice 3.10). */
+export const critPathMode = () => loadedMode();
+export const speedPathMode = () => loadedMode();
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // Tags. Game skill tags (the localization `skill_tag|des`, AFFIX_TAG_NAMES) -> the planner's skill tags (src/data skill catalogs).
@@ -498,7 +493,7 @@ export function weaponLocalFromFacts(facts) {
 
 /**
  * The build's "±X% [additional] Cooldown Recovery Speed" lines ({ source, text, value, additional }) with the recipe's reading (6007,
- * mod 3 / mod 4) where it places the line (TLI_SPEED_PATH). `classify` is src/skill-hit-lines.js classifyHitLine (passed in: this
+ * mod 3 / mod 4) where it places the line (speedPathMode). `classify` is src/skill-hit-lines.js classifyHitLine (passed in: this
  * module imports no text reader).
  */
 export function cooldownRecoveryLines(modifierTexts = [], classify) {
@@ -514,8 +509,8 @@ export function cooldownRecoveryLines(modifierTexts = [], classify) {
   return out;
 }
 
-// Which switch governs a reading: Cast / Attack Speed and Cooldown Recovery Speed follow TLI_SPEED_PATH, crit TLI_CRIT_PATH, the rest
-// TLI_HIT_PATH.
+// Which mode governs a reading: Cast / Attack Speed and Cooldown Recovery Speed follow speedPathMode, crit critPathMode (both the recipe
+// path once the table is loaded: their TLI_SPEED_PATH / TLI_CRIT_PATH toggles were retired in slice 3.10), the rest TLI_HIT_PATH.
 const MODE_GROUP = Object.freeze({ castSpeed: "speed", attackSpeed: "speed", attackSpeedDual: "speed", cooldownRecovery: "speed", baseSpeed: "speed", localSpeed: "speed", critFlat: "crit", critPercent: "crit", critAdditional: "crit", baseCrit: "crit", localCrit: "crit", localCritFlat: "crit" });
 const modeOf = (kind) => { const group = MODE_GROUP[kind] ?? "hit"; return group === "speed" ? speedPathMode() : group === "crit" ? critPathMode() : hitPathMode(); };
 /**

@@ -22,6 +22,7 @@ import { aegisOfFireState } from "./aegis-of-fire.js";
 import { followerArmorBuffs } from "./follower-model.js";
 import { normalizePercentageText } from "./percentage-text.js";
 import { playerBuffSet } from "./unit-buff-set.js";
+import { layeredStatAt } from "./stat-pool.js";
 
 const round = (value, digits = 4) => Math.round(value * 10 ** digits) / 10 ** digits;
 const PER_BLESSING_ARMOR = /^\+?(\d+(?:\.\d+)?)% (additional )?Armor per stack of (Tenacity|Focus|Agility) Blessing owned$/i;
@@ -32,15 +33,19 @@ const SHELTER = /^\+?(\d+(?:\.\d+)?)% additional Defense per stack of Tenacity B
 /**
  * @returns {{ value: number, town: number, flat: object[], increased: object[], additional: object[], sources: object[] }}
  */
-export function combatArmor({ statTotals, auraEntries = [], activeNames = new Set(), setups = [], modifierTexts = [], state = {}, requestedConditions = {}, followerSelection = null, blessingStacks = {}, playerBuffs = null } = {}) {
-  const flat = [], additional = [];
+export function combatArmor({ statTotals, auraEntries = [], activeNames = new Set(), setups = [], modifierTexts = [], state = {}, requestedConditions = {}, followerSelection = null, blessingStacks = {}, playerBuffs = null, statReader = null } = {}) {
+  // Two producer layers (unification step 2, slice 2.10; src/stat-pool.js layeredStatAt): "auraBuff" (an active Aura's own Armor) and
+  // "combatBuff" (Aegis of Fire's Iron Fortification, the follower's Fortify Line, Prophecy of Shelter, the per-Blessing Armor lines), in
+  // this order within each bucket, as the lists were always built.
+  const auraFlat = [], auraAdditional = [];
   for (const entry of auraEntries) {
     if (!activeNames.has(entry.name)) continue;
     const effects = entry.effectiveEffects || {};
     const armor = Number(effects.armor), percent = Number(effects.additionalArmorPercent);
-    if (Number.isFinite(armor) && armor) flat.push({ source: `${entry.name} (Aura)`, text: `${armor > 0 ? "+" : ""}${round(armor)} Armor`, value: armor });
-    if (Number.isFinite(percent) && percent) additional.push({ source: `${entry.name} (Aura)`, text: `${percent > 0 ? "+" : ""}${round(percent)}% additional Armor`, value: percent });
+    if (Number.isFinite(armor) && armor) auraFlat.push({ source: `${entry.name} (Aura)`, text: `${armor > 0 ? "+" : ""}${round(armor)} Armor`, value: armor });
+    if (Number.isFinite(percent) && percent) auraAdditional.push({ source: `${entry.name} (Aura)`, text: `${percent > 0 ? "+" : ""}${round(percent)}% additional Armor`, value: percent });
   }
+  const flat = [], additional = [];
   const aegis = aegisOfFireState({ modifierTexts, activation: { setups, activeNames }, state });
   if (aegis.active && aegis.armor?.armor) flat.push({ source: `Aegis of Fire · ${aegis.armor.source}`, text: `+${aegis.armor.armor} Armor while the supported skill lasts (Aegis of Fire active: best case)`, value: aegis.armor.armor });
   for (const buff of followerArmorBuffs(followerSelection, requestedConditions)) {
@@ -69,6 +74,14 @@ export function combatArmor({ statTotals, auraEntries = [], activeNames = new Se
     (match[2] ? additional : increased).push({ source: line.source, text: `+${round(value)}% ${match[2] ? "additional " : ""}Armor (${round(Number(match[1]) * multiplier)}% × ${stacks} ${match[3]} Blessing stacks)`, value });
   }
   const town = resourcePool(statTotals, "armor", 0, { defense: true }).value;
-  const pool = resourcePool(statTotals, "armor", 0, { defense: true, extra: { flat, increased, additional } });
-  return { value: pool.value, town, flat, increased, additional, sources: [...flat, ...increased, ...additional] };
+  const reduce = (extra) => {
+    const lists = { flat: extra.flat || [], increased: extra.increased || [], additional: extra.additional || [] };
+    const pool = resourcePool(statTotals, "armor", 0, { defense: true, extra: lists });
+    return { value: pool.value, town, ...lists, sources: [...lists.flat, ...lists.increased, ...lists.additional] };
+  };
+  const legacyExtra = () => ({ flat: [...auraFlat, ...flat], increased, additional: [...auraAdditional, ...additional] });
+  if (!statReader) return reduce(legacyExtra());
+  statReader.register("armor", "auraBuff", { flat: auraFlat, additional: auraAdditional }, { key: "combatArmor" });
+  statReader.register("armor", "combatBuff", { flat, increased, additional }, { key: "combatArmor" });
+  return layeredStatAt(statReader, "armor", "combatArmor", { layers: ["auraBuff", "combatBuff"], legacy: () => reduce(legacyExtra()), reduce });
 }

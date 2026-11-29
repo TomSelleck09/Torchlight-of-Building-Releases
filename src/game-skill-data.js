@@ -14,9 +14,9 @@
 //
 // Modes (dev-only switches back to the reference data / hand-kept numbers): TLI_SUPPORT_PATH=text (support clause values, the star bonus, the
 // Aura supports' Aura Effect and Sealed Mana Compensation), TLI_BUFF_PATH=text (Aura base values from the SS13 records, curse values
-// from the reference data Lv.20 text, the keyword buff constants) and TLI_STAT_PATH=text (the stat sheet's text readers) in the environment,
-// globalThis.TLI_SUPPORT_PATH = "text" … in a browser console, or setSupportDataMode("text") / setBuffDataMode / setStatDataMode in a
-// script or test.
+// from the reference data Lv.20 text, the keyword buff constants) in the environment, globalThis.TLI_SUPPORT_PATH = "text" … in a browser
+// console, or setSupportDataMode("text") / setBuffDataMode in a script or test. The stat sheet always reads the game recipes (the
+// TLI_STAT_PATH toggle was retired in unification step 2, slice 2.19).
 import { SUPPORT_STONES, SKILL_BUFFS, GAME_AFFIX_TEMPLATES, SKILL_GAME_VALUES_SOURCE } from "./data/game/skill-game-values.generated.js";
 import { shape, lineNumbers } from "./affix-shape.js";
 
@@ -24,8 +24,8 @@ export { SKILL_GAME_VALUES_SOURCE };
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // Modes.
-const overrides = { support: null, buff: null, stat: null };
-const FLAGS = { support: "TLI_SUPPORT_PATH", buff: "TLI_BUFF_PATH", stat: "TLI_STAT_PATH" };
+const overrides = { support: null, buff: null };
+const FLAGS = { support: "TLI_SUPPORT_PATH", buff: "TLI_BUFF_PATH" };
 function dataMode(kind) {
   const flag = overrides[kind] ?? globalThis[FLAGS[kind]] ?? globalThis.process?.env?.[FLAGS[kind]] ?? null;
   return flag === "text" ? "text" : "game";
@@ -34,12 +34,10 @@ const setter = (kind) => (mode) => { overrides[kind] = mode === "text" || mode =
 /** Dev-only: "text" runs the reference data / hand-kept numbers, "game" the game tables, null the default (game). */
 export const setSupportDataMode = setter("support");
 export const setBuffDataMode = setter("buff");
-export const setStatDataMode = setter("stat");
 export const supportDataMode = () => dataMode("support");
 export const buffDataMode = () => dataMode("buff");
-export const statDataMode = () => dataMode("stat");
-/** All three at once (scripts and tests). */
-export function setAllSkillDataModes(mode) { setSupportDataMode(mode); setBuffDataMode(mode); setStatDataMode(mode); }
+/** Both at once (scripts and tests). */
+export function setAllSkillDataModes(mode) { setSupportDataMode(mode); setBuffDataMode(mode); }
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // Values.

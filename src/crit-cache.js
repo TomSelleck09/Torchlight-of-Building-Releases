@@ -46,7 +46,9 @@ export function cachedCritChecksPerUse(components = []) {
     const key = component.strikeKey ?? component.componentKey ?? component.key ?? component.label;
     const entities = Math.max(1, Number(component.critEntities) || 1), repeat = Math.max(1, Number(component.critRepeat) || 1);
     const hits = Number(component.hitsPerUse) || 0;
-    const share = Number(component.critShare) > 0 ? Math.min(1, Number(component.critShare)) : 1;
+    // A step of a Combo sequence shared with the Seething Spirit (src/combo-shared-sequence.js) can be cast more than once per use: its share
+    // may exceed 1 (each cast its own determination).
+    const share = Number(component.critShare) > 0 ? Number(component.critShare) : 1;
     const checks = share === 1 ? Math.min(1, hits / (repeat * entities)) * entities : Math.min(1, hits / (repeat * entities * share)) * entities * share;
     groups.set(key, Math.max(groups.get(key) ?? 0, checks));
   }

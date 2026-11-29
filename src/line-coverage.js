@@ -238,7 +238,7 @@ const LABEL_PREFIX = new RegExp(`^${LABEL_WORD}(?: ${LABEL_WORD})*(?::\\s*${LABE
 function buffTimingLineStatus(text, planner) {
   if (!planner) return null;
   const line = normalizePercentageText(String(text || "")).trim();
-  if (/Warcry (?:Effect|Cooldown Recovery Speed)\b/i.test(line) && !/Cast Speed/i.test(line)) {
+  if (/Warcry (?:Skill )?(?:Effect|Cooldown Recovery Speed)\b/i.test(line) && !/Cast Speed/i.test(line)) {
     const warcry = (planner.empowerEffects?.entries || []).some((entry) => entry.kind === "warcry" && entry.active && entry.status !== "Inactive" && entry.status !== "Not modeled");
     return warcry ? "In calc" : null;
   }

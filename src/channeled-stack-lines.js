@@ -26,6 +26,28 @@ export function buildMaxChanneledStacks(modifierTexts = []) {
   return modifierTexts.reduce((total, line) => { const read = maxChanneledStacksLine(line); return total + (read?.active ? read.value * (line.multiplier ?? 1) : 0); }, 0);
 }
 
+// The stat pool's producer and reducers (unification step 2, slice 2.3; src/stat-pool.js): a selection is [{ line, entry }] in list order,
+// entry = maxChanneledStacksLine(line) (before the multiplier). Each reducer is its read site's own arithmetic.
+/** A list's readings, fresh (the selection the pool's memoised reader must equal); `filter` a read site's own line filter. */
+export const maxChanneledStacksReadings = (modifierTexts = [], filter = null) => modifierTexts.filter((line) => !filter || filter(line)).map((line) => ({ line, entry: maxChanneledStacksLine(line) })).filter((item) => item.entry);
+/** buildMaxChanneledStacks' arithmetic over a selection. */
+export const maxChanneledStacksFromReadings = (readings = []) => readings.reduce((total, { line, entry }) => total + (entry.active ? entry.value * (line.multiplier ?? 1) : 0), 0);
+/** The hit model's source entries ({ source, text, value }) of a selection's active lines (src/skill-hit-model.js channel and stack states). */
+export const maxChanneledStacksSources = (readings = []) => readings.filter(({ entry }) => entry.active).map(({ line, entry }) => ({ source: line.source, text: line.text, value: entry.value * (line.multiplier ?? 1) }));
+// src/build-mechanics.js's Scorching Beam channel reads the Max lines on the raw text (no whitespace squash), in maxChanneledStacksLine's
+// shape: the oracle's legacy selection there.
+const BEAM_PLAIN = /^\+(\d+) (?:to )?Max Channeled Stacks?$/i;
+const BEAM_RING = /^\+(\d+) (Max|minimum|Min) Channeled Stacks when equipped in the (left|right) Ring slot$/i;
+export function beamMaxChanneledStacksLine(line) {
+  const text = String(line?.text ?? "");
+  let match = text.match(BEAM_PLAIN);
+  if (match) return { value: Number(match[1]), active: true };
+  match = text.match(BEAM_RING);
+  if (match && /^max$/i.test(match[2])) { const ringSlot = `${match[3].toLowerCase()}Ring`; return { value: Number(match[1]), ringSlot, active: line?.slot === ringSlot }; }
+  return null;
+}
+export const beamMaxChanneledStacksReadings = (modifierTexts = []) => modifierTexts.map((line) => ({ line, entry: beamMaxChanneledStacksLine(line) })).filter((item) => item.entry);
+
 // The hit model's number reader (src/skill-hit-model.js `number`): a typographic minus reads as "-".
 const number = (value) => Number(String(value).replace("−", "-"));
 

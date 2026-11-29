@@ -7,9 +7,10 @@ import { baseTraitDescriptionForLevel, artificialMoonGate, slotTraitLevel, nonBa
 import { heroTraitTree, heroTreeSelections, treeRowSlotKeys, TREE_ROW_LEVELS, EXTRA_PICK_LEVEL } from "./hero-trait-tree.js";
 import { heroTraitKeywordPlainLines } from "./inline-keywords.js";
 import { chooseStatReading, gameStatInfo } from "./recipe-stat-layers.js";
-import { statDataMode } from "./game-skill-data.js";
 import { NO_ENERGY_SHIELD_COMPENSATION } from "./sealed-mana-compensation.js";
 import { townResistanceEntries } from "./resistance-model.js";
+import { statPoolMode } from "./line-intake.js";
+import { compareStatReading } from "./stat-pool.js";
 
 // Character stat totals: every plain "+X stat" line the build carries, summed by stat and
 // bucket whether or not it changes dummy damage. Input is the planner's own flattened
@@ -423,15 +424,24 @@ export function heldConditionalStatLines(planner) {
  * bodies (one factor each; 2026-11-10, read by the player's movement speed only).
  */
 export function conditionalMovementSpeed(lineEffects) {
+  return movementSpeedFromSources(conditionalMovementSpeedSources(lineEffects));
+}
+/** conditionalMovementSpeed's walk (unification step 2, slice 2.12): its sources, an additional one marked `additional: true`. */
+export function conditionalMovementSpeedSources(lineEffects) {
   const sources = [];
-  let additionalFactor = 1;
   const add = (source, text, contributions) => {
     const value = contributions.filter((item) => item.stat === "movementSpeed" && (item.bucket === "increased" || item.bucket === "flat")).reduce((sum, item) => sum + item.value, 0);
     if (value) sources.push({ source, text, value });
-    for (const item of contributions) if (item.stat === "movementSpeed" && item.bucket === "additional" && item.value) { additionalFactor *= 1 + item.value / 100; sources.push({ source, text, value: item.value, additional: true }); }
+    for (const item of contributions) if (item.stat === "movementSpeed" && item.bucket === "additional" && item.value) sources.push({ source, text, value: item.value, additional: true });
   };
   for (const entry of lineEffects?.lines || []) for (const { item, contributions } of heldEntryBodies(entry)) if (!item.readers?.length) add(entry.source, `${item.derivedText} (${entry.text})`, contributions);
   for (const line of lineEffects?.derived || []) if (line?.lineEffect?.conditional) add(line.source, line.text, parseCharacterStatClause(line.text));
+  return sources;
+}
+/** conditionalMovementSpeed's reduction: the increased sum at 3 dp and the product of the additional factors, in source order. */
+export function movementSpeedFromSources(sources) {
+  let additionalFactor = 1;
+  for (const item of sources) if (item.additional) additionalFactor *= 1 + item.value / 100;
   return { percent: round(sources.filter((item) => !item.additional).reduce((sum, item) => sum + item.value, 0)), additionalFactor, sources };
 }
 
@@ -470,10 +480,24 @@ const SLOT_DEFENSE = /^([+-]\d+(?:\.\d+)?)% (Chest Armou?r|Helmet) Defense$/i;
 const SLOT_DEFENSE_SLOTS = { "chest armor": "chest", "chest armour": "chest", helmet: "helmet" };
 const emptyTotal = (key) => ({ ...describeStat(key), flat: 0, increased: 0, additional: 1, gearFlat: 0, gearIncreased: 0, base: 0, sources: [], gearItems: new Map() });
 
+const statUnitOf = (key) => describeStat(key).unit;
+/**
+ * One plain line's stat reading (the loop of characterStatTotals below; unification step 2, slice 2.1a): `textContributions` (the clause
+ * parser's) and `choice` (src/recipe-stat-layers.js chooseStatReading). Pure for a given line and recipe table, so src/line-intake.js readStat memoises it.
+ */
+export function statLineReading(line, unitOf = statUnitOf) {
+  const textContributions = parseCharacterStatClause(line.text);
+  const choice = chooseStatReading(line, textContributions, unitOf);
+  return { textContributions, choice };
+}
+
 // Totals for the planner's build. `planner.modifierTexts` already holds gear (implicits, base
 // affixes, crafted, legendary and corrosion lines), talents with ranks, cores, prisms, slates,
 // kismets, pacts and hero memories. Synthetic lines (origin "derived": aura buffs, curses,
 // Focus Buff damage written by build-mechanics) are damage restatements and are skipped.
+// `options.intake` (unification step 2, slice 2.1a; src/line-intake.js): under TLI_POOL_STATS=pool each plain line's reading comes from the
+// intake's memo (readStat), under oracle too, with a fresh reading compared with it (src/stat-pool.js compareStatReading);
+// with no intake (every caller outside a planner pass), the loop reads each line itself. A line with its own contributions or a gated one (Hatch Out) is read in place.
 export function characterStatTotals(planner, options = {}) {
   const lines = [
     // The derived lines of conditional lines (src/line-effects.js) are left out: a held condition the town panel meets is read from
@@ -491,10 +515,11 @@ export function characterStatTotals(planner, options = {}) {
   const unmatched = [];
   // Game recipes (default; research/recipe-interpreter-step1-2026-10-25.md §17, src/recipe-stat-layers.js): each line is read from
   // its affix recipe as well; the two agree → the text reading, a stat line only the recipe reads → the recipe's ("sum all stats"),
-  // a difference → the recipe when its template is settled. TLI_STAT_PATH=text: the text readers only.
-  const gameMode = statDataMode() === "game";
+  // a difference → the recipe when its template is settled. A line with its own contributions or a gated one keeps the text reading.
   const unitOf = (key) => describeStat(key).unit;
-  const recipe = { mode: gameMode ? "recipe" : "text", verdicts: {}, differences: [], recipeOnly: [] };
+  const recipe = { mode: "recipe", verdicts: {}, differences: [], recipeOnly: [] };
+  const statMode = statPoolMode();
+  const statIntake = options.intake ?? null;
   // A Dual Kismet's effects apply once even with both copies on the pact page.
   const dualSeen = new Set();
   const chestDefense = [];
@@ -514,8 +539,16 @@ export function characterStatTotals(planner, options = {}) {
     // Dual Kismet: Hatch Out's "+30% Sealed Mana Compensation when you have no Energy Shield" (game affix 916287744): the planner's gate
     // (src/sealed-mana-compensation.js, planner.aura.pageSealedManaCompensation) settles it; its Aura levels are not a panel stat.
     const gated = noEnergyShieldContributions(line, planner);
-    const textContributions = line.contributions || gated || parseCharacterStatClause(line.text);
-    const choice = gameMode && !line.contributions && !gated ? chooseStatReading(line, textContributions, unitOf) : { contributions: textContributions, verdict: textContributions.length ? "text" : "none" };
+    let textContributions, choice;
+    if (!statIntake || line.contributions || gated) {
+      textContributions = line.contributions || gated || parseCharacterStatClause(line.text);
+      choice = !line.contributions && !gated ? chooseStatReading(line, textContributions, unitOf) : { contributions: textContributions, verdict: textContributions.length ? "text" : "none" };
+    } else if (statMode === "pool") ({ textContributions, choice } = statIntake.readStat(line, statLineReading));
+    else {
+      const memo = statIntake.readStat(line, statLineReading);
+      compareStatReading(line, statLineReading(line), memo);
+      ({ textContributions, choice } = memo);
+    }
     recipe.verdicts[choice.verdict] = (recipe.verdicts[choice.verdict] || 0) + 1;
     if (choice.verdict.startsWith("differ")) recipe.differences.push({ source: line.source, text: line.text, verdict: choice.verdict, affix: choice.recipe?.id, textReading: textContributions, recipeReading: choice.recipe?.contributions });
     if (choice.verdict === "recipe-only") recipe.recipeOnly.push({ source: line.source, text: line.text, affix: choice.recipe?.id, reading: choice.contributions });

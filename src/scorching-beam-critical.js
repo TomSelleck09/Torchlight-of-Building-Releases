@@ -5,6 +5,7 @@ import { controlSpellCriticalRatingPercent } from "./support-model.js";
 import { critPathMode } from "./recipe-hit-layers.js";
 import { critChanceOverTime, timeShareOf } from "./crit-time-states.js";
 import { ailmentRecordTags } from "./ailment-record-tags.js";
+import { markTaggedCritParts } from "./hit-level-terms.js";
 
 const value = (object, key) => Number(object?.[key]) || 0;
 
@@ -66,7 +67,9 @@ export function classifyTaggedCritLine(text) {
   for (const [pattern, build] of TAGGED_CRIT) { const match = clean.match(pattern); if (match) { const rule = build(match); return { ...rule, tags: scopeTags(rule.scope) }; } }
   return null;
 }
-export function taggedCritLines(modifierTexts, main) {
+// `parts` (slice 3.6, optional): each rating line's { line, kind, value } is pushed there in list order, beside the sums (the spell crit
+// terms register them line by line; the returned object is unchanged).
+export function taggedCritLines(modifierTexts, main, parts = null) {
   const tags = new Set(main?.tags || []);
   const out = { ratingPercent: 0, ratingFlat: 0, damage: [] };
   for (const line of modifierTexts) {
@@ -74,7 +77,7 @@ export function taggedCritLines(modifierTexts, main) {
     if (!rule || !rule.tags.every((tag) => tags.has(tag))) continue;
     const value = rule.value * (line.multiplier ?? 1);
     if (rule.kind === "damage") out.damage.push({ source: line.source, text: line.text, value });
-    else out[rule.kind] += value;
+    else { out[rule.kind] += value; if (parts) parts.push({ line, kind: rule.kind, value }); }
   }
   return out;
 }
@@ -138,95 +141,37 @@ export function cannotCritShare(modifierTexts = []) {
 export const hasGuaranteedCrit = (modifierTexts = []) => modifierTexts.some((line) => GUARANTEED_CRIT_LINE.test(String(line?.text ?? "").trim()) && !["follower", "minion"].includes(line?.origin));
 
 // `critAdjust` (recipe step 3, research/recipe-interpreter-step1-2026-10-25.md §15): src/recipe-hit-aggregates.js critRecipeAdjuster —
-// each line the game recipe places takes the recipe's crit (4802 / 4803 by skill tag) in place of the text reading; TLI_CRIT_PATH=text
-// keeps the text readers.
-export function scorchingBeamCritical({ main, talentSlate, equipment, pact, modifierTexts = [], fireResistanceTotalPercent = 0, castsPerSecond = 0, targetHasAilment = false, strikeCritChancePercent = null, critAdjust = null } = {}) {
-  const baseline = selenaScorchingBeamStrippedBaseline.damage;
-  const baseRating = baseline.spellCriticalStrikeChancePercent * 100;
-  const talent = talentSlate?.candidateTalent || {};
-  const slate = talentSlate?.candidateSlate || {};
-  const gear = equipment?.candidate || {};
-  const spirits = pact?.totals || {};
-  const criticalRatingSupportPercent = (main?.supports || [])
-    .filter((support) => support.name === "Critical Strike Rating Increase" && support.enabled !== false)
-    // +5% per support level with no cap (reference data Support_Skill: Lv1 +135%, Lv21 +235%, Lv41 +335%); the earlier Lv.21 cap was
-    // unsourced (B6, research/support-batch-2026-10-12.md) and is removed.
-    .reduce((total, support) => total + criticalStrikeRatingIncreasePercent(support.effectiveLevel || support.level || 20), 0);
-  // Derived lines (origin buff / resolved conditions) carrying crit: "+X% [Spell ]Critical Strike Rating / Damage".
-  const lineCrit = { rating: 0, damage: [] };
-  // Sentry Skill crit lines (talent batch chunk 4, §5.4): Sentries use the player's stats (manual rule 1001011723), so
-  // "+X% Sentry Skill Critical Strike Rating / Damage" are the player's crit lines scoped to Sentry skills.
-  const sentrySkill = (main?.tags || []).includes("Sentry");
-  for (const line of sentrySkill ? modifierTexts : []) {
-    const match = String(line.text).trim().match(/^([+-]?\d+(?:\.\d+)?)% Sentry Skill Critical Strike (Rating|Damage)$/i);
-    if (!match) continue;
-    const amount = Number(match[1]) * (line.multiplier ?? 1);
-    if (match[2].toLowerCase() === "rating") lineCrit.rating += amount, lineCrit.sentryRating = (lineCrit.sentryRating || 0) + amount;
-    else lineCrit.damage.push({ source: line.source, value: amount, text: line.text, scoped: true });
+// each line the game recipe places takes the recipe's crit (4802 / 4803 by skill tag) in place of the text reading (the TLI_CRIT_PATH
+// toggle that kept the text readers was retired in slice 3.10).
+//
+// Slice 3.6 (unification step 3, 2026-11-28; the step 3 brief B.2 row 3.6): the spell crit rating is its terms (spellCritTerms) and one
+// reducer (reduceSpellCritTerms), today's arithmetic in today's order: the flat chain (the four key totals, the resolved lines' flat rating,
+// the tag-scoped flat rating, the recipe's flat delta), the increased chain (the seven key totals, Critical Strike Rating Increase, the
+// resolved and Sentry lines' rating, the tag-scoped rating, Control Spell, the census support crit, the recipe's increased delta), the
+// additional chain (the resolved and plain additional lines' factor, the recipe's additional factor), the part-time terms and the Lucky
+// Critical Strike sources, which critChanceOverTime reads unchanged (src/crit-time-states.js: the time states and Lucky per state stay
+// its own). Without a `speedPool` handle (ledger mode, TLI_POOL_SPEED=ledger since slice 3.9's flip, and every direct caller) the reducer runs on the
+// terms with each aggregate as one operand. With one (src/speed-pool.js spellCritHandle, TLI_POOL_SPEED=pool / oracle) the terms are
+// registered in the pass pool line by line, by producer (CRIT_RATING_LAYERS), and read back, checked entry by entry, and reduced; the
+// per-line parts rebuild each aggregate in the order the scan accumulates it, checked by Object.is: a miss keeps today's reading, counted
+// as a fallback. Crit damage (attr 4803), the crit-only lines, the guaranteed and cannot-crit flags and the Instant Smash ailment-record
+// scope stay outside (the brief B.3: not step 3's).
+let corruptParts = null; // test hook: (parts) → void, mutates a copy of the scan's parts before the pooled terms (the guard must fall back)
+export const setSpellCritPartsCorruption = (fn) => { corruptParts = typeof fn === "function" ? fn : null; };
+export function scorchingBeamCritical(args = {}) {
+  const { main, fireResistanceTotalPercent = 0, castsPerSecond = 0, targetHasAilment = false, strikeCritChancePercent = null, critAdjust = null, speedPool = null } = args;
+  const inputs = spellCritInputs(args);
+  const { modifierTexts, baseline, talent, slate, gear, spirits, lineCrit, tagged, recipeAdjust } = inputs;
+  const legacyRating = () => reduceSpellCritTerms(spellCritTerms(inputs).terms);
+  let ratingPart;
+  if (!speedPool) ratingPart = legacyRating();
+  else {
+    let partsInputs = inputs;
+    if (corruptParts) { partsInputs = { ...inputs, parts: Object.fromEntries(Object.entries(inputs.parts).map(([name, list]) => [name, [...list]])) }; corruptParts(partsInputs.parts); }
+    const pooled = spellCritTerms(partsInputs, { lineParts: true });
+    ratingPart = speedPool.terms(pooled.terms, pooled.layers, reduceSpellCritTerms, { legacy: legacyRating, valid: pooled.valid });
   }
-  // Part-time crit terms (`lineEffect.timeShare`; research/lucky-crit-mechanics-2026-10-27.md): read at their full value (the line's
-  // time average ÷ its share) as on / off states (src/crit-time-states.js); their crit damage stays time-averaged.
-  const partTime = [];
-  for (const line of modifierTexts.filter((item) => item.lineEffect)) {
-    const text = String(line.text).trim();
-    const share = timeShareOf(line);
-    // A conditional Lucky Critical Strike grant (src/combat-states.js luckyCritGrants): permanent, or a part-time term.
-    if (line.lineEffect.luckyCrit) { if (share) partTime.push({ share, luckyRolls: 2, source: line.source, text }); else lineCrit.luckyGrant = true; continue; }
-    let match = text.match(/^([+-]?\d+(?:\.\d+)?)% (?:Spell )?Critical Strike Rating$/i);
-    if (match && share) { partTime.push({ share, increased: Number(match[1]) * (line.multiplier ?? 1) / share, source: line.source, text }); continue; }
-    if (match) { lineCrit.rating += Number(match[1]) * (line.multiplier ?? 1); continue; }
-    // "+X% additional Critical Strike Rating" (Cohesion × its next-Main-Skill share; core audit batch B3, game node 624 on attr
-    // 4802): its own multiplier on the rating after the increased layer.
-    match = text.match(/^([+-]?\d+(?:\.\d+)?)% additional (?:Spell |Attack and Spell )?Critical Strike Rating$/i);
-    if (match && share) { partTime.push({ share, additionalFactor: Math.max(0, 1 + Number(match[1]) * (line.multiplier ?? 1) / share / 100), source: line.source, text }); continue; }
-    if (match) { lineCrit.additionalFactor = (lineCrit.additionalFactor ?? 1) * Math.max(0, 1 + Number(match[1]) * (line.multiplier ?? 1) / 100); continue; }
-    // Flat rating from a derived line (Origin of Fire: "+115 Attack and Spell Critical Strike Rating"; residual batch A2-origin).
-    // A plain "+N Critical Strike Rating" body (the revived Frostbitten Critical Strike Rating family; "… when Unarmed") is the
-    // general rating, which Spells take too.
-    match = text.match(/^([+-]\d+(?:\.\d+)?) (?:(?:Attack and )?Spell )?Critical Strike Rating$/i);
-    if (match && share) { partTime.push({ share, flat: Number(match[1]) * (line.multiplier ?? 1) / share, source: line.source, text }); continue; }
-    if (match) { lineCrit.flat = (lineCrit.flat || 0) + Number(match[1]) * (line.multiplier ?? 1); continue; }
-    match = text.match(/^([+-]?\d+(?:\.\d+)?)% (Spell )?Critical Strike Damage$/i);
-    if (match) lineCrit.damage.push({ source: line.source, value: Number(match[1]) * (line.multiplier ?? 1), text: line.derivedFrom || text, ...(match[2] ? { spellOnly: true } : {}) });
-  }
-  // A plain "+X% additional Critical Strike Rating" line (a Momentum legendary's second line) multiplies the rating the same way.
-  for (const line of modifierTexts.filter((item) => !item.lineEffect && item.origin !== "derived")) {
-    const match = String(line.text).trim().match(/^([+-]?\d+(?:\.\d+)?)% additional (?:Spell |Attack and Spell )?Critical Strike Rating$/i);
-    if (match) lineCrit.additionalFactor = (lineCrit.additionalFactor ?? 1) * Math.max(0, 1 + Number(match[1]) * (line.multiplier ?? 1) / 100);
-  }
-  // Towering Presence (src/towering-presence.js; core audit batch B5): a share of the main-hand weapon's rating joins the base rating
-  // of Spell skills (game affix 838374, node 339: flat 4802 tagged Spell), before the increased layer like the other flat rating.
-  if ((main?.tags || []).includes("Spell")) for (const line of modifierTexts) if (line.spellBaseCritRating?.value > 0) lineCrit.flat = (lineCrit.flat || 0) + line.spellBaseCritRating.value;
-  // Tag-scoped crit lines: a part-time one's rating joins the states, its crit damage stays time-averaged.
-  const tagged = taggedCritLines(modifierTexts.filter((line) => !timeShareOf(line)), main);
-  for (const line of modifierTexts.filter((item) => timeShareOf(item))) {
-    const share = timeShareOf(line), one = taggedCritLines([line], main);
-    tagged.damage.push(...one.damage);
-    if (one.ratingPercent || one.ratingFlat) partTime.push({ share, increased: one.ratingPercent / share, flat: one.ratingFlat / share, source: line.source, text: line.text });
-  }
-  const recipeAdjust = critAdjust && critPathMode() === "recipe" ? critAdjust(main, modifierTexts) : null;
-  const flatRating = value(gear, "spellCriticalStrikeRating:flat")
-    + value(talent, "spellCriticalStrikeRating") + value(slate, "spellCriticalStrikeRating")
-    + value(spirits, "spellCriticalStrikeRating") + (lineCrit.flat || 0) + tagged.ratingFlat + (recipeAdjust?.flat || 0);
-  const increasedRatingPercent = value(gear, "spellCriticalStrikeRatingPercent:increased")
-    + value(talent, "criticalStrikeRatingPercent") + value(talent, "spellCriticalStrikeRatingPercent")
-    + value(slate, "criticalStrikeRatingPercent") + value(slate, "spellCriticalStrikeRatingPercent")
-    + value(spirits, "criticalStrikeRatingPercent") + value(spirits, "spellCriticalStrikeRatingPercent")
-    + criticalRatingSupportPercent
-    // Resolved conditional lines and combat states (src/line-effects.js, src/combat-states.js: Fervor, per-Blessing-stack lines).
-    + lineCrit.rating + tagged.ratingPercent
-    // Control Spell's "-50% Critical Strike Rating for the supported skill" (support progression data).
-    + ((main?.supports || []).some((support) => support.name === "Control Spell" && support.enabled !== false) ? controlSpellCriticalRatingPercent() : 0)
-    // Census item #2 support crit (Frostbloom's Frostbite-scaled rating; src/support-effects.js "censusCrit").
-    + (main?.supportEffects?.crit || []).filter((line) => line.census).reduce((total, line) => total + line.value, 0)
-    + (recipeAdjust?.increased || 0);
-  // Lucky Critical Strike (manual "Lucky & Unlucky": rolled twice, the more favourable kept): 1 − (1 − p)², applied per crit
-  // determination against that determination's own chance (research/lucky-crit-mechanics-2026-10-27.md, verdict A): each time-shared
-  // state converts on its own (capped at 100% each) and the chances are averaged over time (src/crit-time-states.js). `luckyCrit`
-  // stays the panel's unconditional flag (label 3000101, no target); `luckyCritCombat` adds the conditional grants holding on the dummy.
-  const luckyCrit = modifierTexts.some((line) => !line.lineEffect && /^Lucky Critical Strike$/i.test(String(line.text).trim()));
-  const luckyCritCombat = luckyCrit || Boolean(lineCrit.luckyGrant);
-  const timeStates = critChanceOverTime({ baseRating: baseRating + flatRating, increased: increasedRatingPercent, additionalFactor: (lineCrit.additionalFactor ?? 1) * (recipeAdjust?.additionalFactor ?? 1), terms: partTime, luckyRolls: luckyCritCombat ? 2 : 1 });
+  const { baseRating, flatRating, increasedRatingPercent, luckyCrit, luckyCritCombat, timeStates } = ratingPart;
   // The rating shown is the time average (the single-rating reading before 2026-10-27); the chance comes from the states.
   const rating = timeStates.averagedRating;
   // "Guaranteed to land Critical Strikes" (Pantheon's Elegy: God of War's Dirge; game affix 937538880, node 107 label 3001120, a
@@ -314,4 +259,223 @@ export function scorchingBeamCritical({ main, talentSlate, equipment, pact, modi
     ...critOnlyLinesFor(modifierTexts, main?.tags || [])];
   const critOnlyFactor = critOnlySources.reduce((factor, line) => factor * (1 + line.value / 100), 1);
   return { recipe: recipeAdjust ? { mode: "recipe", unread: { differences: recipeAdjust.differences } } : { mode: critAdjust ? critPathMode() : "text" }, guaranteedCrit, cannotCritShare: noCritShare, critNoExtraDamage, taggedCrit: tagged, critOnlyFactor, critOnlySources, spellOnlyCriticalDamagePercent, luckyCrit, luckyCritCombat, critStates: timeStates.terms.length ? { states: timeStates.states, terms: timeStates.terms, averagedChancePercent: timeStates.averagedChancePercent } : null, lineCrit, baseRating, flatRating, increasedRatingPercent, rating, criticalChancePercent, baseCriticalDamagePercent: baseline.spellCriticalStrikeDamagePercent, increasedCriticalDamageSources, criticalDamagePercent, fireResistanceCriticalDamagePercent, fireResistanceSources, combatCriticalDamagePercent, conditionalSources, ailmentCriticalDamagePercent, ailmentCombatCriticalDamagePercent, ailmentExcludedCriticalDamageSources, critsPerSecond, nonCritsPerSecond };
+}
+
+// The spell crit rating's producer layers (slice 3.6; src/speed-pool.js SPEED_SWITCHED_SITES lists each one's sub-site): "base" the stripped
+// Scorching Beam panel's 500 rating; "line" the build's own lines (the talent / slate / gear / pact key totals, a plain line's tagged,
+// Sentry or additional rating, the Lucky Critical Strike line, the recipe's deltas); "resolver" a line the line resolver made active (a
+// conditional or per-stat body, and the planner's own line transforms: per level, Damage Enhancement, Spell to Attack); "combatState",
+// "follower", "heroModule", "origin", "empowerBuff" those producers' derived lines (their lineEffect key); "auraBuff" an Aura's added effect
+// (src/aura-gained-effects.js, key auraGainedEffect); "support" the setup's support crit (Critical Strike Rating Increase, Control Spell, the
+// census support crit); "model" Towering Presence's share of the main-hand weapon's rating (src/towering-presence.js).
+export const CRIT_RATING_LAYERS = Object.freeze(["base", "line", "resolver", "combatState", "follower", "heroModule", "origin", "auraBuff", "empowerBuff", "support", "model"]);
+const LINE_EFFECT_LAYERS = Object.freeze({ combatState: "combatState", follower: "follower", heroModule: "heroModule", origin: "origin", empowerBuff: "empowerBuff", auraGainedEffect: "auraBuff" });
+/** A line's crit rating producer layer (CRIT_RATING_LAYERS): a planner-made line by its lineEffect key, any other line "line". */
+export const critRatingLayerOf = (line) => (line?.lineEffect ? LINE_EFFECT_LAYERS[line.lineEffect.key] ?? "resolver" : "line");
+
+/**
+ * The spell crit model's scan of its call's inputs (slice 3.6): today's loops, unchanged, build the aggregates the result echoes (`lineCrit`,
+ * `tagged`, the part-time terms) and the recipe adjuster's reading; beside them each line's part is recorded in the order it is accumulated
+ * (`parts`), for the terms' per-line form. `modifierTexts` is the call's own list (the recipe adjuster's memo is keyed by its identity).
+ */
+export function spellCritInputs({ main, talentSlate, equipment, pact, modifierTexts = [], critAdjust = null } = {}) {
+  const baseline = selenaScorchingBeamStrippedBaseline.damage;
+  const baseRating = baseline.spellCriticalStrikeChancePercent * 100;
+  const talent = talentSlate?.candidateTalent || {};
+  const slate = talentSlate?.candidateSlate || {};
+  const gear = equipment?.candidate || {};
+  const spirits = pact?.totals || {};
+  // Each part: { value, layer, line?, source, text }, in the order its aggregate accumulates it.
+  const parts = { ratingSupport: [], lineRating: [], lineFlat: [], lineAdditional: [], taggedFlat: [], taggedPercent: [], census: [], partTimeLines: [], lucky: [] };
+  const partOf = (line, amount, layer = critRatingLayerOf(line)) => ({ value: amount, layer, line, source: line?.source, text: line?.text });
+  const criticalRatingSupportPercent = (main?.supports || [])
+    .filter((support) => support.name === "Critical Strike Rating Increase" && support.enabled !== false)
+    // +5% per support level with no cap (reference data Support_Skill: Lv1 +135%, Lv21 +235%, Lv41 +335%); the earlier Lv.21 cap was
+    // unsourced (B6, research/support-batch-2026-10-12.md) and is removed.
+    .reduce((total, support) => { const amount = criticalStrikeRatingIncreasePercent(support.effectiveLevel || support.level || 20); parts.ratingSupport.push({ value: amount, layer: "support", source: `Support: ${support.name}`, text: "Critical Strike Rating" }); return total + amount; }, 0);
+  // Derived lines (origin buff / resolved conditions) carrying crit: "+X% [Spell ]Critical Strike Rating / Damage".
+  const lineCrit = { rating: 0, damage: [] };
+  // Sentry Skill crit lines (talent batch chunk 4, §5.4): Sentries use the player's stats (manual rule 1001011723), so
+  // "+X% Sentry Skill Critical Strike Rating / Damage" are the player's crit lines scoped to Sentry skills.
+  const sentrySkill = (main?.tags || []).includes("Sentry");
+  for (const line of sentrySkill ? modifierTexts : []) {
+    const match = String(line.text).trim().match(/^([+-]?\d+(?:\.\d+)?)% Sentry Skill Critical Strike (Rating|Damage)$/i);
+    if (!match) continue;
+    const amount = Number(match[1]) * (line.multiplier ?? 1);
+    if (match[2].toLowerCase() === "rating") lineCrit.rating += amount, lineCrit.sentryRating = (lineCrit.sentryRating || 0) + amount, parts.lineRating.push(partOf(line, amount));
+    else lineCrit.damage.push({ source: line.source, value: amount, text: line.text, scoped: true });
+  }
+  // Part-time crit terms (`lineEffect.timeShare`; research/lucky-crit-mechanics-2026-10-27.md): read at their full value (the line's
+  // time average ÷ its share) as on / off states (src/crit-time-states.js); their crit damage stays time-averaged.
+  const partTime = [];
+  const partTimeOf = (line, term) => { partTime.push(term); parts.partTimeLines.push(line); };
+  for (const line of modifierTexts.filter((item) => item.lineEffect)) {
+    const text = String(line.text).trim();
+    const share = timeShareOf(line);
+    // A conditional Lucky Critical Strike grant (src/combat-states.js luckyCritGrants): permanent, or a part-time term.
+    if (line.lineEffect.luckyCrit) { if (share) partTimeOf(line, { share, luckyRolls: 2, source: line.source, text }); else { lineCrit.luckyGrant = true; parts.lucky.push({ ...partOf(line, 1), kind: "grant" }); } continue; }
+    let match = text.match(/^([+-]?\d+(?:\.\d+)?)% (?:Spell )?Critical Strike Rating$/i);
+    if (match && share) { partTimeOf(line, { share, increased: Number(match[1]) * (line.multiplier ?? 1) / share, source: line.source, text }); continue; }
+    if (match) { const amount = Number(match[1]) * (line.multiplier ?? 1); lineCrit.rating += amount; parts.lineRating.push(partOf(line, amount)); continue; }
+    // "+X% additional Critical Strike Rating" (Cohesion × its next-Main-Skill share; core audit batch B3, game node 624 on attr
+    // 4802): its own multiplier on the rating after the increased layer.
+    match = text.match(/^([+-]?\d+(?:\.\d+)?)% additional (?:Spell |Attack and Spell )?Critical Strike Rating$/i);
+    if (match && share) { partTimeOf(line, { share, additionalFactor: Math.max(0, 1 + Number(match[1]) * (line.multiplier ?? 1) / share / 100), source: line.source, text }); continue; }
+    if (match) { const factor = Math.max(0, 1 + Number(match[1]) * (line.multiplier ?? 1) / 100); lineCrit.additionalFactor = (lineCrit.additionalFactor ?? 1) * factor; parts.lineAdditional.push(partOf(line, factor)); continue; }
+    // Flat rating from a derived line (Origin of Fire: "+115 Attack and Spell Critical Strike Rating"; residual batch A2-origin).
+    // A plain "+N Critical Strike Rating" body (the revived Frostbitten Critical Strike Rating family; "… when Unarmed") is the
+    // general rating, which Spells take too.
+    match = text.match(/^([+-]\d+(?:\.\d+)?) (?:(?:Attack and )?Spell )?Critical Strike Rating$/i);
+    if (match && share) { partTimeOf(line, { share, flat: Number(match[1]) * (line.multiplier ?? 1) / share, source: line.source, text }); continue; }
+    if (match) { const amount = Number(match[1]) * (line.multiplier ?? 1); lineCrit.flat = (lineCrit.flat || 0) + amount; parts.lineFlat.push(partOf(line, amount)); continue; }
+    match = text.match(/^([+-]?\d+(?:\.\d+)?)% (Spell )?Critical Strike Damage$/i);
+    if (match) lineCrit.damage.push({ source: line.source, value: Number(match[1]) * (line.multiplier ?? 1), text: line.derivedFrom || text, ...(match[2] ? { spellOnly: true } : {}) });
+  }
+  // A plain "+X% additional Critical Strike Rating" line (a Momentum legendary's second line) multiplies the rating the same way.
+  for (const line of modifierTexts.filter((item) => !item.lineEffect && item.origin !== "derived")) {
+    const match = String(line.text).trim().match(/^([+-]?\d+(?:\.\d+)?)% additional (?:Spell |Attack and Spell )?Critical Strike Rating$/i);
+    if (match) { const factor = Math.max(0, 1 + Number(match[1]) * (line.multiplier ?? 1) / 100); lineCrit.additionalFactor = (lineCrit.additionalFactor ?? 1) * factor; parts.lineAdditional.push(partOf(line, factor)); }
+  }
+  // Towering Presence (src/towering-presence.js; core audit batch B5): a share of the main-hand weapon's rating joins the base rating
+  // of Spell skills (game affix 838374, node 339: flat 4802 tagged Spell), before the increased layer like the other flat rating.
+  if ((main?.tags || []).includes("Spell")) for (const line of modifierTexts) if (line.spellBaseCritRating?.value > 0) { lineCrit.flat = (lineCrit.flat || 0) + line.spellBaseCritRating.value; parts.lineFlat.push(partOf(line, line.spellBaseCritRating.value, "model")); }
+  // Tag-scoped crit lines: a part-time one's rating joins the states, its crit damage stays time-averaged.
+  const taggedParts = [];
+  const tagged = taggedCritLines(modifierTexts.filter((line) => !timeShareOf(line)), main, taggedParts);
+  for (const part of taggedParts) (part.kind === "ratingFlat" ? parts.taggedFlat : parts.taggedPercent).push(partOf(part.line, part.value));
+  // Slice 3.7: an attack hit reads this object as its tag-scoped crit (src/skill-hit-model.js, `crit.taggedCrit`): its parts in list order,
+  // kept beside it (a WeakMap, src/hit-level-terms.js), so the hit's crit terms register each line.
+  markTaggedCritParts(tagged, taggedParts);
+  for (const line of modifierTexts.filter((item) => timeShareOf(item))) {
+    const share = timeShareOf(line), one = taggedCritLines([line], main);
+    tagged.damage.push(...one.damage);
+    if (one.ratingPercent || one.ratingFlat) partTimeOf(line, { share, increased: one.ratingPercent / share, flat: one.ratingFlat / share, source: line.source, text: line.text });
+  }
+  const recipeAdjust = critAdjust && critPathMode() === "recipe" ? critAdjust(main, modifierTexts) : null;
+  // Control Spell's "-50% Critical Strike Rating for the supported skill" (support progression data).
+  const controlSpellPercent = (main?.supports || []).some((support) => support.name === "Control Spell" && support.enabled !== false) ? controlSpellCriticalRatingPercent() : 0;
+  // Census item #2 support crit (Frostbloom's Frostbite-scaled rating; src/support-effects.js "censusCrit").
+  const censusPercent = (main?.supportEffects?.crit || []).filter((line) => line.census).reduce((total, line) => { parts.census.push({ value: line.value, layer: "support", source: line.source, text: line.text }); return total + line.value; }, 0);
+  // Lucky Critical Strike (manual "Lucky & Unlucky": rolled twice, the more favourable kept): 1 − (1 − p)², applied per crit
+  // determination against that determination's own chance (research/lucky-crit-mechanics-2026-10-27.md, verdict A): each time-shared
+  // state converts on its own (capped at 100% each) and the chances are averaged over time (src/crit-time-states.js). `luckyCrit`
+  // stays the panel's unconditional flag (label 3000101, no target); `luckyCritCombat` adds the conditional grants holding on the dummy.
+  const luckyLines = modifierTexts.filter((line) => !line.lineEffect && /^Lucky Critical Strike$/i.test(String(line.text).trim()));
+  for (const line of luckyLines) parts.lucky.push({ ...partOf(line, 1), kind: "flag" });
+  return { main, modifierTexts, critAdjust, baseline, baseRating, talent, slate, gear, spirits, lineCrit, partTime, tagged, recipeAdjust, criticalRatingSupportPercent, controlSpellPercent, censusPercent, luckyCrit: luckyLines.length > 0, parts };
+}
+
+// The three rating chains' operands in today's order (the flat and increased chains summed from their first operand, the additional chain
+// multiplied): [operand, the rule its per-line parts rebuild it by]. "value" one term; "sum" Σ from 0; "product" Π from 1; "orZero" the
+// resolved lines' flat rating, accumulated as (acc || 0) + part and read as acc || 0 (lineCrit.flat's own form).
+export const SPELL_CRIT_CHAINS = Object.freeze({
+  flat: Object.freeze([["gear", "value"], ["talent", "value"], ["slate", "value"], ["spirits", "value"], ["lineFlat", "orZero"], ["taggedFlat", "sum"], ["recipe", "value"]]),
+  increased: Object.freeze([["gear", "value"], ["talent", "value"], ["talentSpell", "value"], ["slate", "value"], ["slateSpell", "value"], ["spirits", "value"], ["spiritsSpell", "value"],
+    ["ratingSupport", "sum"], ["lineRating", "sum"], ["taggedPercent", "sum"], ["controlSpell", "value"], ["census", "sum"], ["recipe", "value"]]),
+  additional: Object.freeze([["lineAdditional", "product"], ["recipe", "value"]])
+});
+function foldOperand(rule, values) {
+  if (rule === "value") return values[0];
+  if (rule === "sum") return values.reduce((total, item) => total + item, 0);
+  if (rule === "product") return values.reduce((product, item) => product * item, 1);
+  let acc;
+  for (const item of values) acc = (acc || 0) + item;
+  return acc || 0;
+}
+
+/**
+ * The spell crit rating's terms in reducer order (each { term, group, operand?, rule?, value, kind?, item?, source?, text? }) and each term's
+ * producer layer (CRIT_RATING_LAYERS). Groups: "base" the panel's base rating; "flat" / "increased" / "additional" the chains' operands
+ * (SPELL_CRIT_CHAINS; without `lineParts` each operand one "value" term, its aggregate; with `lineParts` the per-line parts of the "sum",
+ * "product" and "orZero" operands, each its own term carrying its operand's rule, none for an operand with no part); "partTime" the
+ * part-time terms (`item` the term object critChanceOverTime reads, in the scan's order); "lucky" the Lucky Critical Strike sources
+ * (`kind` "flag" the unconditional line, "grant" a held conditional grant). `valid` (with `lineParts`): the parts rebuild every operand
+ * (Object.is), each part-time term has its line, the Lucky flags agree: false keeps today's reading at a switched site.
+ */
+export function spellCritTerms(inputs, { lineParts = false } = {}) {
+  const { baseRating, talent, slate, gear, spirits, lineCrit, partTime, tagged, recipeAdjust, criticalRatingSupportPercent, controlSpellPercent, censusPercent, luckyCrit, parts } = inputs;
+  const terms = [], layers = [];
+  const add = (layer, entry) => { terms.push(entry); layers.push(layer); };
+  const one = (layer, group, operand, amount) => add(layer, { term: `${group}:${operand}`, group, operand, rule: "value", value: amount });
+  const each = (group, operand, rule, list, aggregate, layer = "line") => {
+    if (!lineParts) { one(layer, group, operand, aggregate); return; }
+    for (const part of list) add(part.layer, { term: `${group}:${operand}`, group, operand, rule, value: part.value, source: part.source, text: part.text });
+  };
+  add("base", { term: "base", group: "base", value: baseRating });
+  one("line", "flat", "gear", value(gear, "spellCriticalStrikeRating:flat"));
+  one("line", "flat", "talent", value(talent, "spellCriticalStrikeRating"));
+  one("line", "flat", "slate", value(slate, "spellCriticalStrikeRating"));
+  one("line", "flat", "spirits", value(spirits, "spellCriticalStrikeRating"));
+  each("flat", "lineFlat", "orZero", parts.lineFlat, lineCrit.flat || 0);
+  each("flat", "taggedFlat", "sum", parts.taggedFlat, tagged.ratingFlat);
+  one("line", "flat", "recipe", recipeAdjust?.flat || 0);
+  one("line", "increased", "gear", value(gear, "spellCriticalStrikeRatingPercent:increased"));
+  one("line", "increased", "talent", value(talent, "criticalStrikeRatingPercent"));
+  one("line", "increased", "talentSpell", value(talent, "spellCriticalStrikeRatingPercent"));
+  one("line", "increased", "slate", value(slate, "criticalStrikeRatingPercent"));
+  one("line", "increased", "slateSpell", value(slate, "spellCriticalStrikeRatingPercent"));
+  one("line", "increased", "spirits", value(spirits, "criticalStrikeRatingPercent"));
+  one("line", "increased", "spiritsSpell", value(spirits, "spellCriticalStrikeRatingPercent"));
+  each("increased", "ratingSupport", "sum", parts.ratingSupport, criticalRatingSupportPercent, "support");
+  // Resolved conditional lines and combat states (src/line-effects.js, src/combat-states.js: Fervor, per-Blessing-stack lines), and the
+  // Sentry Skill lines before them (the scan's order).
+  each("increased", "lineRating", "sum", parts.lineRating, lineCrit.rating);
+  each("increased", "taggedPercent", "sum", parts.taggedPercent, tagged.ratingPercent);
+  one("support", "increased", "controlSpell", controlSpellPercent);
+  each("increased", "census", "sum", parts.census, censusPercent, "support");
+  one("line", "increased", "recipe", recipeAdjust?.increased || 0);
+  each("additional", "lineAdditional", "product", parts.lineAdditional, lineCrit.additionalFactor ?? 1);
+  one("line", "additional", "recipe", recipeAdjust?.additionalFactor ?? 1);
+  partTime.forEach((item, index) => add(lineParts ? critRatingLayerOf(parts.partTimeLines[index]) : "line", { term: "partTime", group: "partTime", item, value: item.share, source: item.source, text: item.text }));
+  if (!lineParts) {
+    if (luckyCrit) add("line", { term: "lucky", group: "lucky", kind: "flag", value: 1 });
+    if (lineCrit.luckyGrant) add("line", { term: "lucky", group: "lucky", kind: "grant", value: 1 });
+    return { terms, layers, valid: true };
+  }
+  for (const part of parts.lucky) add(part.layer, { term: "lucky", group: "lucky", kind: part.kind, value: part.value, source: part.source, text: part.text });
+  // The guard: the parts rebuild each aggregate operand (the scan accumulated both from the same values: a part the scan did not record, or
+  // one it recorded twice, would show here), each part-time term has its line (the layer it is registered under), the Lucky flags agree.
+  // (Both forms register the scan's own part-time objects, in its order: those need no compare.)
+  const coarse = spellCritTerms(inputs).terms;
+  const fine = collectSpellCritTerms(terms), held = collectSpellCritTerms(coarse);
+  const valid = Object.keys(SPELL_CRIT_CHAINS).every((group) => SPELL_CRIT_CHAINS[group].every(([operand, rule]) => Object.is(operandValue(fine, group, operand, rule), operandValue(held, group, operand, rule))))
+    && parts.partTimeLines.length === partTime.length
+    && fine.flag === held.flag && fine.grant === held.grant;
+  return { terms, layers, valid };
+}
+
+function collectSpellCritTerms(terms) {
+  const out = { baseRating: 0, flat: new Map(), increased: new Map(), additional: new Map(), partTime: [], flag: false, grant: false };
+  for (const entry of terms) {
+    if (entry.group === "base") out.baseRating = entry.value;
+    else if (entry.group === "partTime") out.partTime.push(entry.item);
+    else if (entry.group === "lucky") { if (entry.kind === "flag") out.flag = true; else out.grant = true; }
+    else {
+      const byOperand = out[entry.group];
+      if (!byOperand.has(entry.operand)) byOperand.set(entry.operand, { rule: entry.rule, values: [] });
+      byOperand.get(entry.operand).values.push(entry.value);
+    }
+  }
+  return out;
+}
+const operandValue = (collected, group, operand, rule) => { const held = collected[group].get(operand); return foldOperand(held?.rule ?? rule, held?.values ?? []); };
+
+/**
+ * The spell crit rating's reducer on its terms (spellCritTerms; or their read-back from the pass pool): today's arithmetic in today's order.
+ * Each operand folded by its terms' rule (an operand with no part by its own: Σ 0, Π 1, the flat rating's acc || 0), the flat and increased
+ * chains summed from their first operand, the additional chain multiplied; the time states (src/crit-time-states.js critChanceOverTime) on
+ * the base + flat rating, the increased rating, the additional factor, the part-time terms (the scan's own objects, in order) and the Lucky
+ * roll count (2 with the unconditional line or a held grant).
+ */
+export function reduceSpellCritTerms(terms) {
+  const collected = collectSpellCritTerms(terms);
+  const chain = (group) => SPELL_CRIT_CHAINS[group].map(([operand, rule]) => operandValue(collected, group, operand, rule));
+  const baseRating = collected.baseRating;
+  const flatRating = chain("flat").reduce((total, item) => total + item);
+  const increasedRatingPercent = chain("increased").reduce((total, item) => total + item);
+  const additionalFactor = chain("additional").reduce((product, item) => product * item);
+  const luckyCrit = collected.flag;
+  const luckyCritCombat = luckyCrit || collected.grant;
+  const timeStates = critChanceOverTime({ baseRating: baseRating + flatRating, increased: increasedRatingPercent, additionalFactor, terms: collected.partTime, luckyRolls: luckyCritCombat ? 2 : 1 });
+  return { baseRating, flatRating, increasedRatingPercent, additionalFactor, luckyCrit, luckyCritCombat, timeStates };
 }

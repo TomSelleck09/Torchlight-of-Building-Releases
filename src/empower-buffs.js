@@ -308,8 +308,11 @@ export const WARCRY_BUFF_SPECS = Object.freeze({
 });
 export const WARCRY_BUFF_NAMES = Object.freeze(Object.keys(WARCRY_BUFF_SPECS));
 
-const WARCRY_EFFECT = new RegExp(`^${N}% Warcry Effect$`, "i");
-const WARCRY_ADDITIONAL = new RegExp(`${N}% additional Warcry Effect`, "i");
+// "Warcry Skill Effect" is the same attribute (3401 on the Warcry buff tag 5100302): Captain Kitty of the Furious Sea's "Immediately casts
+// Warcry. +20% additional Warcry Skill Effect" (record 335520512: attr 3401 mod 4 = P1, one additional factor; 3 T Spectral Slash audit G2,
+// the town panel's Warcry Effect 127 = 1.89 × 1.20 − 1). "Max Warcry Skill Effects" (the plural) is another line.
+const WARCRY_EFFECT = new RegExp(`^${N}% Warcry (?:Skill )?Effect$`, "i");
+const WARCRY_ADDITIONAL = new RegExp(`${N}% additional Warcry (?:Skill )?Effect\\b`, "i");
 const WARCRY_COOLDOWN = new RegExp(`${N}% (additional )?Warcry Cooldown Recovery Speed`, "i");
 
 // Kismet: Lion (chunk 13, record 872646272): a node 306 carrier on casting a Warcry, 4 s each, so the stacks are the Warcries cast in the last 4 s, up to N.

@@ -1,4 +1,5 @@
 import { normalizePercentageText } from "./percentage-text.js";
+import { COMMAND_GAIN, COMMAND_RETURN_SPEED, COMMAND_SPEED, COMMAND_PERIODIC, COMMAND_ON_MINION_CRIT, MAX_COMMAND, COMMAND_GATED } from "./command-lines.js";
 import { blessingBaseEffects } from "./blessing-model.js";
 import { skillTimingSs13 } from "./data/skills/skill-timing-ss13.generated.js";
 import { recipeLineValue, recipeMinionFactsAsBearer, minionSignature } from "./recipe-minion-layers.js";
@@ -186,15 +187,11 @@ export function summonCastSpeed(modifierTexts = []) {
 // This overrides the 2026-10-19 Google AI Mode answer ("builds 4 per second to its cap of 100"). Switch `fullCommand` on: the Command the
 // gain holds (best case: no other drain). Off: no Command. Module summons included. Command-gated lines (Spider Tank's projectiles, Grim
 // Phantom's damage per 20 Command) stay unread.
-const COMMAND_GAIN = /^\+ ?(\d+(?:\.\d+)?) Command per second$/i;
-const COMMAND_RETURN_SPEED = /^([+-]\d+(?:\.\d+)?)% Command Return Speed per second$/i;
-export const COMMAND_SPEED = /^\+?(\d+(?:\.\d+)?)% Minion Attack and Cast Speed for every (\d+) Command owned$/i;
+// The Command wordings live in src/command-lines.js (the stat pool's Command producer reads the same; unification step 2, slice 2.8).
+export { COMMAND_SPEED, MAX_COMMAND, COMMAND_GATED };
 export const COMMAND_RETURN_PER_SECOND = 13;
 export const COMMAND_RETURN_PER_POINT = 0.7;
 export const COMMAND_CAP = 100;
-const COMMAND_PERIODIC = /^Gains (\d+(?:\.\d+)?) point\(s\) of Command every (\d+(?:\.\d+)?) ?s when there is an Elite within \d+(?:\.\d+)? ?m$/i;
-const COMMAND_ON_MINION_CRIT = /^Gains (\d+(?:\.\d+)?) Command every second for [\d.]+ ?s when Minions land a Critical Strike$/i;
-export const MAX_COMMAND = /^([+-]\d+(?:\.\d+)?) Max Command\b/i;
 export const COMMAND_DAMAGE_PER_POINT = 3;
 export const COMMAND_FAMILIES = Object.freeze(["synthetic-troop", "module"]);
 
@@ -231,8 +228,8 @@ export function commandState(modifierTexts = [], { full = true, minionsCrit = fa
   const speedLines = points > 0 ? modifierTexts.flatMap((line) => { const match = norm(line.text).match(COMMAND_SPEED); return match ? [{ kind: "speed", value: round(Number(match[1]) * (line.multiplier ?? 1) * points / Number(match[2])), additional: false, attack: true, cast: true, source: line.source, text: `${norm(line.text)} (Command ${points})` }] : []; }) : [];
   return { sources, perSecond, returnPerSecond: round(returnPerSecond), returnPerPoint: round(returnPerPoint), returnScale: round(returnScale), full, points, capped: full && balance >= cap, value, gated: gated.map((item) => ({ ...item, active: points >= item.min })), lines: [...(value ? [{ kind: "additional", value, source: `Command (${sources.map((item) => item.source).join(", ")})`, text }] : []), ...gatedLines, ...speedLines] };
 }
-// Iron Nest's "+35% additional damage for Minions when having at least 80 Command" (legendary audit batch 8) is the same gate.
-export const COMMAND_GATED = /^\+?(\d+(?:\.\d+)?)% additional damage for (?:Synthetic Troop )?Minions when having at least (\d+) Command$/i;
+// Iron Nest's "+35% additional damage for Minions when having at least 80 Command" (legendary audit batch 8) is the same gate
+// (COMMAND_GATED, src/command-lines.js).
 
 // ---- Isomorphic Arms (God of Machines core) ----------------------------------------------------------------------------------
 // Game affix 103580002 "Minions gain the Main-Hand Weapon's bonuses." (node 358 copies the main-hand item, equip slot 2, to the

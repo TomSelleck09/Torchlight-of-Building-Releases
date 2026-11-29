@@ -8,7 +8,7 @@ import { specialSupportTierData, progressionSupportTierData, progressionSupportT
 import { EMPOWER_MODELED_SKILLS, EMPOWER_BUFF_SKILLS } from "./empower-effects.js";
 import { WARCRY_BUFF_NAMES } from "./empower-buffs.js";
 import { readsFocusBuffRecord } from "./focus-buffs.js";
-import { supportDataMode, supportGameLine, supportLineAffix, supportStoneAffixes } from "./game-skill-data.js";
+import { supportDataMode, supportGameLine, supportLineAffix, supportStoneAffixes, skillBuffValue } from "./game-skill-data.js";
 // Movement rate for per-metre support lines (Hunting Tempo, 2026-10-15 patch update): the player's movement speed, src/dummy-target.js
 // playerMoveSpeed (6.5 m/s base × the build's Movement Speed; user decision 2026-11-10), passed in the support state as `playerMoveSpeed`.
 import { BASE_PLAYER_MOVE_SPEED } from "./dummy-target.js";
@@ -702,6 +702,29 @@ function configFor(setup, support, specialSupportConfigs = {}) {
   return {};
 }
 
+// reference data lines that join a stone template and the template of the buff the support grants into one sentence, so neither template's
+// shape matches the line (supportGameLine returns null). The line keeps its own cadence text; its number (the pattern's second group) is the buff
+// affix's value at the support's effective level (config_char_buff via SKILL_BUFFS, gameLevelValue: linear between the listed levels,
+// flat past the last). Periodic Burst: stone affix 651295 [6] ("Gains a stack of buff when using the supported skill every $P1$ s. The
+// buff lasts 2s") + buff 16201's affix 8057 {1: 20.5, 21: 30.5, 41: 50.5} ("$+P1$% Attack and Cast Speed while buff lasts"). Buff 16201
+// names no level source; it is read at the support's effective level by the All In 11020 precedent, whose map equals reference data's support
+// level table (provisional, open question periodic-burst-buff-level).
+const JOINED_BUFF_LINES = [
+  { support: "Periodic Burst", pattern: /^(Gains a stack of buff when using the supported skill every \d+(?:\.\d+)?\s*s: \+?)(\d+(?:\.\d+)?)(\s*% Attack and Cast Speed after using a Mobility Skill)$/i, buffAffix: 8057, buffRecord: 16201 },
+];
+function joinedBuffLineClause(name, line, level, refdataText) {
+  for (const rule of JOINED_BUFF_LINES) {
+    if (rule.support !== name) continue;
+    const m = line.match(rule.pattern);
+    if (!m) continue;
+    const value = skillBuffValue(name, rule.buffAffix, { level });
+    if (!Number.isFinite(value)) continue;
+    const text = `${m[1]}${value}${m[3]}`;
+    return { text, baseText: line, origin: "leveled", level, values: [value], game: { id: rule.buffAffix, source: `config_char_buff ${rule.buffRecord}` }, ...(text !== refdataText ? { refdataText } : {}) };
+  }
+  return null;
+}
+
 // Raw clauses of one support: { text, origin, level?, tier?, stars? }.
 function supportClauses(setup, support, ctx) {
   const name = support.name;
@@ -750,6 +773,8 @@ function supportClauses(setup, support, ctx) {
     // The stone's level map at the uncapped effective level (gameLevelValue holds its last point, e.g. Ground Divide's 85.5 from
     // Lv41): reference data's table stops at Lv40, the game's curve does not (Frost Terra v2 panel 115.5 Terra Charge Restoration, 2026-10-27).
     const game = gameMode ? supportGameLine(name, line, { level: effectiveLevel, stars: stars ?? 1, used }) : null;
+    const joined = !game && gameMode ? joinedBuffLineClause(name, line, effectiveLevel, refdata.text) : null;
+    if (joined) { clauses.push(joined); continue; }
     if (game) {
       used.add(game.index);
       const differs = JSON.stringify(lineNumbersOf(game.text)) !== JSON.stringify(lineNumbersOf(refdata.text));
@@ -788,10 +813,12 @@ function auraModelReadsClause(supportName, text = "") {
   return AURA_EFFECT_NAMED_SUPPORTS.has(supportName) || AURA_EFFECT_PLAIN_LINE.test(String(text).trim());
 }
 
-function periodicBuffStatus(tags, ctx, s) {
+function periodicBuffStatus(tags, ctx, s, clause = null) {
   if (!tags.has("Mobility")) return s("Inactive", "Periodic Burst's buff follows a Mobility Skill use; the supported skill is not a Mobility Skill");
   if (ctx.conditions?.mobilitySkillUsed === false) return s("Inactive", "Mobility Skill used recently is switched off");
-  return s("Provisional", "+Attack and Cast Speed for every skill at uptime buff duration ÷ max(6 s, the Mobility Skill's cooldown), the Mobility Skill used whenever its cooldown allows (user rule 2026-10-14; src/periodic-burst.js)", ["cast-rate", "skill-hit"]);
+  // The speed's value at the support's effective level (buff 16201's affix 8057 level map; JOINED_BUFF_LINES, open question periodic-burst-buff-level).
+  const levelNote = clause?.kind === "speed" && clause.game?.source?.startsWith("config_char_buff") ? `+${clause.value}% Attack and Cast Speed at Lv${clause.level} (${clause.game.source} affix ${clause.game.id}, read at the support's effective level, provisional): ` : "";
+  return s("Provisional", `${levelNote}+Attack and Cast Speed for every skill at uptime buff duration ÷ max(6 s, the Mobility Skill's cooldown), the Mobility Skill used whenever its cooldown allows (user rule 2026-10-14; src/periodic-burst.js)`, ["cast-rate", "skill-hit"]);
 }
 
 // G1: In calc on a Spirit Magus summon (its Origin of Thunder / Fire reach your damage; Frost / Rock / Erosion are defensive); Friend of
@@ -955,7 +982,7 @@ function clauseStatus(clause, support, ctx) {
   // Periodic Burst on a Mobility Skill: src/periodic-burst.js reads it from the setup's clauses, whatever the damage engine
   // (badge fix 2026-10-27; the Mobility skill usually has no damage engine of its own).
   // The stone filter's added tags count (a Mobility tag from Thunder Spike: Rumbling Thunder; src/periodic-burst.js reads setup.tags; 2026-11-13).
-  if (clause.family === "periodicBuff") return periodicBuffStatus(new Set([...tags, ...(ctx.setupTagChanges?.added || [])]), ctx, s);
+  if (clause.family === "periodicBuff") return periodicBuffStatus(new Set([...tags, ...(ctx.setupTagChanges?.added || [])]), ctx, s, clause);
   // Youga's Selves of All Realms: its own duration and cooldown clauses (Extended Duration, Cooldown Reduction, an Activation Medium's
   // additional Duration) are read by src/youga-ultimate-one.js (ownTimingLines: I Am the Measure of All Time and the skill's uptime), though the
   // skill has no damage engine of its own (2026-11-13, review §4).
@@ -1132,7 +1159,7 @@ function clauseStatus(clause, support, ctx) {
       return s("Provisional", `+${clause.value}% Numbed Effect on the Numbed the supported skill inflicts, at uptime min(1, crit hits per second × ${clause.seconds} s); the dummy keeps the stronger Numbed (src/planner.js)`, ["combat-states"]);
     }
     case "periodicBuff":
-      return periodicBuffStatus(tags, ctx, s);
+      return periodicBuffStatus(tags, ctx, s, clause);
     case "buffHeader":
       return s("No DPS effect", "introduces the buff on the next line");
     case "decayingEvasion":

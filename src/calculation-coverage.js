@@ -15,7 +15,7 @@ import { baseTraitDescriptionForLevel, endsArtificialMoonSection } from "./hero-
 import { artificialMoonGate } from "./hero-memory-rules.js";
 import { heroTraitSlotLevel } from "./character-stats.js";
 import { heldStatLineStatus, refineCoverage, engineLineStatus, neutralStatuses, routeStatus, coverageContext, combineStatuses, dazeStatus, heroModuleLineStatus, skillLevelLineStatus, intelligenceLineStatus, mainStatLineStatus, nameReadCoreStatus, CURSE_LIMIT_LINE, CURSE_LIMIT_LINE_REASON } from "./line-coverage.js";
-import { isNameReadCoreClause, nameReadCoreGrant, slateCoreName } from "./granted-core-lines.js";
+import { isNameReadCoreClause, nameReadCoreGrant, slateCoreName, talentGrantLines } from "./granted-core-lines.js";
 import { matchTalentTextClause, talentKeyRoute } from "./talent-text-effects.js";
 import { prismMutationDownside, signedPrismEffect } from "./prism-crafting.js";
 import { residualNonDamageStatus } from "./line-families.js";
@@ -665,6 +665,10 @@ export function gearLineCoverage(item, text, active, block, lowResources, blurEf
   if (active && /^(?:Law|Edict) of Trinity$/i.test(String(text || "").trim())) return "In calc";
   const named = namedGearAffixLines(text);
   if (named.length) return gearLineCoverage(item, named.join("\n"), active, block, lowResources, blurEffects);
+  // A bare line a node 1017 record makes a core grant ("Extreme Coldness": src/granted-core-lines.js talentGrantLines, 3 T Spectral
+  // Slash audit G1): judged by the core's clauses, as the engine reads it; a duplicate copy reads Inactive (cores never stack).
+  const granted = /\n/.test(String(text || "")) ? null : talentGrantLines(String(text || "").trim());
+  if (granted) return active && duplicateGearCoreCopy(item, granted.join("\n")) ? "Inactive" : gearLineCoverage(item, granted.join("\n"), active, block, lowResources, blurEffects);
   // A legendary affix reference data prints joined (src/legendary-joined-lines.js): judged per line, as the engine reads it.
   const split = splitJoinedLegendaryLines(String(text || ""));
   if (split !== String(text || "")) return joinedLineStatus(split.split("\n").map((part) => gearLineCoverage(item, part, active, block, lowResources, blurEffects)));

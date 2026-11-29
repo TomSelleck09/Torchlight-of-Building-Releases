@@ -1,10 +1,13 @@
 import { escapeHtml } from "./html.js";
 import { normalizePercentageText } from "./percentage-text.js";
+import { PER_ATTRIBUTE, PER_ATTRIBUTE_POOL_KEY as POOL_KEY, stripName } from "./per-attribute-lines.js";
 import { barrierShieldBonus, barrierShieldValue } from "./barrier-sources.js";
 import { characterStatTotals, heldConditionalPoolExtra } from "./character-stats.js";
+import { townStatIntake } from "./line-intake.js";
+import { townStatPool, townStatReader, sheetAt, perAttributePoolAt, layeredStatAt } from "./stat-pool.js";
 import { formatRecountInteger, toggleNumberMarkup } from "./dummy-recount-panel.js";
 import { t, tParts } from "./i18n.js";
-import { blockWithAegisOfFire } from "./block-model.js";
+import { townBlockAt } from "./block-model.js";
 import { aegisOfFireState } from "./aegis-of-fire.js";
 import { identicalResistancePairs } from "./line-conditions.js";
 import { DAMAGE_TAKEN_ATTRIBUTES, limitDamageTakenFactor, MAX_BLOCK_CHANCE_PERCENT } from "./game-attribute-defaults.js";
@@ -136,8 +139,8 @@ export function decayingEvasionLayers(planner) {
 // "+1 Max Life per 5 Strength" / "+4 Max Life per 10 Strength" (record 556017: node 114 from Strength, fromMod 5, into Max Life flat,
 // attr 1001) and "+1 Mana per 6 Intelligence" (record 101140065: from Intelligence into Max Mana flat, attr 1301; the text has no
 // "Max"). Both have no GetFloorInt, so linear (indirect-stat remediation F2, 2026-11-22).
-const PER_ATTRIBUTE = /^\+?(\d+(?:\.\d+)?) (?:Max )?(Life|Energy Shield|Mana) per (\d+(?:\.\d+)?) (Strength|Dexterity|Intelligence)$/i;
-const POOL_KEY = { life: "maxLife", "energy shield": "maxEnergyShield", mana: "maxMana" };
+// The regex (PER_ATTRIBUTE), its pool keys and stripName live in src/per-attribute-lines.js: the stat pool's producer reads the same
+// (unification step 2, slice 2.4). This reader is the legacy one (the no-pool path), unchanged.
 export function perAttributePoolLines(modifierTexts, totals) {
   const out = { maxLife: [], maxEnergyShield: [], maxMana: [] };
   for (const line of modifierTexts) {
@@ -198,6 +201,23 @@ export function energyShieldPoolExtra({ modifierTexts = [], totals, auraEntries 
   return { flat: [...perAttributePoolLines(modifierTexts, totals).maxEnergyShield, ...aura.pools.maxEnergyShield.flat, ...held.flat], increased: held.increased, additional: [...aura.pools.maxEnergyShield.additional, ...held.additional] };
 }
 
+/**
+ * Max Energy Shield at a switched read site (unification step 2, slice 2.6; src/stat-pool.js layeredStatAt). Under TLI_POOL_STATS=oracle or
+ * pool (`reader`, a stat pool) the producers register their layers here, keyed by the producer (`key`, one per producer, so a later site
+ * replaces an earlier site's block rather than adding a second; context combat or town): "auraBuff"
+ * (the active Auras' Energy Shield buffs, auraDefense; with `aura: false` none: the Hatch Out gate runs before the Auras) and "held" (with
+ * `lineEffects`: the held conditional Max Energy Shield bodies); the per-attribute lines are the pool's line producer. The site reads them
+ * in energyShieldPoolExtra's order and runs its own `reduce(extra)`. Ledger (no reader): reduce(energyShieldPoolExtra(…)), as before.
+ */
+export function energyShieldPoolAt(reader, site, { modifierTexts = [], totals, auraEntries = [], lineEffects = null, skipTownHeld = false, skipKeys = null, aura = true, context = "combat", key = "maxEnergyShield", reduce }) {
+  const legacyExtra = () => aura ? energyShieldPoolExtra({ modifierTexts, totals, auraEntries, lineEffects, skipTownHeld, skipKeys }) : { flat: perAttributePoolLines(modifierTexts, totals).maxEnergyShield };
+  if (!reader) return reduce(legacyExtra());
+  const layers = [];
+  if (aura) { reader.register("maxEnergyShield", "auraBuff", auraDefense({ aura: { entries: auraEntries } }).pools.maxEnergyShield, { context, key }); layers.push("auraBuff"); }
+  if (lineEffects) { reader.register("maxEnergyShield", "held", heldConditionalPoolExtra(lineEffects, "maxEnergyShield", { skipTownHeld, modifierTexts, skipKeys }), { context, key }); layers.push("held"); }
+  return layeredStatAt(reader, "maxEnergyShield", site, { layers, context, perAttribute: { list: modifierTexts, totals }, legacy: () => reduce(legacyExtra()), legacyExtra, reduce });
+}
+
 // "+X% Barrier Shield" lines and the Shield value: src/barrier-sources.js (shared with Barrier Burst, 2026-10-26).
 
 // Barrier from movement: "100% chance to gain a Barrier for every 5 m you move" (Perishing Inferno Flame Ring). The planner's
@@ -217,7 +237,6 @@ function movementBarrierSources(modifierTexts, moving) {
 const TAKEN = /^([+-]\d+(?:\.\d+)?)\s*% additional (?:(Physical|Fire|Cold|Lightning|Erosion|Elemental|Spell|Attack|Hit) )?damage taken(?:\s+(.+))?$/i;
 // A "Changes the base effect of <keyword> to: …" prefix is not a name label: the body is that keyword's new effect (Conductive:
 // Numbed's +11% Lightning Damage taken per stack lands on enemies the build Numbs, src/combat-states.js), never the player's own.
-const stripName = (text) => text.replace(/^\[[^\]]+\]\s*/, "").replace(/^(?:[A-Z][\w' ]+: )+(?=[+-]?\d|Immune)/, (prefix) => /\bbase effect of\b/i.test(prefix) ? prefix : "");
 
 function takenCondition(condition, context) {
   if (!condition) return { active: true };
@@ -517,7 +536,10 @@ function mitigationByKind(items) {
 export function effectiveHpModel(planner, options = {}) {
   const characterLevel = options.characterLevel ?? EHP_DEFAULTS.characterLevel;
   const enemyLevel = options.enemyLevel ?? EHP_DEFAULTS.enemyLevel;
-  const totals = characterStatTotals(planner, { extraLines: options.extraLines });
+  // Slice 2.4 (src/stat-pool.js): the town sheet and the town Max Life / Max Mana through the town views' pool under TLI_POOL_STATS=pool
+  // (townStatReader), compared under oracle.
+  const reader = townStatReader(planner);
+  const totals = sheetAt(reader, "town:effectiveHp", { list: planner.modifierTexts || [], extraLines: options.extraLines || [], planner, context: "town", totalsOf: characterStatTotals, legacy: () => characterStatTotals(planner, { extraLines: options.extraLines, intake: townStatIntake(planner) }) });
   const modifierTexts = planner.modifierTexts || [];
   const assumptions = [];
   const provisional = [];
@@ -529,18 +551,41 @@ export function effectiveHpModel(planner, options = {}) {
   if (aegis.onBoard && aegis.active) assumptions.push(`Aegis of Fire active (best case; ${aegis.summary}): +${aegis.attackBlockChancePercent}% Attack / +${aegis.spellBlockChancePercent}% Spell Block Chance${aegis.armor ? `, ${aegis.armor.source} +${aegis.armor.armor} Armor and +${aegis.armor.nonPhysicalArmorRatePercent}% non-Physical Armor Effective Rate` : ""}${aegis.lines.length ? `, and ${aegis.lines.map((line) => `${line.source}: ${line.text}`).join("; ")}` : ""}. Switch it off under Best-case assumptions`);
   else if (aegis.onBoard && !aegis.requested) assumptions.push("Aegis of Fire: switched off (its block, Armor and the lines that need it are left out)");
   const aura = auraDefense(planner);
-  const perAttribute = perAttributePoolLines(modifierTexts, totals);
+  let perAttributeLegacy = null;
+  const perAttributeLines = () => (perAttributeLegacy ??= perAttributePoolLines(modifierTexts, totals));
   const fortification = aegis.active && aegis.armor?.armor ? [{ source: `Aegis of Fire · ${aegis.armor.source}`, text: `+${aegis.armor.armor} Armor while the supported skill lasts (Aegis of Fire active: best case)`, value: aegis.armor.armor }] : [];
   const nonPhysicalArmorRate = 0.6 + (aegis.active && aegis.armor ? aegis.armor.nonPhysicalArmorRatePercent / 100 : 0);
 
-  const life = pool(totals, "maxLife", baseLife(characterLevel), { baseLabel: `Base Life · level ${characterLevel}`, extra: { flat: perAttribute.maxLife } });
-  const energyShield = pool(totals, "maxEnergyShield", 0, { defense: true, extra: energyShieldPoolExtra({ modifierTexts, totals, auraEntries: planner.aura?.entries || [], lineEffects: planner.lineEffects, skipTownHeld: true }) });
-  const mana = pool(totals, "maxMana", baseMana(characterLevel), { baseLabel: `Base Mana · level ${characterLevel}`, extra: { flat: perAttribute.maxMana } });
-  const armor = pool(totals, "armor", 0, { defense: true, extra: { flat: [...fortification, ...aura.pools.armor.flat], additional: aura.pools.armor.additional } });
+  const life = perAttributePoolAt(reader, "maxLife", "town:effectiveHp", { list: modifierTexts, totals, legacyPools: perAttributeLines, reduce: (flat) => pool(totals, "maxLife", baseLife(characterLevel), { baseLabel: `Base Life · level ${characterLevel}`, extra: { flat } }) });
+  const energyShield = energyShieldPoolAt(reader, "town:effectiveHp", { modifierTexts, totals, auraEntries: planner.aura?.entries || [], lineEffects: planner.lineEffects, skipTownHeld: true, context: "town", reduce: (extra) => pool(totals, "maxEnergyShield", 0, { defense: true, extra }) });
+  const mana = perAttributePoolAt(reader, "maxMana", "town:effectiveHp", { list: modifierTexts, totals, legacyPools: perAttributeLines, reduce: (flat) => pool(totals, "maxMana", baseMana(characterLevel), { baseLabel: `Base Mana · level ${characterLevel}`, extra: { flat } }) });
+  // Slice 2.10: the town Armor's layers in the town views' pool (keyed; context town): "townAegis" (Iron Fortification while Aegis of Fire is
+  // up) and "townAura" (auraDefense's Armor), read in that order. No per-Blessing or Prophecy of Shelter lines here (combat only).
+  const armorLegacyExtra = () => ({ flat: [...fortification, ...aura.pools.armor.flat], additional: aura.pools.armor.additional });
+  reader?.register("armor", "townAegis", { flat: fortification }, { context: "town", key: "effectiveHp" });
+  reader?.register("armor", "townAura", aura.pools.armor, { context: "town", key: "effectiveHp" });
+  const armor = layeredStatAt(reader, "armor", "town:effectiveHp", { layers: ["townAegis", "townAura"], context: "town", legacy: () => pool(totals, "armor", 0, { defense: true, extra: armorLegacyExtra() }), reduce: (extra) => pool(totals, "armor", 0, { defense: true, extra }) });
   const decayingEvasion = decayingEvasionLayers(planner);
   if (decayingEvasion.layers.length) provisional.push(`Decaying Evasion buffs (All In) are time-averaged over the supported skill's cast period: ${decayingEvasion.layers.map((layer) => `${layer.source} ${layer.text}`).join("; ")}`);
   provisional.push(...decayingEvasion.notes);
-  const evasion = pool(totals, "evasion", baseEvasion(characterLevel), { defense: true, baseLabel: `Base Evasion · level ${characterLevel}`, extra: { flat: aura.pools.evasion.flat, additional: [...aura.pools.evasion.additional, ...decayingEvasion.layers] } });
+  // Slice 2.5 (src/stat-pool.js layeredStatAt): the town Evasion pool's layers, registered in the town views' pool (context town; keyed, as
+  // this view runs again on the same planner): "townAura" (auraDefense's Evasion, unfiltered, its rounded text) and "decaying" (All In's
+  // time-averaged layers). The combat pool's auraBuff (src/planner.js auraEvasionExtra) is another producer, not merged.
+  const evasionLegacyExtra = () => ({ flat: aura.pools.evasion.flat, additional: [...aura.pools.evasion.additional, ...decayingEvasion.layers] });
+  reader?.register("evasion", "townAura", aura.pools.evasion, { context: "town", key: "effectiveHp" });
+  reader?.register("evasion", "decaying", { additional: decayingEvasion.layers }, { context: "town", key: "effectiveHp" });
+  const evasion = layeredStatAt(reader, "evasion", "town:effectiveHp", { layers: ["townAura", "decaying"], context: "town", legacy: () => pool(totals, "evasion", baseEvasion(characterLevel), { defense: true, baseLabel: `Base Evasion · level ${characterLevel}`, extra: evasionLegacyExtra() }), reduce: (extra) => pool(totals, "evasion", baseEvasion(characterLevel), { defense: true, baseLabel: `Base Evasion · level ${characterLevel}`, extra }) });
+  // Oracle (TLI_POOL_STATS=oracle; unification step 2, slice 2.1b, src/stat-pool.js): the town pools against the record view (context town:
+  // no held combat buffs), each with the lists it read. A side channel: nothing here reads it.
+  const oracle = townStatPool(planner);
+  if (oracle) {
+    const common = { list: modifierTexts, sheet: totals, stats: Object.fromEntries(["strength", "dexterity", "intelligence"].map((key) => [key, Number(totals.byKey[key]?.value) || 0])), note: "town" };
+    oracle.observe("maxLife", "town:effectiveHp", life.value, { ...common, extra: { flat: perAttributeLines().maxLife } });
+    oracle.observe("maxMana", "town:effectiveHp", mana.value, { ...common, extra: { flat: perAttributeLines().maxMana } });
+    oracle.observe("maxEnergyShield", "town:effectiveHp", energyShield.value, { ...common, defense: true, extra: energyShieldPoolExtra({ modifierTexts, totals, auraEntries: planner.aura?.entries || [], lineEffects: planner.lineEffects, skipTownHeld: true }) });
+    oracle.observe("armor", "town:effectiveHp", armor.value, { ...common, defense: true, extra: { flat: [...fortification, ...aura.pools.armor.flat], additional: aura.pools.armor.additional } });
+    oracle.observe("evasion", "town:effectiveHp", evasion.value, { ...common, defense: true, extra: { flat: aura.pools.evasion.flat, additional: [...aura.pools.evasion.additional, ...decayingEvasion.layers] } });
+  }
   // UE_game.log (Frost Terra v2, 2026-10-13): Armor Bonus 30 = Evasion Bonus 30 = the build's one Defense line, and Max Energy
   // Shield Bonus 172.2 = 142.2 + 30, so "+X% Defense" is an increase on all three.
   if (totals.byKey.defense?.increased) provisional.push("+% Defense is applied as increased Armor, Evasion and Energy Shield (the reference data defines Defense as their sum; the game panel shows the same Defense % in Armor Bonus, Evasion Bonus and Max Energy Shield Bonus)");
@@ -584,7 +629,8 @@ export function effectiveHpModel(planner, options = {}) {
   // No cap found in reference data or game data, and the user knows of none in game (2026-10-11); only the 100% clamp applies.
   if (avoidPercent) provisional.push("Chance to avoid damage: no known cap (clamped at 100%)");
   if (blurAvoid) assumptions.push("Blur active at its best-case rating");
-  const block = blockWithAegisOfFire(planner.block || { attackChance: 0, spellChance: 0, ratio: 30, ratioCap: 60, blockedHitTakenFactor: 0.7, sources: [] }, aegis);
+  // Slice 2.11 (src/block-model.js townBlockAt): Aegis of Fire's block sources as the town pool's "townAegis" layer (context town; keyed).
+  const block = townBlockAt(reader, planner.block || { attackChance: 0, spellChance: 0, ratio: 30, ratioCap: 60, blockedHitTakenFactor: 0.7, sources: [] }, aegis);
   const blockFactor = (spell) => 1 - clamp(spell ? block.spellChance : block.attackChance, 0, MAX_BLOCK_CHANCE_PERCENT) / 100 * (1 - block.blockedHitTakenFactor);
   const evade = { attack: round(evadeChance(evasion.value, enemyLevel), 4), spell: round(evadeChance(evasion.value, enemyLevel, { spell: true }), 4), accuracy: round(enemyAccuracy(enemyLevel), 1) };
   if (evasion.value) provisional.push(`Evasion: enemy Accuracy ${evade.accuracy} is a linear interpolation of the reference data's 130–680 range by level (the game's character panel uses Accuracy 630)`);

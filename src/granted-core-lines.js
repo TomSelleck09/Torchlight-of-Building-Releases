@@ -1,5 +1,7 @@
 import { allProfessionTalentCatalogueSs13 } from "./data/talents/all-profession-trees-ss13.generated.js";
 import { beltBlendsSs13 } from "./data/gear/belt-blends-ss13.generated.js";
+import { AFFIX_RECIPES } from "./data/game/affix-recipes.generated.js";
+import { gameIdMapSs13 } from "./data/game-id-map-ss13.generated.js";
 
 // Gear lines that grant a core talent's effect read "[Core name] effect" (belt blends, legendary and Vorax donors). Gear-pact
 // batch G2 (research/gear-pact-batch-2026-10-12.md §7.1): the intake strips the "[Name] " prefix once, so the body reaches
@@ -160,6 +162,40 @@ export function resolveCoreCopies({ panelCores = [], slates = [], items = [] } =
     for (const [name, present] of byName) if (!claim(name, { kind: "item", source: item.name, slot: item.slot, lines: present })) { inactive(item, present); duplicates.at(-1).lines = present; }
   }
   return { active, slateAffixes, gearLines, duplicates };
+}
+
+// ---- Node 1017 talent grants on items (3 T Spectral Slash audit G1, 2026-11-27) -------------------------------------------
+// A gear record whose only effect is node 1017 ("grant talent", p.talentId) grants that talent: Iced Drinker's Cage's bare line
+// "Extreme Coldness" (record 14560819, talentId 34001200; its corroded twin 17320021) is the Prophet core Extreme Coldness, "+50 to
+// Max Frostbite Rating | You can only deal Cold Damage". Read from the recipe table, not by item: every gear record of that shape
+// whose talent is a catalogued core (config_talent's name for talentId, else the record's own template when it is a core's name)
+// expands to the core's clauses as "[Name] clause" grant lines, so the existing "[Core] ..." path reads them (the intake strips the
+// bracket; name-read clauses keep it) and resolveCoreCopies counts them as one copy of the core (cores never stack, 2026-10-21).
+// Cores with a dedicated name reader (DEDICATED_BRACKET_NAMES: Stealth Stab, Poisoned Relief) keep their bare line for it.
+let talentGrantIndex = null;
+const talentGrants = () => talentGrantIndex ??= (() => {
+  const index = new Map();
+  for (const [id, recipe] of Object.entries(AFFIX_RECIPES)) {
+    if (!String(recipe?.c || "").includes("g")) continue;
+    const effects = (recipe.r || []).flatMap((row) => row.e || []);
+    if (effects.length !== 1 || effects[0].n !== 1017) continue;
+    const talentId = effects[0].p?.talentId;
+    const named = gameIdMapSs13.talents?.[String(talentId)];
+    const name = named && CORE_DESCRIPTIONS.has(named) ? named : CORE_DESCRIPTIONS.has(String(recipe.t || "").trim()) ? String(recipe.t).trim() : null;
+    if (!name || DEDICATED_BRACKET_NAMES.has(name)) continue;
+    const key = squashLine(recipe.t).toLowerCase();
+    if (!index.has(key)) index.set(key, { name, ids: [] });
+    index.get(key).ids.push(Number(id));
+  }
+  return index;
+})();
+/** The talent a bare item line grants by a node 1017 record ({ name, ids }), else null. */
+export const itemTalentGrant = (text) => talentGrants().get(squashLine(text).toLowerCase()) || null;
+/** A node 1017 core grant line expanded to the core's clauses as "[Name] clause" lines, else null. */
+export function talentGrantLines(text) {
+  const grant = itemTalentGrant(text);
+  if (!grant) return null;
+  return CORE_DESCRIPTIONS.get(grant.name).split(/\s*\|\s*|\n/).map((part) => part.trim()).filter(Boolean).map((clause) => `[${grant.name}] ${clause}`);
 }
 
 /** The slates with each inactive core copy's affix removed (resolveCoreCopies slateAffixes). */
