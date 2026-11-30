@@ -477,7 +477,7 @@ export const OPEN_QUESTIONS = Object.freeze([
     title: "Does a Minion skill's fixed time add to its use time?",
     question: "24 Minion skills carry a header onceFixedTime beside their use time (Searing Crush 2.4 s and 1.7 s, Burst Hammer 1.2 s and 2.63 s, Thunderfall 1.2 s and 1.66 s). The client's reader was not traced. Does the skill end at the use time, at the longer of the two, or at their sum?",
     evidence: "provisional",
-    current: "Provisional: the use time alone. Huge Ember's run supports it: 945 damage in the highest 5 s = one Searing Crush, three buffed and three plain Overstrikes, which a 4.1 s Searing Crush cannot hold (research/minions-chunk10-2026-11-01.md §4).",
+    current: "Provisional: the use time alone. For the player's skills the client's reader is traced (2026-11-29, SS14 CAtkSpeedUtils.cpp 0x141f50e60 / SkillTimer 0x1423dc810): onceFixedTime only rescales the montage, the use time is (T0 + extraSpeed × I / 100) ÷ ((1 + I / 100) × Π(1 + m × a / 100)) (src/skill-hit-model.js clientUseTimeRatio; open question press-rotation-leap-time). The same functions are skill-generic in the client, but the Minion model computes its own use times and is unchanged: Towering Mountains, Flickering Shadow and High Court Covenant carry extraSpeed in the timing data (0.25 / 0.1 / 0.25 s), not read. Huge Ember's run supports it: 945 damage in the highest 5 s = one Searing Crush, three buffed and three plain Overstrikes, which a 4.1 s Searing Crush cannot hold (research/minions-chunk10-2026-11-01.md §4).",
     alternatives: [{ reading: "The skill lasts the longer of the two", effect: "a filler with a long fixed time slows: Ratlin Stormer Captain ×0.505, Aember Winged Beast ×0.556, Sand Giant ×0.527" }, { reading: "It lasts the sum", effect: "Ratlin Stormer Captain ×0.35, Aember Winged Beast ×0.306, Sand Giant ×0.345, Huge Ember ×0.80" }],
     test: "One Ratlin Stormer Captain Lv.20 on the dummy, no gear, 30 s: Burst Hammers every 1.2 s, 2.63 s or 3.83 s.",
     source: "SkillEditor Split headers (scripts/skill-split-lib.mjs readSplitHeader); tests/huge-ember-dummy-reference.test.js",
@@ -1198,6 +1198,17 @@ export const OPEN_QUESTIONS = Object.freeze([
     test: "A follower 'for you and allies' buff on the character sheet after the 2026-10-30 patch.",
     source: "config_affix_effect (gamedata-2026-10-31); research/game-table-diff-2026-10-31.md",
     appliesWhen: (ctx) => Boolean(ctx.state?.followers?.followerId)
+  },
+  {
+    id: "follower-ally-skill-area",
+    title: "The follower's ally Skill Area buffs on your Skill Area readers",
+    question: "Do the follower's Raging Warcry, Leap Attack and Momentum Sweep Skill Area buffs reach your own Skill Area (so Rampage's and Ignition Point's rows read them)?",
+    evidence: "provisional",
+    current: "Provisional (4.5 T Berserking, user-approved 2026-11-29): Raging Warcry's buff 12030 (Split 582365, 3 s; affix 2278685: attr 6201 mod 3 = p0 × GetEffectScale on the Attack tag 6001090), Leap Attack's record 1593589 (4 s, one layer) and Amplification: Momentum Sweep's record 1033360266 (4 s per layer, up to 5; untagged attr 62011 mod 3) write on the holder's allies (filters [9] / [20] with condition 324), read as you (the same link as Fearless Warcry's crit rating: filter-target-allies). Their time average joins the combat Skill Area pool (src/planner.js combat list, src/support-conditional-batch4.js skillAreaState: Raging Warcry only on Attack skills); the loop builds them from the follower's first cast on the ring (src/tick-layers.js skillAreaReaders; Momentum Sweep's layers as Poisson(rate × min(t − first, 4 s)), the steady E[min(5, Poisson(rate × 4 s))]).",
+    alternatives: [{ reading: "The ally filter does not reach the player, or the buff writes only the follower's own Skill Area", effect: "build-4t-berserking ×0.875 sustained (Rampage's increased row back to 199%)" }],
+    test: "The character panel's Skill Area with the follower's Raging Warcry up (an Attack skill selected), and with Momentum Sweep's layers.",
+    source: "config_affix_effect 2278685 / 1593589 / 1033360266, config_char_buff 12030 (gamedata-2026-10-31); research/build-4t-berserking-audit-2026-11-29.md",
+    appliesWhen: (ctx) => Boolean(ctx.planner?.follower?.skillArea?.length)
   },
   {
     id: "follower-area-recast",
@@ -1977,7 +1988,7 @@ export const OPEN_QUESTIONS = Object.freeze([
     title: "Other active skills pressed: how often, and how long a press takes",
     question: "With \"Cast other active skills on the dummy\" on (Config, default on), the other skills you press take casting time from your Main Skill. The planner infers when each is pressed from its type: a proc skill once per Demolisher Charge (a Mobility one, Groundshaker with Wrathful Vault beside Berserking Blade, by the Mobility rule since 2026-11-23: mobility-buff-cadence), a curse when it lapses (5 s by its Split, unless Terrain of Malice holds it), a buff skill (Empower, Warcry, Aim, Elixir) when its buff would lapse, every max(cooldown, duration), a damage skill with a cooldown on its cooldown, a Mobility skill, a Mobility attack too, when a buff it feeds needs renewing (user decision 2026-11-08; how often: mobility-buff-cadence). Is that how they are pressed in a dummy run, and does each press cost its Split use time?",
     evidence: "provisional",
-    current: "Rotation estimate (src/press-schedule.js; research/rosa-build-followups-2026-11-05.md §3): each press costs the skill's use time (a hit model's effective use time, else the Split header's: 1 s \"fixed\" on the curses, Empowers, Speed Phantom and the Mobility skills, not scaled by Cast Speed; a leap's fixed time when longer), and the Main Skill keeps 1 − Σ press time ÷ interval of its action time (a channeled beam or DoT loses it from its channel; a cooldown- or Terra-bound Main Skill keeps its rate while its casts fit). A Main Skill you do not cast (Clockwork Core-, Tangle-, Wind Rhythm-, Activation Medium- or item-triggered) loses nothing. Triggered skills (an Activation Medium, Preparation, Clockwork Core, a Tangle) take no time; a summon, a Terrain of Malice curse and a buff with no timer take one press before the fight; a buff skill whose buff is inactive on the dummy (Speed Phantom beside a channel) is not pressed; a damage skill with no cooldown keeps its own rate beside the Main Skill, unless it is a Mobility skill that feeds a buff window (Spiral Strike is pressed every 2 s for its buffs: user decision 2026-11-08); Vendetta keeps its own time model; a Mobility skill no line needs is not pressed. On the fixtures, besides the Groundshaker rotation, Spiral Strike's presses move a figure (2.8% of Frost Spike's and Thunder Slash's time on the 15 T and Erika builds); the other pressed skills sit beside a Main Skill they cannot slow (Speed Phantom beside Frost Terra's Wind Rhythm / Silencing Severance recasts and Gemma's Tangle casts; Shadow Dash, Blink, Aim, Timid and Stasis Vault beside Youga's Clockwork Core) or are triggered. Off: every effect counts and nothing takes time (the Groundshaker rotation too).",
+    current: "Rotation estimate (src/press-schedule.js; research/rosa-build-followups-2026-11-05.md §3): each press costs the skill's use time (a hit model's effective use time, else the Split header's: 1 s \"fixed\" on the curses, Empowers, Speed Phantom and the Mobility skills, not scaled by Cast Speed; the hit model's is the client's attack / cast time, extraSpeed and m from the Split header, so a leap's fixed time is not added), and the Main Skill keeps 1 − Σ press time ÷ interval of its action time (a channeled beam or DoT loses it from its channel; a cooldown- or Terra-bound Main Skill keeps its rate while its casts fit). A Main Skill you do not cast (Clockwork Core-, Tangle-, Wind Rhythm-, Activation Medium- or item-triggered) loses nothing. Triggered skills (an Activation Medium, Preparation, Clockwork Core, a Tangle) take no time; a summon, a Terrain of Malice curse and a buff with no timer take one press before the fight; a buff skill whose buff is inactive on the dummy (Speed Phantom beside a channel) is not pressed; a damage skill with no cooldown keeps its own rate beside the Main Skill, unless it is a Mobility skill that feeds a buff window (Spiral Strike is pressed every 2 s for its buffs: user decision 2026-11-08); Vendetta keeps its own time model; a Mobility skill no line needs is not pressed. On the fixtures, besides the Groundshaker rotation, Spiral Strike's presses move a figure (2.8% of Frost Spike's and Thunder Slash's time on the 15 T and Erika builds); the other pressed skills sit beside a Main Skill they cannot slow (Speed Phantom beside Frost Terra's Wind Rhythm / Silencing Severance recasts and Gemma's Tangle casts; Shadow Dash, Blink, Aim, Timid and Stasis Vault beside Youga's Clockwork Core) or are triggered. Off: every effect counts and nothing takes time (the Groundshaker rotation too).",
     alternatives: [
       { reading: "A press of a Persistent skill (curse, Empower, Mobility) is near-instant, not its 1 s header time", effect: "a manually pressed curse or Empower costs almost nothing: a probe Ice Lances beside Arcane Circle ×0.9 → ×1.0, a Wilting Beam or Scorching Beam beside a plain Timid ×0.8 → ×1.0" },
       { reading: "The proc skill pressed once per Demolisher Charge, every 3 s (before 2026-11-23), or every 6.67 s (Pure Heart only)", effect: "Rosa build: the Main Skill keeps 86.5% / 93.9% of its time instead of 83.8% (a press every 2.5 s for Kismet: Pale Fox's Focus)" },
@@ -1989,18 +2000,31 @@ export const OPEN_QUESTIONS = Object.freeze([
     appliesWhen: (ctx) => Boolean(ctx.planner?.pressRotation?.assumptions?.some((item) => item.id === "pressRotation" || item.id === "pressRotation:unresolved"))
   },
   {
+    id: "main-skill-slot-one",
+    title: "The Main Skill is Active skill slot 1",
+    question: "The Main Skill is the Active skill in slot 1 (game manual rule 1001000722), whatever kind of skill sits there (an Empower such as Mana Boil, a Spirit Magus in an active slot). Is that so in game, and with slot 1 empty (or holding a skill that cannot be used), is there no Main Skill at all? And while the Main Skill is one you do not cast (Mana Boil), is the skill you hold down (Berserking Blade) the one whose time a pressed Groundshaker takes, as the planner reads it since 2026-11-29?",
+    evidence: "game code (not tested)",
+    current: "Manual rule 1001000722 (sourced); SS14 client: tag 6020000 is given by slot at equip (FUN_141e043e0 / FUN_141e156c0; that the slot number sits at +0x18 is inferred) and on casts referencing slot 1 (FUN_142405310), with no stored flag. The planner takes board Active slot 1 as the board shows it (src/skill-board-slots.js boardMainSkill; an item-granted Main Skill replacement holds it) for every Main / Non-Main reader: Main Skill levels, \"The Main Skill is supported by\" grants, the hit model's Main flag, the use events' 6020000 (Kismet: Pale Fox's \"Non-Main Skill\"), the press rotation's Main Skill and the Skill use rows. With saved board slots, a slot 1 holding a setup off for the calculation (disabled, slot-inactive) gives no Main Skill: no other skill is promoted (checked on 5 T Rosa with Mana Boil disabled: no Main Skill); an empty slot 1 gives none either, unless an enabled skill the saved slots do not place fills it, as the board shows it (inferred). Since 2026-11-29 the press rotation's filler (the skill you press nonstop, whose time the other presses take) is the slot-ordered damage skill you press yourself: the first board Active slot with a modeled hit or damage over time that is not triggered (an Activation Medium, Preparation, Clockwork Core, a Tangle, a hit model's own trigger) and not a Mobility skill other than the Main Skill (the Main Skill is exempt from the Mobility window rule), independent of Main / Non-Main (src/planner.js pressInputs `fillerKey`); with none, the Main Skill keeps the place. A Main Skill cast without you beside another filler (Thornfield recast by Activation Medium: Terra on the 8 T build) takes none of your time. 5 T Rosa: Berserking Blade is the filler and gives Groundshaker's presses their 2.76% (provisional).",
+    alternatives: [
+      { reading: "The press filler is the Main Skill (slot 1) whatever it is (the reading 2026-11-29 before the filler rule)", effect: "5 T Rosa: a Main Skill you do not cast (Mana Boil) loses no time, so Groundshaker's presses are taken from no one: ×1.028" },
+      { reading: "The first damage (main-role) skill on the board is the Main Skill (the planner before 2026-11-29)", effect: "5 T Rosa ×0.933 sustained (Berserking Blade Main: Kismet: Pale Fox hears only Groundshaker, pressed every 2.5 s for its Focus)" }
+    ],
+    test: "5 T Rosa build (Mana Boil in slot 1): check that Kismet: Pale Fox's Focus Blessing stays up from Berserking Blade's uses alone, without pressing Groundshaker; then swap Berserking Blade into slot 1 and check that it lapses.",
+    source: "game manual 1001000722; src/skill-board-slots.js boardMainSkill",
+    appliesWhen: (ctx) => Boolean(ctx.planner?.mainSkill) && ctx.planner.mainSkill.role !== "main"
+  },
+  {
     id: "press-rotation-leap-time",
     title: "A leap's fixed time and the press rotation",
-    question: "Groundshaker with Wrathful Vault is a leap whose Split header carries a fixed time of 0.406 s beside its 0.12 s use time. Does one press take the use time, the fixed time, or their sum?",
+    question: "Groundshaker with Wrathful Vault is a leap whose Split header carries a fixed time of 0.406 s beside its use time. The client's attack time is traced; does the player act again as soon as that time has passed?",
     evidence: "provisional",
-    current: "Provisional: the longer of the two, 0.406 s a press (Splits 189074 / 895434; the client's header reader is not traced, the same open link as minion-once-fixed-time). At one press every 3 s the Main Skill keeps 86.5% of its time.",
+    current: "Game code (SS14 client CAtkSpeedUtils.cpp: GetAttackTime 0x141f564d0 → 0x141f55e80 → attack 0x141f50e60 / cast 0x141f523d0, gate 0x141f656b0, reducer 0x141ed1060; REA 2026-11-29): the use time is (T0 + extraSpeed × I / 100) ÷ ((1 + I / 100) × Π(1 + m × a / 100)), T0 = 1 ÷ weapon Attack Speed (an attack) or the header's doSpeed (a cast), I the increased Attack / Cast Speed, a each additional entry, extraSpeed and m the Split header's (Splits 189074 / 895434: 0.15 s and 0.8; Spiral Strike 456215 and Thunder Spike: Rumbling Thunder's 297567: 0.25 s and 0.8), floored at config_c 399 = 0.03 s, skipped when field 2501040 (a fixed attack rate) is above 0. The fixed time (onceFixedTime) does not enter it: it only rescales the montage (SkillTimer 0x1423dc810). A press costs that use time (src/skill-hit-model.js clientUseTimeRatio, src/press-schedule.js); the old max(use time, 0.406 s) rule is gone. Inferred: the player can act again when the scaled timeline ends (the consumer that frees the player was not traced).",
     alternatives: [
-      { reading: "The use time alone (0.12 s)", effect: "Rosa build: the Main Skill keeps 96.0% of its time (×1.11 on its share)" },
-      { reading: "The sum (0.53 s)", effect: "Rosa build: the Main Skill keeps 82.5% (×0.95 on its share)" }
+      { reading: "The player waits out the 0.406 s fixed time as well (the old rule)", effect: "Rosa build (5 T fixture): ×0.905 on every figure" }
     ],
-    test: "Rosa build: press Groundshaker with Wrathful Vault repeatedly for 10 s and count the leaps.",
-    source: "research/rosa-build-followups-2026-11-05.md §3.2; SkillEditor Split headers",
-    appliesWhen: (ctx) => Object.values(ctx.planner?.pressRotation?.bySetup || {}).some((item) => item?.pressSeconds > 0.2)
+    test: "Rosa build: press Groundshaker with Wrathful Vault repeatedly for 10 s and count the leaps (the client form gives about 6 leaps a second at the fixture's Attack Speed).",
+    source: "SS14 client CAtkSpeedUtils.cpp 0x141f564d0 / 0x141f50e60 / 0x141f523d0, SkillTimer.cpp 0x1423dc810; SkillEditor Split headers (scripts/skill-split-lib.mjs readSplitHeader); research/rosa-build-followups-2026-11-05.md §3.2",
+    appliesWhen: (ctx) => (ctx.planner?.skillHits || []).some((hit) => hit?.rate?.clientUseTime)
   },
   {
     id: "follower-thunder-slash-steep-stacks",
@@ -3314,13 +3338,26 @@ export const OPEN_QUESTIONS = Object.freeze([
     appliesWhen: (ctx) => ctx.hasText(/^All Passive Skill slots are supported by Lv\. \d+ /i)
   },
   {
+    id: "item-trigger-check-cooldown",
+    title: "Does a record's node-2320 cast with checkCD false skip the cast skill's cooldown?",
+    question: "Node 2320 (cast a skill) carries a checkCD flag: true on 49 rows (Preparation 80629904, the Main Skill retriggers, Golden Touch …), false on the item triggers (the boots' and Illusory Chimera's Aim 39246804, Black Hole 35981324, the chance pairs 607440 / 933011, Fearless Warcry 2113 …). Does a cast with checkCD false go off while the cast skill is on cooldown?",
+    evidence: "provisional",
+    current: "Read so since 2026-11-29 (6.6 T Chromatic Shot audit F4; inferred from the field name; src/item-triggered-skills.js itemTriggerChecksCooldown): the item's own gate (its Interval, chance and Cooldown) sets the cadence. The item Aim recasts every interval (src/aim-model.js, src/tick-layers.js aimLayer: no charge, no cooldown on the loop) and an item DoT trigger every interval (src/planner.js itemDotTriggers); the item hit streams and the Empower / Warcry item triggers already read the item's own gate. A record with checkCD true, an unresolved line or a mixed record keeps the cap. The user-confirmed case of Ingenuity Overload's Barrier Burst (10 T audit H2: a checkCD cast that did not wait) points the same way.",
+    alternatives: [
+      { reading: "A node-2320 cast always waits for the cast skill's cooldown", effect: "the item Aim at 6 s of every 10 s (×0.94 on the 6.6 T Chromatic Shot build, ×0.97 on the 30 T Bing build); the item Black Hole every 10 s" }
+    ],
+    test: "Stand still at the dummy with Long Night Sorcerer's Boots and no Aim on the bar: does Aim's buff ever drop between casts?",
+    source: "research/build-6t-chromatic-shot-audit-2026-11-29.md F4; raw config_affix_effect rows 39246804, 35981324, 80629904",
+    appliesWhen: (ctx) => ctx.hasText(/^Triggers Lv\. \d+ (?:Aim|Black Hole)\b/i)
+  },
+  {
     id: "gear-item-aim-trigger",
     title: "Gear: \"Triggers Lv. 30 Aim while standing still. Interval: 1 s\"",
-    question: "Is the item's Aim held to Aim's 10 s cooldown (6 s of every 10 s)?",
+    question: "Does the item's Aim recast every 1 s through Aim's 10 s cooldown (held all the time while standing still)?",
     evidence: "provisional",
-    current: "Game record: Aim's value comes from its buff's level map, 38.25% at Lv. 30 (src/aim-model.js). Provisional: with no Aim on the skill board, a Lv. N Aim (+ the build's skill level lines, user decision 2026-11-16: Illusory Chimera's Lv. 20 Aim is Lv. 29 on the 30 T build) at max(1 s, its cooldown) while standing still (the movement group compares it); with Aim on the board, no change.",
+    current: "Game record: Aim's value comes from its buff's level map, 38.25% at Lv. 30 (src/aim-model.js). Record 39246804 (gate 10 on standing still 4000700, gate 206 the 1 s Interval, node 2320 casting stone 1790 with checkCD false): since 2026-11-29 (6.6 T Chromatic Shot audit F4) the cast does not wait for Aim's cooldown, so with no Aim on the skill board a Lv. N Aim (+ the build's skill level lines, user decision 2026-11-16: Illusory Chimera's Lv. 20 Aim is Lv. 29 on the 30 T build) is recast every 1 s while standing still (the movement group compares it), held 100%, on the closed form and the loop; with Aim on the board, no change. That checkCD false means no cooldown wait is inferred (open question item-trigger-check-cooldown).",
     alternatives: [
-      { reading: "The item's trigger ignores the cooldown", effect: "Aim held all the time while standing still" }
+      { reading: "The cast waits for Aim's cooldown (the reading before 2026-11-29)", effect: "Aim 6 s of every 10 s: about ×0.94 on the 6.6 T Chromatic Shot build" }
     ],
     test: "Stand still at the dummy with the item and no Aim on the bar, and time the Aim buff icon.",
     source: "research/gear-affixes-audit-2026-10-22.md §8; game affix 39246804; reference data Aim",
@@ -3331,9 +3368,10 @@ export const OPEN_QUESTIONS = Object.freeze([
     title: "Gear: \"Triggers Lv. 30 Black Hole when moving. Interval: 1.5 s\"",
     question: "Is the item's Black Hole held to the skill's 10 s cooldown, and do its 100 Affliction on damage and its Euphoria (+3.5% additional Damage Over Time per 10 Affliction) apply?",
     evidence: "provisional",
-    current: "Provisional: with no Black Hole on the skill board, a Lv. 30 Black Hole DoT (a TOWER Sequence line: its printed level, open question tower-granted-support-level) at max(1.5 s, its 10 s cooldown) while moving (the movement group compares it), the skill's own DoT model; its Affliction and Euphoria are not modeled (as for the skill on the board).",
+    current: "Provisional: with no Black Hole on the skill board, a Lv. 30 Black Hole DoT (a TOWER Sequence line: its printed level, open question tower-granted-support-level) every 1.5 s while moving (the movement group compares it), the skill's own DoT model: record 35981324 casts it with node 2320 checkCD false, read since 2026-11-29 as not waiting for its 10 s cooldown (open question item-trigger-check-cooldown); each cast re-applies the one DoT (overlapping areas not counted); its Affliction and Euphoria are not modeled (as for the skill on the board).",
     alternatives: [
-      { reading: "The item's trigger ignores the cooldown", effect: "a Black Hole every 1.5 s, overlapping" },
+      { reading: "The cast waits for the skill's 10 s cooldown (the reading before 2026-11-29)", effect: "a Black Hole every 10 s, 4 s of DoT in 10" },
+      { reading: "The casts every 1.5 s overlap as separate areas", effect: "more DoT than one area re-applied" },
       { reading: "Its Euphoria applies to every DoT on the dummy", effect: "+35% additional DoT for 4 s of every 10 s" }
     ],
     test: "Move around the dummy with the weapon and count the Black Holes per 20 s.",
@@ -3438,7 +3476,7 @@ export const OPEN_QUESTIONS = Object.freeze([
     title: "Mana / Life consumed recently: what counts as consumed",
     question: "Which casts pay a cost that the \"for every N Mana / Life consumed recently\" lines count: do triggered casts (Activation Mediums, item triggers), Spell Burst's automatic casts and Multistrike repeats pay the skill's Mana cost, and does a channeled skill pay its cost once per use interval?",
     evidence: "provisional",
-    current: "Provisional (census #4, 2026-10-27): Mana per second = the player-cast uses per second (Multistrike repeats, triggered uses and Spell Burst's automatic casts pay nothing) × (game stone Mana cost at the effective level + flat Skill Cost) × (1 + Σ% Skill Cost) × Π additional × Π support Mana Multipliers; a channeled skill pays once per use interval. Life consumed: the cost share converted to Life plus Recklessness-style \"% of current Life\" consumption. Empower / Warcry / curse casts and Sealed Mana are not counted. Stacks = consumed in the last 4 s ÷ N (game recipes: 4 s stacks), not rounded. Settled 2026-11-03 (encrypted-scripts full pass finding 15, the tooltip path): the stone cost is a level map read at the item level + extra levels, linear between keys; every catalog stone's map is flat but Resurrection Warcry's (Lv1 10, Lv21+ 20), which consumption does not count.",
+    current: "Provisional (census #4, 2026-10-27): Mana per second = the player-cast uses per second (Multistrike repeats, triggered uses and Spell Burst's automatic casts pay nothing) × (game stone Mana cost at the effective level + flat Skill Cost) × (1 + Σ% Skill Cost) × Π additional × Π support Mana Multipliers; a channeled skill pays once per use interval. Life consumed: the cost share converted to Life plus Recklessness-style \"% of current Life\" consumption. Empower / Warcry / curse casts and Sealed Mana are not counted. Stacks = consumed in the last 4 s ÷ N (game recipes: 4 s stacks), not rounded. Settled 2026-11-03 (encrypted-scripts full pass finding 15, the tooltip path): the stone cost is a level map read at the item level + extra levels, linear between keys; every catalog stone's map is flat but Resurrection Warcry's (Lv1 10, Lv21+ 20), which consumption does not count. On the loop (2026-11-29, user-approved: built from 0, a gain only from hitting): the amount in the last 4 s is min(t − t₀, 4 s) × this steady rate (t₀ the first consuming use; not an event schedule: the opening uses are slower while an Attack Speed reader ramps, but Life starts full, so each \"% of current Life\" consume takes more: the sign of the error is not known), src/tick-layers.js consumedRecentlyLayer; DoT and ailment paths and support clauses (Vigor Restitution) keep the steady value.",
     alternatives: [
       { reading: "Triggered and Spell Burst casts also pay the cost", effect: "more Mana consumed, more stacks on trigger builds" },
       { reading: "Channeled skills pay per second rather than per use interval", effect: "different Mana consumed for beams" }
@@ -3593,7 +3631,7 @@ export const OPEN_QUESTIONS = Object.freeze([
     current: "Provisional (src/press-schedule.js mobilityWindows / mobilityPressInterval / mobilityWindowMovesDamage; replaces mobility-attack-full-rate, answered by the user decision 2026-11-08): Spiral Strike on the 15 T and Erika builds every 2 s (0.5 uses/s for 21.2 / 17.4), 2.8% of the Main Skill's time; its own hits ×0.024 / ×0.029. With \"Cast other active skills on the dummy\" on (user decision 2026-11-23: \"only use mobility skills in the damage numbers enough to keep up damage mobility buffs and mobility related damage affixes\") a window counts only when what it keeps up moves a damage figure with the Mobility skill's own damage left out (a damage line with a reader, a Movement Speed body only with a Movement Speed reader, a Blessing whose stacks feed something (a Mobility-worded gain, or a gain on any skill use whose trigger row this skill's press fits when no other use you make supplies it: Kismet: Pale Fox's Focus \"when using a Non-Main Skill\"), Periodic Burst's speed, Pure Heart on another Attack hit, an item trigger whose skill deals or boosts damage, a Mobility-cast counter at \"recently\" ÷ its stacks); a Mobility skill with none is not pressed and its own hits and damage over time deal nothing, and a Demolisher proc with the Mobility tag follows the same rule (Groundshaker with Wrathful Vault on the 5 T build every 2.5 s for Pale Fox's Focus and Pure Heart, for once per Demolisher Charge every 3 s: ×0.9696 sustained, the Focus the sustained figure held at 4 now kept by the presses). The readers of Mobility uses (item triggers on a Mobility use, the Mobility-cast counters, the consumption cores, the Empower buffs) read those presses on the second pass (on the first pass the ones resolved before the line effects keep the board's cooldowns). The buffs it feeds stay held (user rule 2026-10-14) and are not timed to its presses on the loop; a buff that moves no damage stays held without a press (no figure reads it).",
     alternatives: [
       { reading: "Pressed at the shortest window (2.5 s), Periodic Burst's stack then waiting for the press after its 6 s", effect: "the Main Skill keeps 97.7% of its time for 97.2% (about ×1.006 on Frost Spike and Thunder Slash), Periodic Burst up 2 s of 7.5 s for 2 s of 6 s (not modeled)" },
-      { reading: "A press costs the dash's 0.667 s fixed time (see spiral-strike-damage-count), not its attack-speed-scaled use time", effect: "the Main Skill keeps 66.7% of its time: about ×0.69 on the 15 T and Erika builds" },
+      { reading: "A press costs the dash's 0.667 s fixed time, not its use time (answered 2026-11-29 by the client: the fixed time only rescales the montage; open question press-rotation-leap-time)", effect: "the Main Skill keeps 66.7% of its time: about ×0.69 on the 15 T and Erika builds" },
       { reading: "The skill pressed nonstop at its full rate (before 2026-11-08; the castOtherSkills switch off)", effect: "15 T build ×1.040, Erika ×1.031 (sustained)" },
       { reading: "A Mobility skill pressed for every window it feeds, whether or not the buff moves damage, a Demolisher proc once per Charge (the 2026-11-08 rules, before 2026-11-23)", effect: "5 T build ×1.0313 sustained (Groundshaker every 3 s, the Focus held for free), wilting-beam-build ×1.0002 (Speed Phantom's own hits); no other fixture" },
       { reading: "Only Mobility-worded gains count as windows, a Blessing gained on another skill use left held by the board", effect: "5 T build: Groundshaker every 6.67 s (Pure Heart), ×1.0776 sustained against the 2026-11-08 figures but ×1.013 on the loop's 20–60 s (the Focus the presses no longer keep)" }
@@ -3603,15 +3641,29 @@ export const OPEN_QUESTIONS = Object.freeze([
     appliesWhen: (ctx) => Boolean(ctx.planner?.hitRateFacts?.pressInputs?.skills?.some((item) => item.cadence || /presses per|Blessing held at|Pure Heart held at/.test(item.reason || "")))
   },
   {
+    id: "skill-use-window-share",
+    title: "A skill used at a set cadence: how much of each buff window it keeps",
+    question: "On the Config tab (Skill use, user decision 2026-11-29) a skill you press can be set to every N s or never. With every Mobility skill so set, the planner holds an \"after using Mobility Skills\" line of D s for min(1, D × presses per second) of the time, a Blessing or Pure Heart gained on the use at min(max, presses per second × duration × stacks per use) (each stack on its own timer), Periodic Burst's stack every max(6 s, cooldown, N), an item trigger on a Mobility use at most once per press, and the presses of several set skills as one even stream. Is that how the game holds them at a cadence slower than the window?",
+    evidence: "provisional",
+    current: "Provisional (src/press-schedule.js resolveSkillUse / collectPressInputs, src/planner.js skillUseBlessingOverrides, src/line-conditions.js \"mobility\"): time-averaged shares from the set presses; the sum over several set skills treats their presses as spread evenly (their windows overlapping would lower it). A skill set to Never is no holder of the 2026-10-14 Mobility best case and its own hits and damage over time deal nothing. Kismet: Pale Fox's Focus (record row on trigger 1000074, your own uses) counts no triggered cast, so on the 4.5 T Berserking build with Groundshaker at Never it is 0 (with Groundshaker switched off on the board instead, the Blessing model's older rule \"any non-main active skill\" keeps it at 4).",
+    alternatives: [
+      { reading: "A set cadence holds each window whole (the 2026-10-14 best case kept for set skills)", effect: "Every N s moves only the press time and the skill's own hits" },
+      { reading: "Several set skills' presses overlap rather than spread", effect: "a window shared by two set skills held less than the sum" }
+    ],
+    test: "Set a Mobility skill to every 8 s on a build with a 4 s \"after using Mobility Skills\" line and compare the recount with the line's skill pressed every 4 s.",
+    source: "src/press-schedule.js; src/planner.js; tests/skill-use-config.test.js",
+    appliesWhen: (ctx) => Boolean(ctx.planner?.hitRateFacts?.pressInputs?.skills?.some((item) => item.userSet))
+  },
+  {
     id: "spiral-strike-damage-count",
     title: "Spiral Strike: hits per dash",
-    question: "Spiral Strike's Split (456215) sets its hits per bump by an expression of its Attack Speed: 6 − 12 ÷ (Attack Speed + 2), hits 0.05 s apart. Is the result cut to a whole number (floor), rounded, or kept as a fraction, is the Attack Speed operand the speed factor over the 1 s base use time, and does the 0.667 s fixed time in the Split header (or the 0.2 s dash charge) bound how often it can be used?",
+    question: "Spiral Strike's Split (456215) sets its hits per bump by an expression of its Attack Speed: 6 − 12 ÷ (Attack Speed + 2), hits 0.05 s apart. Is the result cut to a whole number (floor), rounded, or kept as a fraction, and is the Attack Speed operand the speed factor over the 1 s base use time or the skill's attack rate (1 ÷ its use time)? (The 0.667 s fixed time in the Split header does not bound the use: the client's attack time is traced, 2026-11-29, open question press-rotation-leap-time.)",
     evidence: "provisional",
     current: "Provisional (2026-11-05, decoded from the Split data: damage-timing struct 254911, calculator 395925; opcodes 0 +, 1 −, 2 ×, 3 ÷ from the SS14 expression corpus, e.g. Homing Frost Bolt's casts per second ÷ 1.53): floor(6 − 12 ÷ (factor + 2)) hits per use (2 at 1 attack/s, 3 at 2, 5 from 10 up, never 6), one bump per use (hit rule hitTimeLimit 1 s), at the header's attack-speed-scaled 1 s use time with no floor. Replaces 2.67 × factor hits per use (a 0.667 s dash hitting every 0.25 ÷ factor s), which counted Attack Speed twice: 15 T build Spiral Strike ×0.089, Erika ×0.108.",
     alternatives: [
       { reading: "The count kept as a fraction", effect: "×1.097 on Spiral Strike's hits on the 15 T build (5.48 for 5), ×1.076 on Erika (5.38)" },
       { reading: "The count rounded to nearest", effect: "×1 on both fixtures (5.48 and 5.38 round to 5); ×1.5 at 1.5 attacks/s (2.57: 3 for 2)" },
-      { reading: "One use per 0.667 s at most (the header's fixed time bounds the dash)", effect: "about ×0.07 on Spiral Strike on the 15 T build (1.5 uses/s for 21.2)" }
+      { reading: "The operand is the attack rate, 1 ÷ the client's use time (since 2026-11-29 the two differ: the use time takes Split 456215's extraSpeed 0.25 s and m 0.8, the speed factor does not; the planner keeps the speed factor, a provisional choice)", effect: "4 hits per dash for 5 on the 15 T build (operand 5.14 for 24.06) and on Erika (7.57 for 21.30): ×0.8 on Spiral Strike's hits" }
     ],
     test: "Lv16 Spiral Strike, no gear: count the damage numbers per dash at about 1 and 2 attacks per second (2 and 3 by this reading; the old one gave 2.7 and 5.3), and count dashes in 10 s at high Attack Speed.",
     source: "src/attack-hit-profiles.js Spiral Strike; tools/bin/reverse-engineering/gamedata-2026-10-31/SkillEditor/Split/config_skill_data_456215.bin; master checklist §6 test 110",
@@ -4315,7 +4367,7 @@ export const OPEN_QUESTIONS = Object.freeze([
     alternatives: [{ reading: "A best-case reading for each family (full uptime, every trigger at its cap)", effect: "more damage than the game gives where the fact turns out lower" }],
     test: "One controlled dummy run per family (with and without the item), as listed in the audit document.",
     source: "research/legendaries-chunk12-2026-11-01.md §12",
-    appliesWhen: (ctx) => ctx.hasText(/additional Combo Finisher Damage to an enemy|triggers Shattering|Transcendence|Blur Rating for every|Blur Rating per second|Arena|Notoriety|Renown|windfield|Banquet|Aquarius|Hercules|Scutum|in turn: The Main Skill|Sentries can (?:perform Multistrike|activate Spell Burst)|Demolisher Charge when using Sentry|Wave Interval|Mantra of the Saints|Oracle of the Saints|ignores enemy Fire Resistance|Tangle Critical Strike Rating|inflicts \d+ Affliction to nearby|Legendary enemy units|Damage taken by enemies within \d+m to Lightning|% Blessing Duration|a random Blessing when consuming|simultaneously apply|empty Support Skill slot|initial Multistrike Count for|Life lost by a Synthetic Troop Minion|Consumes all Fervor Rating/i)
+    appliesWhen: (ctx) => ctx.hasText(/additional Combo Finisher Damage to an enemy|triggers Shattering|Transcendence|Blur Rating for every|Blur Rating per second|Arena|Notoriety|Renown|windfield|Banquet|Aquarius|Hercules|Scutum|in turn: The Main Skill|Sentries can (?:perform Multistrike|activate Spell Burst)|Demolisher Charge when using Sentry|Wave Interval|Mantra of the Saints|Oracle of the Saints|ignores enemy Fire Resistance|inflicts \d+ Affliction to nearby|Legendary enemy units|Damage taken by enemies within \d+m to Lightning|% Blessing Duration|a random Blessing when consuming|simultaneously apply|empty Support Skill slot|initial Multistrike Count for|Life lost by a Synthetic Troop Minion|Consumes all Fervor Rating/i)
   },
   // Tick engine prototype (2026-10-31; src/tick-engine.js CAST_OVERSHOOT_RULE). Shown when the engine drives the figure (chunk 15, 2026-11-01).
   {
@@ -5053,6 +5105,19 @@ export const OPEN_QUESTIONS = Object.freeze([
     appliesWhen: (ctx) => ctx.setups.some((setup) => /^Module: |^Summon (?:Machine Guard|Spider Tank|Grim Phantom|Fire Magus|Frost Magus|Thunder Magus|Rock Magus|Erosion Magus)$/.test(setup.name) && (setup.supports || []).some((support) => support && support.enabled !== false))
   },
   {
+    id: "summon-support-target-debuff",
+    title: "A summon's support that debuffs the target on hit: do the Minions' hits inflict it?",
+    question: "Target Projection's \"Inflicts Enhanced Mark when the supported skill hits\" (record 281533728: buff 331 on trigger 1000033 of this skill) socketed in Module: Sand Giant: do the Sand Giants' hits put Enhanced Mark (+15% additional Projectile Damage taken, × Mark Effect) on the dummy? The creator's guide picks the module for it.",
+    evidence: "provisional",
+    current: "Read so since 2026-11-29 (6.6 T Chromatic Shot audit F5; src/summon-support-minion.js censusDetail / targetTaken): a support on a summon reaches its Minion skills (open question summon-support-minion-tags), so the Minions' hits hold the debuff the record puts on the target, held from engagement as the player's own Target Projection (Provisional, the 'Dummy always Marked' switch turns it off); every Projectile hit of the build takes it, the Minions' included. Inferred: that a Minion skill's hit raises the summon's 1000033 'this skill' row. A support's \"+X% additional <Type> Damage taken\" on a summon (targetTaken) was already applied and now badges the same way. Not modeled: the debuff starts at the Minions' first hit (the Sand Giants' at about 2 s) in the windows.",
+    alternatives: [
+      { reading: "A Minion's hit is not the summon skill's hit: no Enhanced Mark from a summon", effect: "×0.87 on the 6.6 T Chromatic Shot and the Gemma Chromatic Shot builds" }
+    ],
+    test: "Socket Target Projection on Module: Sand Giant and watch the dummy's debuff bar for Enhanced Mark while only the Sand Giants attack.",
+    source: "research/build-6t-chromatic-shot-audit-2026-11-29.md F5; config_char_buff 331 (affix 594266176 [15]); record 281533728",
+    appliesWhen: (ctx) => ctx.setups.some((setup) => /^Module: |^Summon /.test(setup.name) && (setup.supports || []).some((support) => support?.name === "Target Projection"))
+  },
+  {
     id: "summon-activation-medium-trigger",
     title: "An Activation Medium on a module or Synthetic Troop summon: what does a triggered summon cast do?",
     question: "The game lets the Activation Mediums support a module and the Synthetic Troop summons (user report 2026-11-09, in game: Module: Trog 2nd General with Activation Medium: Spell Burst in socket 1): the client's install filter reads every tag of the summoned NPC's skill stones, and every Synthetic Troop NPC carries stone 402031 with tag 6400000, one of the Activation Mediums' include groups. When the medium fires (another skill's Spell Burst, a Boss within range, every 0.2 s for Perpetual Motion, …), the summon is cast while its Minions are already out. Does that cast summon another Minion and replace one (restarting its birth skill and cycle), do nothing past the max, or only fire lines that trigger on casting the summon?",
@@ -5538,11 +5603,25 @@ export const OPEN_QUESTIONS = Object.freeze([
     appliesWhen: (ctx) => ctx.setups.some((setup) => (setup.supportAddedTags || []).length > 0 || (setup.supportRemovedTags || []).length > 0)
   },
   {
+    id: "lightchaser-ratio-fraction",
+    title: "Chromatic Shot: Lightchaser: is the main-attribute ratio 0.75% per point?",
+    question: "Record 651717 sets local 0 = p0 100 / \"1/2\" / (p0 = 25) and adds it per point of each main stat to field 20062482 (每点主属性转增伤点数). With \"1/2\" a fraction (as the records' \"1/100\" = 0.01), that is 0.5; the planner reads it as raising the 0.5% per point by half: 0.75% per point. Is that the game's ratio?",
+    evidence: "provisional",
+    current: "Read since 2026-11-29 (6.6 T Chromatic Shot audit F3; src/skill-hit-model.js ratioFactor): 0.5% × (1 + 2 × P1 / 100) per main-stat point, 0.75% at Lightchaser's +25%. The fraction reading of \"1/2\" is the records' own (\"p4 × 1/100 × Max Life\"); how the field's value joins the base 0.5% (as a factor on it) is not traced in the client and rests on the 6.6 T town panel's Base Value: 1 + 0.75% × (487.6 + 193 + 112) = 6.9445, the panel's ×6.94. Before, the planner read ÷ 2: 0.625% (Base Value 5.95).",
+    alternatives: [
+      { reading: "The field's value adds to the per-point ratio in percent (0.5 + 0.5 = 1.0% per point)", effect: "Base Value 8.93 against the panel's 6.94: rejected by the panel" },
+      { reading: "\"1/2\" divides by 2 (0.625% per point, the reading before 2026-11-29)", effect: "×0.857 on the 6.6 T Chromatic Shot and the Gemma Chromatic Shot builds" }
+    ],
+    test: "On a Chromatic Shot build, read the Hero Ranking panel's Additional Damage Bonus › Base Value with and without Lightchaser.",
+    source: "research/build-6t-chromatic-shot-audit-2026-11-29.md F3; raw config_affix_effect 651717 rows 1–3; tests/fixtures/panel-6t-chromatic-shot-2026-11-29.json",
+    appliesWhen: (ctx) => ctx.supports.has("Chromatic Shot: Lightchaser (Magnificent)")
+  },
+  {
     id: "lightchaser-main-stat-rows",
     title: "Chromatic Shot: Lightchaser: does the main-attribute ratio reach other Strength and Dexterity skills?",
     question: "Lightchaser's \"+25% additional damage ratio granted by the supported skill's main attribute\" raises the 0.5%-per-point main-stat bonus. Its Intelligence row is scoped to the supported skill, but its Strength and Dexterity rows name only the main-stat tag. Do other Strength or Dexterity skills of the build take it too?",
     evidence: "game data (partial)",
-    current: "Game data (partial, 2026-11-02): recipe 651717 adds P1 / 100 / 2 per point of Intelligence / Strength / Dexterity to the main-stat damage ratio, so the 0.5% per point becomes 0.5% × (1 + P1 / 100) for each main stat. Provisional: read on the supported skill only, all three stats.",
+    current: "Game data (partial, 2026-11-02; the value re-read 2026-11-29, open question lightchaser-ratio-fraction): recipe 651717 adds P1 / 100 ÷ \"1/2\" (= 2 × P1 / 100) per point of Intelligence / Strength / Dexterity to the main-stat damage ratio, so the 0.5% per point becomes 0.5% × (1 + 2 × P1 / 100) for each main stat. Provisional: read on the supported skill only, all three stats.",
     alternatives: [{ reading: "The Strength and Dexterity rows reach every Strength / Dexterity skill", effect: "the other main-stat skills of the build also take ×1.25 on their Strength / Dexterity bonus" }],
     test: "With Lightchaser on Chromatic Shot, read another Strength skill's damage on the panel with and without the support.",
     source: "game recipe 651717 (config_affix_effect rows 1 to 3); src/skill-hit-model.js",

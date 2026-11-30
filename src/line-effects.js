@@ -274,7 +274,7 @@ export function resolveLineEffects(modifierTexts = [], state = null, { statPool 
       return { body, derivedText, readers: bodyReaders(body) };
     });
     const status = entryStatus(resolved, bodies);
-    const entry = { source: line.source, origin: line.origin, text, condition: split.condition.key, params: split.condition.params, group: resolved.group, active: resolved.active === true, conditionText: resolved.conditionText, provisional: Boolean(resolved.provisional), factor: resolved.factor ?? null, bodies, status };
+    const entry = { source: line.source, origin: line.origin, text, condition: split.condition.key, params: split.condition.params, group: resolved.group, active: resolved.active === true, conditionText: resolved.conditionText, provisional: Boolean(resolved.provisional), factor: resolved.factor ?? null, bodies, status, ...(resolved.consumed ? { consumed: resolved.consumed } : {}) };
     lines.push(entry);
     // A body the owning skill's own ledger reads (Stab In The Back: src/planner.js stabInTheBackLines): no build-wide derived line.
     if (resolved.ownSkillOnly) entry.ownSkillOnly = true;

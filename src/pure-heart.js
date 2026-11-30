@@ -52,7 +52,9 @@ export function attackMobilitySkillNames(setups = []) {
  * @param {boolean} p.nearTarget the Distance choice (true: close to the dummy, inside Nearby)
  * @returns {null|object} null when the build carries no Pure Heart line
  */
-export function resolvePureHeart({ modifierTexts = [], setups = [], mobilityUsed = true, nearTarget = true } = {}) {
+// `pressUsesPerSecond`: the Config tab's Skill use presses of the Attack Mobility skills when none of them is on Auto (user decision
+// 2026-11-29; null = the best case, held at max): each stack its own duration, so min(max, presses/s × duration × stacks per use) held.
+export function resolvePureHeart({ modifierTexts = [], setups = [], mobilityUsed = true, nearTarget = true, pressUsesPerSecond = null } = {}) {
   const lines = modifierTexts.filter((line) => line.origin !== "derived").map((line) => ({ line, kind: pureHeartLineKind(line.text) })).filter((item) => item.kind);
   if (!lines.length) return null;
   const gainSources = lines.filter((item) => item.kind === "gain").map(({ line }) => ({ source: line.source, text: line.text }));
@@ -72,12 +74,13 @@ export function resolvePureHeart({ modifierTexts = [], setups = [], mobilityUsed
     : mobilityUsed === false ? "Mobility Skill used recently is off (condition 'Mobility Skill used recently')"
     : null;
   const active = !reason;
-  const stacks = active ? maxStacks : 0;
+  const pressed = Number.isFinite(pressUsesPerSecond) && pressUsesPerSecond !== null;
+  const stacks = !active ? 0 : pressed ? Math.min(maxStacks, pressUsesPerSecond * durationSeconds * stacksPerUse) : maxStacks;
   const factor = (1 + PURE_HEART_PERCENT_PER_STACK / 100) ** stacks;
   const percent = (factor - 1) * 100;
   const damageApplies = active && nearTarget !== false;
   const damageReason = !active ? reason : nearTarget === false ? `the Distant alternative stands ${DISTANT_STANDING_METERS} m away: the dummy is not Nearby (within ${KEYWORD_RADII_METERS.nearby} m), so Pure Heart's Attack Damage does not reach it` : null;
-  const stackText = `${stacks} stack(s) held (max ${PURE_HEART_BASE_MAX_STACKS}${maxSources.length ? ` + ${maxSources.reduce((sum, item) => sum + item.value, 0)}` : ""}; ${skills.join(", ")} used constantly: user rule 2026-10-14)`;
+  const stackText = `${stacks} stack(s) held (max ${PURE_HEART_BASE_MAX_STACKS}${maxSources.length ? ` + ${maxSources.reduce((sum, item) => sum + item.value, 0)}` : ""}; ${pressed ? `${skills.join(", ")} pressed ${round(pressUsesPerSecond)} times/s as set on the Config tab (Skill use): ${round(durationSeconds)} s × ${round(stacksPerUse)} per use` : `${skills.join(", ")} used constantly: user rule 2026-10-14`})`;
   const hitLines = damageApplies ? [{ source: `Pure Heart (${stacks} stacks; ${gainSources.map((item) => item.source).filter(Boolean).join(", ") || "Azure Gunslinger"})`, text: `+${round(percent)}% additional Attack Damage`, origin: "derived", pureHeart: true }] : [];
   const text = active
     ? `Pure Heart (Azure Gunslinger): ${stackText}; ${damageApplies ? `+5% additional Attack Damage per stack (multiplies) → ×${round(factor, 6)} on attack hits against the Nearby dummy (not ailments: Attack is a hit-event tag)` : damageReason}; the extra-stack chance and duration change nothing at held max stacks.`

@@ -18,7 +18,9 @@ const round = (value) => Math.round(value * 10000) / 10000;
  * @param {(setup: object) => number} p.cooldownFor the setup's base cooldown in seconds (0 = none)
  * @returns {{ lines: object[], entries: object[] }}
  */
-export function resolvePeriodicBurst({ setups = [], activeNames = new Set(), mobilitySkillUsed = true, cooldownFor = () => 0 } = {}) {
+// `pressIntervalFor(setup)`: the Config tab's "every N s" Skill use choice for that setup (user decision 2026-11-29; 0 = Auto), the stack
+// coming every max(6 s, cooldown, N) then.
+export function resolvePeriodicBurst({ setups = [], activeNames = new Set(), mobilitySkillUsed = true, cooldownFor = () => 0, pressIntervalFor = () => 0 } = {}) {
   const lines = [], entries = [];
   for (const setup of setups) {
     if (setup.enabled === false || !activeNames.has(setup.name) || !(setup.tags || []).includes("Mobility")) continue;
@@ -30,11 +32,12 @@ export function resolvePeriodicBurst({ setups = [], activeNames = new Set(), mob
     const cooldownFactor = Math.max(1e-9, 1 + cooldownLines.filter((line) => !line.additional).reduce((sum, line) => sum + line.value, 0) / 100) * cooldownLines.filter((line) => line.additional).reduce((product, line) => product * (1 + line.value / 100), 1);
     const baseCooldown = Math.max(0, Number(cooldownFor(setup)) || 0);
     const cooldownSeconds = baseCooldown / cooldownFactor;
-    const periodSeconds = Math.max(speed.everySeconds, cooldownSeconds);
+    const pressSeconds = Math.max(0, Number(pressIntervalFor(setup)) || 0);
+    const periodSeconds = Math.max(speed.everySeconds, cooldownSeconds, pressSeconds);
     const uptime = periodSeconds > 0 ? Math.min(1, durationSeconds / periodSeconds) : 0;
     const value = round(speed.value * uptime);
     const active = mobilitySkillUsed && value > 0;
-    const text = `${setup.name}: Periodic Burst +${speed.value}% Attack and Cast Speed for ${durationSeconds} s, a stack every max(${speed.everySeconds} s, cooldown ${round(cooldownSeconds)} s) = ${round(periodSeconds)} s → uptime ${round(uptime)} = +${value}% Attack and Cast Speed on average for every skill (${setup.name} used whenever its cooldown allows: user rule 2026-10-14; provisional)`;
+    const text = `${setup.name}: Periodic Burst +${speed.value}% Attack and Cast Speed for ${durationSeconds} s, a stack every max(${speed.everySeconds} s, cooldown ${round(cooldownSeconds)} s)${pressSeconds > 0 ? `, pressed every ${round(pressSeconds)} s (set on the Config tab, Skill use)` : ""} = ${round(periodSeconds)} s → uptime ${round(uptime)} = +${value}% Attack and Cast Speed on average for every skill (${setup.name} used whenever its cooldown allows: user rule 2026-10-14; provisional)`;
     // level: the support's effective level the speed was read at (buff 16201's level map, src/support-effects.js JOINED_BUFF_LINES), so the
     // held buff's record write (src/unit-buff-set.js putTimedOwnBuffs → heldBuffWrites) reads the same level.
     entries.push({ setupKey: setup.setupKey, skill: setup.name, value: active ? value : 0, uptime: round(uptime), ...(Number.isFinite(speed.level) ? { level: speed.level } : {}), periodSeconds: round(periodSeconds), durationSeconds, active, text: active ? text : `${setup.name}: Periodic Burst inactive (${mobilitySkillUsed ? "no buff duration read" : "Mobility Skill used recently is switched off"})` });

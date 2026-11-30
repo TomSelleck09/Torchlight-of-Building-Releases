@@ -193,13 +193,15 @@ export function skillTagsWithSupportChanges(tags = [], setup = null) {
 /**
  * The game tag ids a setup's own events carry (wiring audit W2 gap 1, 2026-11-03): its skill-stone tags (src/data/skills/
  * support-eligibility-ss13.generated.js; catalog tags for a skill with no linked stone), the stone-filter tags its supports add or remove
- * (setup.supportAddedTags / supportRemovedTags) and Main Skill 6020000 for the Main Skill. A trigger row's `mine` / `notMine` tags are
+ * (setup.supportAddedTags / supportRemovedTags) and Main Skill 6020000 for the Main Skill (`mainSkill`: the planner's Main Skill, board
+ * Active slot 1, src/skill-board-slots.js boardMainSkill; without it, direct calls, the "main" role stands). A trigger row's `mine` / `notMine` tags are
  * checked against this set (src/trigger-rows.js rowTagsFit), not against a hand-picked subset of tag names.
  */
-export function setupEventTagIds(setup, tags = []) {
+export function setupEventTagIds(setup, tags = [], { mainSkill = null } = {}) {
   const ids = skillGameTagIds({ name: setup?.name, tags: tags.length ? tags : setup?.tags || [], role: setup?.role, effects: setup?.effects }, setup?.supportAddedTags || []);
   for (const name of setup?.supportRemovedTags || []) { const id = CATALOG_TAG_GAME_IDS[name]; if (id) ids.delete(id); }
-  if (setup?.role === "main") ids.add(6020000);
+  if (mainSkill ?? setup?.role === "main") ids.add(6020000);
+  else if (mainSkill === false) ids.delete(6020000);
   return ids;
 }
 

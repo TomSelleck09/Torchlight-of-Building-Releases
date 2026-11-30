@@ -12,7 +12,7 @@ export const automaticCombatConditionIds = Object.freeze([
 // Config tab "Set all to best case" (user 2026-10-30): the Best case switch on, every condition and assumption switch at its
 // default (choice pins and stored "off"s gone), and the Advanced values back to the planner's defaults (Aim uptime Auto, the
 // derived Scorch stacks and Well-Fought Battle stacks).
-const BEST_CASE_VALUE_KEYS = Object.freeze(["afflictionAverage", "afflictionPeak", "targetFireResistancePercent", "aimUptimePercent", "auraAffectedAllies", "idyllStacks", "extraMaxChanneledStacks", "extraInitialChanneledStacks", "firesAllureScorchStacks", "aimBattleStacks", "projectileHits"]);
+const BEST_CASE_VALUE_KEYS = Object.freeze(["afflictionAverage", "afflictionPeak", "targetFireResistancePercent", "aimUptimePercent", "auraAffectedAllies", "idyllStacks", "extraMaxChanneledStacks", "extraInitialChanneledStacks", "firesAllureScorchStacks", "aimBattleStacks", "projectileHits", "skillUse"]);
 // Config fields removed from the Advanced section (user-approved cleanup 2026-11-12): their keys stay valid in saves and codes, but
 // the calculation reads the default, so a value saved before the cleanup cannot keep applying with no way to reset it. Peak
 // Affliction (read by nothing that reaches a figure), Target Fire Resistance (the Lv.85 dummy's 30%), manual Aim uptime (the derived

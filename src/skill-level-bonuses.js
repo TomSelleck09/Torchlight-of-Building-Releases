@@ -111,9 +111,12 @@ export function derivedLevelLine(text, skill, facts) {
 // (TLI_HIT_PATH=text restores it).
 // Memo (planner performance 2026-11-08): keyed on everything levelDetailUncached reads (the path mode, the installed recipe table,
 // the line's origin, source and text, the skill's role, tags and active-slot Magus flag); each call gets a fresh copy.
+// The key's parts that do not depend on the line (the path mode, the recipe table, the skill's own fields) are read once per walk
+// (`keyParts`, levelKeyParts; planner performance 2026-11-29): the same key, built with one path-mode read instead of one per line.
 const levelDetailCache = new Map();
-function levelDetail(text, skill, origin, source) {
-  const key = [hitPathMode(), recipeDataVersion(), origin ?? "\u0002", source ?? "\u0002", String(text ?? ""), skill.role ?? "\u0002", skill.isMainSkill == null ? 2 : skill.isMainSkill ? 1 : 0, skill.activeSlotMagus === true ? 1 : 0, (skill.tags || []).join("\u0002")].join("\u0001");
+const levelKeyParts = (skill) => ({ head: `${hitPathMode()}\u0001${recipeDataVersion()}`, tail: [skill.role ?? "\u0002", skill.isMainSkill == null ? 2 : skill.isMainSkill ? 1 : 0, skill.activeSlotMagus === true ? 1 : 0, (skill.tags || []).join("\u0002")].join("\u0001") });
+function levelDetail(text, skill, origin, source, keyParts = levelKeyParts(skill)) {
+  const key = `${keyParts.head}\u0001${origin ?? "\u0002"}\u0001${source ?? "\u0002"}\u0001${String(text ?? "")}\u0001${keyParts.tail}`;
   let hit = levelDetailCache.get(key);
   if (!hit) {
     hit = levelDetailUncached(text, skill, origin, source);
@@ -168,6 +171,7 @@ export function skillLevelCandidates(sources) {
  * slots and the level facts, read at the call. */
 export function skillLevelFromCandidates(skill, candidates, sources) {
   const contributions = [];
+  const keyParts = levelKeyParts(skill);
   const add = (text, name, multiplier = 1, origin = "gear") => {
     const empty = emptySlotLevelLine(text);
     if (empty) {
@@ -181,7 +185,7 @@ export function skillLevelFromCandidates(skill, candidates, sources) {
       if (derived.levels) contributions.push({ name, text, levels: derived.levels, provisional: derived.note });
       return;
     }
-    const detail = levelDetail(text, skill, origin, name);
+    const detail = levelDetail(text, skill, origin, name, keyParts);
     const levels = Math.trunc(detail.total * multiplier);
     // Shown in the level breakdown with the rule that lets an active-slot Magus take it.
     if (levels) contributions.push({ name: detail.activeSlot ? `${name} · ${ACTIVE_SLOT_MAGUS_LEVEL_NOTE}` : name, text, levels, ...(detail.activeSlot ? { activeSlotMagus: true } : {}) });

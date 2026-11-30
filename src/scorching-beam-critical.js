@@ -51,7 +51,10 @@ const SCOPED_CRIT_DAMAGE = /^\+(\d+(?:\.\d+)?)% (Spell|Fire Skill) Critical Stri
 // Rating", "+65% Cold Skill Critical Strike Damage", "+15% Projectile Critical Strike Damage"), from every origin: they reach the
 // hits of a skill carrying every tag the scope names. (Spell / Fire Skill keep the origin-limited reader above.)
 // "Fire Spell" (Fiery Oath, chunk 12; game record 261970880: attr 4802 flat on the tags Spell 6001100 and Fire 6001030 together).
-const TAG_SCOPE = "(Projectile|Ranged|Melee|Area|Attack Projectile Skill|Ranged Attack|Melee Attack|Physical Skill|Cold Skill|Lightning Skill|Erosion Skill|Fire Spell)";
+// "Tangle" (Old Grudge, record 1378893: attr 4802 mod 1 on tag 6400008, the tag the Tangle trigger routine puts on a Tangle's casts;
+// research/use-events-rea-2026-11-04.md §1): it reaches a Tangle-fired cast, whose crit main carries TANGLE_CAST_TAG
+// (src/tangle-model.js tangleCastCritMain).
+const TAG_SCOPE = "(Projectile|Ranged|Melee|Area|Attack Projectile Skill|Ranged Attack|Melee Attack|Physical Skill|Cold Skill|Lightning Skill|Erosion Skill|Fire Spell|Tangle)";
 const TAGGED_CRIT = [
   [new RegExp(`^\\+(\\d+(?:\\.\\d+)?)% ${TAG_SCOPE} Critical Strike (Rating|Damage)$`, "i"), (m) => ({ value: Number(m[1]), scope: m[2], kind: m[3].toLowerCase() === "rating" ? "ratingPercent" : "damage" })],
   [new RegExp(`^\\+(\\d+(?:\\.\\d+)?)% Critical Strike (Rating|Damage) for ${TAG_SCOPE} Skills$`, "i"), (m) => ({ value: Number(m[1]), scope: m[3], kind: m[2].toLowerCase() === "rating" ? "ratingPercent" : "damage" })],

@@ -440,8 +440,14 @@ export function skillHitDotComponents(profile) {
 /** Use timing for the profile: game Split data first, the reference data fallback otherwise. */
 export function skillHitTiming(profile) {
   const timing = profile.timing;
-  if (timing && Number.isFinite(timing.useTime)) return { useTimeSeconds: timing.useTime, speedType: timing.speedType, cooldownSeconds: timing.cooldown || 0, charges: timing.cdTimes || 0, source: profile.sources.timing, refdataCastSeconds: Number(String(skillProgressionSs13[profile.name]?.stats?.["cast speed"] || "").replace(/[^\d.]/g, "")) || null, agreesWithRefdata: timing.checks?.cast === "agree" };
+  // The header's speed shape (extraSpeed, speedMoreEffect, a support-selected Split's in speedVariants): src/skill-hit-model.js clientUseTime.
+  if (timing && Number.isFinite(timing.useTime)) return { useTimeSeconds: timing.useTime, speedType: timing.speedType, cooldownSeconds: timing.cooldown || 0, charges: timing.cdTimes || 0, source: profile.sources.timing, refdataCastSeconds: Number(String(skillProgressionSs13[profile.name]?.stats?.["cast speed"] || "").replace(/[^\d.]/g, "")) || null, agreesWithRefdata: timing.checks?.cast === "agree",
+    ...(timing.extraSpeed || timing.speedMoreEffect !== undefined ? { splitId: timing.splitId, extraSpeed: timing.extraSpeed ?? 0, speedMoreEffect: timing.speedMoreEffect ?? 1 } : {}), ...(timing.speedVariants ? { speedVariants: timing.speedVariants, splitId: timing.splitId } : {}) };
   const fallback = profile.timingFallback;
-  if (fallback) return { useTimeSeconds: fallback.useTime, speedType: fallback.speedType, cooldownSeconds: fallback.cooldown || 0, charges: fallback.cdTimes || 0, source: fallback.source, refdataCastSeconds: fallback.useTime, agreesWithRefdata: true };
+  // The fallback keeps the skill's own Split's speed shape when its stone links one (Swift Shadow Raid, Split 367964: 0.25 / 0.8; its use time
+  // is the attack's 1 s ÷ weapon speed, the client's T0 for an attack, so the shape applies as is).
+  const linked = skillTimingSs13[profile.name];
+  const shape = linked && (linked.extraSpeed || linked.speedMoreEffect !== undefined) && fallback?.speedType === linked.speedType ? { splitId: linked.splitId, extraSpeed: linked.extraSpeed ?? 0, speedMoreEffect: linked.speedMoreEffect ?? 1 } : {};
+  if (fallback) return { useTimeSeconds: fallback.useTime, speedType: fallback.speedType, cooldownSeconds: fallback.cooldown || 0, charges: fallback.cdTimes || 0, source: fallback.source, refdataCastSeconds: fallback.useTime, agreesWithRefdata: true, ...shape };
   return null;
 }

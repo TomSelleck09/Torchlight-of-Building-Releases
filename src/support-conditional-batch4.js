@@ -341,7 +341,9 @@ function skillAreaState(full, state, hitsRate = null, steepShare = null) {
   const sheet = Number(state.skillAreaPercent) || 0;
   const supportIncreased = lineValue(texts, SUPPORT_AREA);
   const own = ownSkillAreaBuff(full, state, hitsRate, steepShare);
-  const combat = [...(state.combatSkillArea || []).filter((item) => item.value), ...(own?.value ? [own] : [])];
+  // An item with `tags` (the follower's Raging Warcry: its record writes on the Attack tag) reaches only a skill carrying every one of them.
+  const admits = (item) => !item.tags?.length || item.tags.every((tag) => full.tags?.has?.(tag));
+  const combat = [...(state.combatSkillArea || []).filter((item) => item.value && admits(item)), ...(own?.value ? [own] : [])];
   const combatIncreased = combat.reduce((sum, item) => sum + item.value, 0);
   const additional = texts.flatMap((text) => { const match = String(text).match(SUPPORT_AREA_ADDITIONAL); return match ? [num(match[1])] : []; });
   // The own buff's per-stack additional Skill Area (Sweep, 3 T Berserking audit G3): its own write, so its own factor.
@@ -353,7 +355,7 @@ function skillAreaState(full, state, hitsRate = null, steepShare = null) {
   const increased = sheet + supportIncreased + combatIncreased;
   const additionalProduct = additional.reduce((product, value) => product * (1 + value / 100), 1);
   const total = ((1 + increased / 100) * additionalProduct - 1) * 100;
-  return { sheet, supportIncreased, combat, combatIncreased, increased, additional, own, ownAdditional, additionalSum: additional.reduce((a, b) => a + b, 0), additionalCombined: (additionalProduct - 1) * 100, total };
+  return { sheet, supportIncreased, combat, scheduled: combat.filter((item) => item.schedule), combatIncreased, increased, additional, own, ownAdditional, additionalSum: additional.reduce((a, b) => a + b, 0), additionalCombined: (additionalProduct - 1) * 100, total };
 }
 const combatAreaText = (area) => area.combat.length ? ` + combat ${area.combat.map((item) => `${round(item.value)}% (${item.text || item.source})`).join(" + ")}` : "";
 // Own-buff stacks: at their cap with own buffs built before engaging; else the 20 s window's average of a linear build from 0 at
@@ -523,6 +525,8 @@ export function resolveBatch4Condition(clause, full, siblings = [], setupKey = n
         // The rows' ledger values (`increasedRow`, `additionalRow`: the two lines share source and text) and the skill's own buff in the pools, so the
         // tick loop can read them at the stacks held on each tick (src/tick-layers.js ownAreaStacksReaders; 3 T Berserking, 2026-11-24).
         increasedRow: p * area.increased > 0 ? round(p * area.increased) : null, additionalRow: p * area.additionalCombined > 0 ? round(p * area.additionalCombined) : null,
+        // The follower's scheduled Skill Area items (their time average is in increasedPercent; the loop reads full × the schedule's level).
+        ...(area.scheduled?.length ? { scheduled: area.scheduled.map((item) => ({ source: item.source, value: item.value, full: item.full, schedule: item.schedule })) } : {}),
         ...(area.own?.buff && area.own.gains?.length ? { own: { buff: area.own.buff, cap: area.own.cap, stacks: area.own.stacks, seconds: area.own.seconds, perStackIncreasedPercent: area.own.perStackPercent, perStackAdditionalPercents: (area.ownAdditional || []).map((item) => item.perStack), gains: area.own.gains } } : {}) } });
     }
     case "linksBelowMax": {

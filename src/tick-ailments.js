@@ -16,7 +16,7 @@
 // - A Reap: one per source, on its own timer, base time and Reaping Recovery Speed from the inputs, so the engine's whole-tick rule replaces
 //   the planner's continuous Reap timing on the recount (the Reap toggle is gone since chunk 15). Each DoT it settles at the seconds and settle scale the recount reads. A source with a DoT that is not on
 //   the loop stays averaged, whole. Ill Omen is a series made from the DoT and Reap series when the run ends.
-import { expectedStrongestStacks } from "./ailment-model.js";
+import { strongestStacksEvaluator } from "./ailment-model.js";
 import { heldAttempt, heldExpire, heldGroup, heldRemove, heldStoreLevels, newHeldState } from "./held-ailment-store.js";
 import { wholePercentRoll } from "./whole-percent-roll.js";
 import { turbulenceSeries } from "./youga-spacetime.js";
@@ -272,9 +272,11 @@ function retainedOverStreams(planner, ailment, streams) {
   const rolls = streamRolls(planner, ailment, streams);
   const stackLimit = own ? own.stackLimit : ignite.maximumActiveStacks ?? 1, stacksPerApplication = own ? own.stacksPerApplication ?? 1 : ignite.stacksPerApplication ?? 1;
   const cap = ailment.retainedBase.length - 1, memo = new Map();
+  // expectedStrongestStacks prepared once for these rolls (bit-identical; it keeps each roll's grid and heads across the count tuples).
+  const evaluate = strongestStacksEvaluator({ stackLimit, stacksPerApplication, rolls });
   return (counts) => {
     const held = streams.map((_, index) => Math.min(cap, Math.round(counts[index] || 0))), key = held.join(",");
-    if (!memo.has(key)) memo.set(key, expectedStrongestStacks({ stackLimit, stacksPerApplication, streams: rolls.map((roll, index) => ({ ...roll, attempts: held[index] })) }));
+    if (!memo.has(key)) memo.set(key, evaluate(held));
     return memo.get(key);
   };
 }

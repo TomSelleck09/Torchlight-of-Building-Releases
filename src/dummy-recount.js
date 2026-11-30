@@ -193,26 +193,42 @@ class SharedTimerChain {
       if (ready) { fireProb += succeeded; fireBase += succeeded * retained[1]; }
     }
     const maxN = Math.min(N, this.u);
+    // The row offsets and 1 − chance are hoisted out of the n loop (planner performance 2026-11-29): the same cells, values and order.
+    const current = this.current;
     for (let k = 0; k < this.K; k++) {
       if (!(this.groupActive[k] > 0)) continue;
       const end = this.useAt(this.u - k) + this.ailment.duration;
       const still = time < end - EPS;
       const chance = still ? chanceActive : chanceInactive;
+      const keep = 1 - chance;
       for (let r = 0; r < R; r++) {
         const decremented = r > 0 ? r - 1 : 0;
         const ready = joint && r === 0;
         const successR = ready ? fireR : decremented;
         const rowStart = this.index(k, r, 0);
-        for (let n = 1; n <= maxN; n++) {
-          const mass = this.current[rowStart + n];
-          if (!(mass > 0)) continue;
-          if (still) next[this.index(k + 1, decremented, n)] += mass * (1 - chance);
-          else inactiveNext[decremented] += mass * (1 - chance);
-          const after = still ? Math.min(N, n + 1) : 1;
-          const succeeded = mass * chance;
-          next[this.index(0, successR, after)] += succeeded;
-          successProb += succeeded; successBase += succeeded * retained[after];
-          if (ready) { fireProb += succeeded; fireBase += succeeded * retained[after]; }
+        const successRow = this.index(0, successR, 0);
+        if (still) {
+          const keepRow = this.index(k + 1, decremented, 0);
+          for (let n = 1; n <= maxN; n++) {
+            const mass = current[rowStart + n];
+            if (!(mass > 0)) continue;
+            next[keepRow + n] += mass * keep;
+            const after = Math.min(N, n + 1);
+            const succeeded = mass * chance;
+            next[successRow + after] += succeeded;
+            successProb += succeeded; successBase += succeeded * retained[after];
+            if (ready) { fireProb += succeeded; fireBase += succeeded * retained[after]; }
+          }
+        } else {
+          for (let n = 1; n <= maxN; n++) {
+            const mass = current[rowStart + n];
+            if (!(mass > 0)) continue;
+            inactiveNext[decremented] += mass * keep;
+            const succeeded = mass * chance;
+            next[successRow + 1] += succeeded;
+            successProb += succeeded; successBase += succeeded * retained[1];
+            if (ready) { fireProb += succeeded; fireBase += succeeded * retained[1]; }
+          }
         }
       }
     }
@@ -226,15 +242,24 @@ class SharedTimerChain {
   regroup() {
     const { N, R, retained, scorch } = this;
     const maxN = Math.min(N, this.u);
+    const current = this.current;
     for (let k = 0; k < this.K; k++) {
       let base = 0, active = 0, frac = 0;
       for (let r = 0; r < R; r++) {
         const rowStart = this.index(k, r, 0);
-        for (let n = 1; n <= maxN; n++) {
-          const mass = this.current[rowStart + n];
-          if (!(mass > 0)) continue;
-          base += mass * retained[n]; active += mass;
-          if (scorch) frac += mass * scorch[n];
+        if (scorch) {
+          for (let n = 1; n <= maxN; n++) {
+            const mass = current[rowStart + n];
+            if (!(mass > 0)) continue;
+            base += mass * retained[n]; active += mass;
+            frac += mass * scorch[n];
+          }
+        } else {
+          for (let n = 1; n <= maxN; n++) {
+            const mass = current[rowStart + n];
+            if (!(mass > 0)) continue;
+            base += mass * retained[n]; active += mass;
+          }
         }
       }
       this.groupBase[k] = base; this.groupActive[k] = active; this.groupScorch[k] = frac;

@@ -2,6 +2,29 @@ import { enemyBuffSet } from "./unit-buff-set.js";
 import { normalizePercentageText } from "./percentage-text.js";
 import { curseTakenEffect, DEDICATED_CURSE_MODELS, NO_DUMMY_EFFECT_CURSES } from "./curse-effects.js";
 import { isTowerSequenceLine } from "./gear-unique-modules.js";
+import { loadAffixRecipes, interpretLine, lineGameIds } from "./recipe-interpreter.js";
+
+let RECIPES = null;
+try { RECIPES = (await loadAffixRecipes())?.AFFIX_RECIPES || null; } catch { RECIPES = null; }
+
+// Whether an item's (or any record's) node-2320 cast waits for the cast skill's own cooldown (6.6 T Chromatic Shot audit F4,
+// 2026-11-29). Node 2320 carries `checkCD`: true on 49 rows (Preparation's 80629904, the Main Skill retriggers, Golden Touch …), false on
+// the item triggers (the boots' and Illusory Chimera's Aim 39246804, Black Hole 35981324, the chance pairs 607440 / 933011, Fearless Warcry
+// 2113 …; raw config_affix_effect rows: an explicit false, which the generated table drops). Read: a cast with checkCD false does not wait
+// for the cast skill's cooldown, so the item's own gate (its Interval, its chance and Cooldown) sets the cadence (inferred from the field
+// name; open question item-trigger-check-cooldown). true when every node-2320 row of the line's record checks the cooldown, false when none
+// does, null when the line resolves to no record or the record has no node 2320 (the cap stays).
+const castRowsOf = (id) => (RECIPES?.[id]?.r || []).flatMap((row) => (row.e || []).filter((effect) => effect.n === 2320));
+export function itemTriggerChecksCooldown(line) {
+  if (!line || !RECIPES) return null;
+  const ids = [...(lineGameIds(line)?.ids || [])];
+  if (!ids.length) { const chosen = interpretLine(line.text, { line, origin: line.origin ?? null })?.chosen?.id; if (chosen != null) ids.push(chosen); }
+  const rows = ids.flatMap((id) => castRowsOf(id));
+  if (!rows.length) return null;
+  if (rows.every((effect) => effect.p?.checkCD)) return true;
+  if (rows.every((effect) => !effect.p?.checkCD)) return false;
+  return null;
+}
 
 // The level of a skill an item or a support triggers (user decision 2026-11-16, replacing the 2026-10-27 reading "a 'Triggers Lv. N …'
 // skill stays at the item's level"): it starts at the printed level and takes the build's skill level lines like any skill of yours: All

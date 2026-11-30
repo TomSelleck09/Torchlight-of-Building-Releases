@@ -18,6 +18,16 @@ export function skillBoardRows(setups, savedSlots, tab = "skills", { traitGrants
   return rows;
 }
 
+// The Main Skill (game manual rule 1001000722: the Active skill in slot 1; SS14 client: tag 6020000 is given by slot at equip,
+// FUN_141e043e0 / FUN_141e156c0, the slot number at +0x18 inferred, and on casts referencing slot 1, FUN_142405310; no stored flag):
+// board Active slot 1 as the board shows it (`{ traitGrants: true }`, so an item-granted Main Skill replacement holds it). An empty
+// slot 1, or a setup that keeps its row but is off for the calculation (`enabled: false`: a slot-inactive Spirit Magus), means no Main
+// Skill (inferred; open question `main-skill-slot-one`). Every Main / Non-Main reader takes this one pick.
+export function boardMainSkill(setups, savedSlots) {
+  const row = skillBoardRows((setups || []).filter((setup) => setup && setup.role !== "support"), savedSlots, "skills", { traitGrants: true })[0] || null;
+  return row && row.enabled !== false ? row : null;
+}
+
 function userBoardRows(setups, savedSlots, tab, count) {
   // A setup set aside by a board rule (`slotInactive`: src/magus-active-slot.js, a second copy of a Spirit Magus)
   // keeps its row too; setupBoardTab puts an Iris active-slot Magus (`boardTab: "skills"`) on the skills tab.

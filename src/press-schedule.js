@@ -24,9 +24,11 @@
 //   - not needed: a skill nothing on the dummy needs (a Mobility skill no line reads, a restoring Elixir, a buff skill whose buff is
 //     inactive or read by nothing: the skill badge's rule, src/skill-coverage.js idleBuffReason; an inactive damage source): never pressed.
 // A press costs the skill's use time (a hit model's effective use time, whether the hit deals damage or not; else the Split header's, Cast Speed-scaled when its speed type
-// is Cast Speed), or a leap's fixed time when longer. The Main Skill keeps 1 − Σ press time ÷ interval of its action time: a cast or
+// is Cast Speed; the hit model's is the client's form, src/skill-hit-model.js clientUseTimeRatio, so a leap's header fixed time is not a press
+// floor). The Main Skill keeps 1 − Σ press time ÷ interval of its action time: a cast or
 // channel Main Skill (a beam, a channeled DoT) loses it, a cooldown- or Terra-bound one keeps its rate while its casts fit, and one you
 // do not cast (Clockwork Core-, Tangle-, Wind Rhythm-, Activation Medium- or item-triggered) loses nothing (src/planner.js pressInputs.main).
+import { activationMediumUsesSkill } from "./activation-medium-use.js";
 import { buffTiming } from "./empower-buffs.js";
 import { skillTimingSs13 } from "./data/skills/skill-timing-ss13.generated.js";
 import { setupBoardTab } from "./magus-active-slot.js";
@@ -38,9 +40,10 @@ export const PRESS_SWITCH = "castOtherSkills";
 export const PRESS_SWITCH_LABEL = "Cast other active skills on the dummy";
 export const PRESS_SWITCH_HELP = "Other active skills on your skill bar are pressed during the fight and take casting time from your Main Skill. Off: their effects count without costing any time.";
 
-// A leap Split's header fixed time (`onceFixedTime`), read as a floor on one press of the skill (provisional, open question
-// press-rotation-leap-time: how the client adds it to the use time is not traced). Groundshaker with Wrathful Vault: Splits 189074 / 895434, 0.406 s.
-export const LEAP_FIXED_SECONDS = Object.freeze({ "Groundshaker: Wrathful Vault (Noble)": 0.406 });
+// A Split header's fixed time (`onceFixedTime`; Groundshaker with Wrathful Vault, Splits 189074 / 895434: 0.406 s) is not a press time: the
+// SS14 client (CAtkSpeedUtils.cpp 0x141f50e60, SkillTimer 0x1423dc810; REA 2026-11-29) uses it only to rescale the montage, and the use time
+// is the client's attack time (src/skill-hit-model.js clientUseTimeRatio). Inferred: the player acts again when that timeline ends (open
+// question press-rotation-leap-time). The old max(use time, 0.406 s) press rule is gone.
 // The curses' base duration: 5 s by their Splits (chunk 9).
 export const CURSE_SECONDS = 5;
 const RECENTLY_SECONDS = 4;
@@ -75,6 +78,73 @@ function untriggeredKind(inputs, setup, trigger) {
 
 /** The support or Tangle that triggers a setup, read before its hit model runs (no hit-model trigger), or null. */
 export function setupTrigger(setup, tangleKeys = new Set()) { return triggerOf(setup, null, tangleKeys); }
+/**
+ * The support or Tangle that makes the setup's uses triggered uses (trigger 1000060, not 1000074), or null. An Activation Medium worded
+ * "Automatically (and continuously) cast / use(s) the supported skill" (src/activation-medium-use.js: Motionless, Still Attack, Root Attack)
+ * uses the skill: its casts are your own uses (1000074), so it is no trigger here, though the rotation takes no press time for it.
+ */
+export function useTrigger(setup, tangleKeys = new Set()) {
+  const trigger = triggerOf(setup, null, tangleKeys);
+  return trigger && activationMediumUsesSkill(trigger) ? null : trigger;
+}
+
+// Config → "Skill use" (user decision 2026-11-29: "skills you use yourself, so nothing automated"): per skill the user can replace the
+// rotation's press cadence with "every N s" or "never". State combat.skillUse[setupKey] = { mode: "never" } | { mode: "every", seconds: N },
+// absent = Auto (the rotation's own cadence). A row is a skill the press rotation decides: an enabled skill-board setup you press yourself
+// (not the Main Skill, not triggered by an Activation Medium, Preparation, Clockwork Core, a Tangle or a hit model's own trigger, not a hero
+// trait's Trait Skill, not an item-triggered copy), not an Aura, a summon, a Minion skill or a passive, and not a buff skill whose uptime its
+// own model sets (Curse, Elixir, Aim and the other Empowers, Warcry, Defensive: their models do not read the press cadence yet, so a row there
+// would move only the press time). A Mobility skill always qualifies; another skill only with a modeled hit or damage over time, which follows
+// the cadence.
+export const SKILL_USE_MIN_SECONDS = 0.1, SKILL_USE_MAX_SECONDS = 600;
+const SKILL_USE_EXCLUDED_TAGS = ["Aura", "Passive", "Summon", "Spirit Magus", "Synthetic Troop", "Minion", "Curse", "Elixir", "Empower", "Warcry", "Defensive"];
+/** The saved choice for one setup, normalised (seconds clamped to 0.1–600 s), or null for Auto. */
+export function skillUseChoice(saved) {
+  if (!saved || typeof saved !== "object") return null;
+  if (saved.mode === "never") return { mode: "never" };
+  if (saved.mode === "every") {
+    const seconds = Number(saved.seconds);
+    if (!Number.isFinite(seconds)) return null;
+    return { mode: "every", seconds: Math.min(SKILL_USE_MAX_SECONDS, Math.max(SKILL_USE_MIN_SECONDS, seconds)) };
+  }
+  return null;
+}
+/** Whether a setup can take a Skill use choice, from the setup alone (the hit pass's trigger is checked by the entry). */
+export function skillUseSetupEligible(setup, { mainKey = null, tangleKeys = new Set() } = {}) {
+  if (!setup || setup.enabled === false || setup.role === "support" || setup.role === "aura" || setupBoardTab(setup) !== "skills") return false;
+  const key = String(setup.setupKey || "");
+  if (!key || setup.setupKey === mainKey || key.startsWith("trait:") || key.startsWith("item-trigger") || setup.itemGranted) return false;
+  if (setup.name === "Aim" || SKILL_USE_EXCLUDED_TAGS.some((tag) => hasTag(setup, tag))) return false;
+  return !triggerOf(setup, null, tangleKeys);
+}
+/** Whether a press-rotation entry gets a Skill use row: its setup qualifies, the rotation decides it, and a non-Mobility skill deals damage. */
+export function skillUseEntryEligible(setup, entry, { mainKey = null, hasDamage = false } = {}) {
+  if (!entry || !skillUseSetupEligible(setup, { mainKey })) return false;
+  if (entry.userSet) return hasTag(setup, "Mobility") || hasDamage;
+  if (entry.kind === "triggered" || entry.kind === "held") return false;
+  if (hasTag(setup, "Mobility")) return true;
+  return hasDamage && (entry.kind === "pressed" || entry.kind === "split");
+}
+/**
+ * The user's Skill use choices that apply to this build (planner side): `byKey` setupKey → choice, `never` / `every` the keys, `names`.
+ * Choices for a setup that no longer qualifies (it became the Main Skill, gained a trigger, left the board) are ignored, not removed.
+ */
+export function resolveSkillUse(saved, setups = [], { mainKey = null, tangleKeys = new Set(), cooldownFor = () => 0 } = {}) {
+  const byKey = new Map(), never = new Set(), every = new Map();
+  for (const [key, raw] of Object.entries(saved && typeof saved === "object" ? saved : {})) {
+    const choice = skillUseChoice(raw);
+    const setup = choice && setups.find((item) => item?.setupKey === key);
+    if (!setup || !skillUseSetupEligible(setup, { mainKey, tangleKeys })) continue;
+    byKey.set(key, { ...choice, name: setup.name, mobility: hasTag(setup, "Mobility"), attackMobility: hasTag(setup, "Mobility") && hasTag(setup, "Attack") });
+    if (choice.mode === "never") never.add(key); else every.set(key, Math.max(choice.seconds, Number(cooldownFor(setup)) || 0));
+  }
+  return { byKey, never, every, any: byKey.size > 0 };
+}
+/** Text for one choice, for the recount assumptions and the reasons. */
+export function skillUseText(name, choice) {
+  return choice.mode === "never" ? `${name}: set to Never on the Config tab (Skill use): not pressed, its own hits and damage over time deal nothing, and the windows only it renews are off`
+    : `${name}: set to every ${round(choice.seconds)} s on the Config tab (Skill use)`;
+}
 
 /**
  * The buff windows a Mobility skill that is not the Main Skill feeds (user decision 2026-11-08: it is pressed when a buff it feeds needs
@@ -207,7 +277,8 @@ function headerUseTime(name, castSpeedFactor) {
   const timing = skillTimingSs13[name];
   const useTime = Number(timing?.useTime);
   if (!(useTime > 0)) return { seconds: 1, note: "no Split header: 1 s" };
-  if (timing.speedType === "cast-speed") return { seconds: useTime / Math.max(1e-9, castSpeedFactor || 1), note: `${useTime} s ÷ Cast Speed ×${round(castSpeedFactor || 1)}` };
+  // No hit model: the header's own time (no increased pool here for an extraSpeed term), floored at the client's 0.03 s (config_c 399).
+  if (timing.speedType === "cast-speed") return { seconds: Math.max(0.03, useTime / Math.max(1e-9, castSpeedFactor || 1)), note: `${useTime} s ÷ Cast Speed ×${round(castSpeedFactor || 1)}` };
   return { seconds: useTime, note: `${useTime} s (${timing.speedType === "fixed" ? "fixed" : timing.speedType || "unscaled"})` };
 }
 
@@ -219,7 +290,7 @@ function headerUseTime(name, castSpeedFactor) {
  *   pressSeconds, reason, demolisher, cadence, notPressed, windows, droppedWindows }
  */
 export function collectPressInputs(inputs = {}) {
-  const { setups = [], activeNames = new Set(), mainKey = null, skillHits = [], empowerEntries = [], aim = null, elixirSetups = [], periodicBurst = [], mobilityNeeds = [], pureHeart = null, mobilityItemTriggers = [], tangleKeys = new Set(), ownTimeKeys = new Set(), skillDots = [], inactiveReasons = new Map(), idleBuff = () => null, modifierTexts = [], castSpeedFactor = 1, damageWindows = false, moves = null, mobilitySetupNeeds = null } = inputs;
+  const { setups = [], activeNames = new Set(), mainKey = null, skillHits = [], empowerEntries = [], aim = null, elixirSetups = [], periodicBurst = [], mobilityNeeds = [], pureHeart = null, mobilityItemTriggers = [], tangleKeys = new Set(), ownTimeKeys = new Set(), skillDots = [], inactiveReasons = new Map(), freeKeys = new Map(), idleBuff = () => null, modifierTexts = [], castSpeedFactor = 1, damageWindows = false, moves = null, mobilitySetupNeeds = null, skillUse = null } = inputs;
   const skills = [];
   for (const setup of setups) {
     if (!setup || setup.enabled === false || !activeNames.has(setup.name) || setup.setupKey === mainKey || setup.role === "support" || setupBoardTab(setup) !== "skills") continue;
@@ -232,9 +303,8 @@ export function collectPressInputs(inputs = {}) {
     // has no damage, but its attack-speed use time, 0.064 s, is still the press; the Split header's 1 s is unscaled for an attack-speed skill).
     const timedHit = hit || skillHits.find((item) => item.setupKey === key && Number(item?.rate?.effectiveUseTimeSeconds) > 0);
     const useSeconds = Number(timedHit?.rate?.effectiveUseTimeSeconds) > 0 ? timedHit.rate.effectiveUseTimeSeconds : header.seconds;
-    const leap = Math.max(0, ...enabledSupports(setup).map((support) => LEAP_FIXED_SECONDS[support.name] || 0));
-    const pressSeconds = Math.max(useSeconds, leap);
-    const useNote = leap > useSeconds ? `the leap's fixed ${leap} s over its ${round(useSeconds)} s use time; provisional` : `${round(useSeconds)} s use time`;
+    const pressSeconds = useSeconds;
+    const useNote = `${round(useSeconds)} s use time`;
     const baseCooldown = Number(skillTimingSs13[name]?.cooldown) || 0;
     const cooldownOnly = () => buffTiming({ name, clauses, modifierTexts, durationSeconds: 0, cooldownSeconds: baseCooldown }).cooldownSeconds || 0;
     const pressed = (intervalSeconds, reason) => intervalSeconds > 0 ? skills.push({ key, name, kind: "pressed", intervalSeconds, pressSeconds, useNote, reason }) : skills.push({ key, name, kind: "notNeeded", reason: `${reason}, but no interval is derived` });
@@ -244,12 +314,15 @@ export function collectPressInputs(inputs = {}) {
     // A skill whose own model already takes the Main Skill time its casts cost (Vendetta / Endless Vendetta, src/vendetta-model.js:
     // the net gain over plain attacking) is left to that model.
     if (ownTimeKeys.has(key)) { other("held", "its own model already counts the Main Skill time its casts take"); continue; }
+    // A skill the planner already knows is cast without you (the Main Skill when it is not the press filler: recast by its Activation Medium,
+    // cast by its Tangles, triggered; src/planner.js pressInputs `freeKeys`) takes none of your time.
+    if (freeKeys.has(key)) { other("triggered", `${freeKeys.get(key)}: takes none of your time`); continue; }
     const trigger = triggerOf(setup, hit, tangleKeys);
     if (trigger) {
       // Whether the setup would be pressed without the support or Tangle that triggers it (read by the support's badge, src/skill-coverage.js
       // pressFreedBy: a trigger that frees a press's time moves the figure; one on a setup the rotation would not press frees nothing).
       const untriggered = trigger === "a Tangle" || enabledSupports(setup).some((support) => support.name === trigger) ? untriggeredKind(inputs, setup, trigger) : null;
-      skills.push({ key, name, kind: "triggered", reason: `triggered by ${trigger}: takes none of your time`, ...(untriggered ? { untriggeredKind: untriggered } : {}) });
+      skills.push({ key, name, kind: "triggered", reason: activationMediumUsesSkill(trigger) ? `used automatically by ${trigger} (your own uses): takes none of your time` : `triggered by ${trigger}: takes none of your time`, ...(untriggered ? { untriggeredKind: untriggered } : {}) });
       continue;
     }
     // A skill that cannot act on the dummy (its damage source inactive: a non-Main Terra under Dance of the Deep, …) is not pressed.
@@ -367,6 +440,32 @@ export function collectPressInputs(inputs = {}) {
     if (cooldown > 0) pressed(cooldown, `on its ${round(cooldown)} s cooldown`);
     else other("notNeeded", "no cooldown and no effect that lapses: not pressed again");
   }
+  // The user's Skill use choices (Config tab; resolveSkillUse): each replaces the classified entry of a skill it applies to (the automatic
+  // result is not kept: the windows it was computed from already follow the choice). Every N s: pressed every max(N s, its cooldown, its fastest manual use); a skill
+  // with a hit follows that interval (`cadence`: pressRotation hands it to the hit model as pressEverySeconds). Never: not pressed (the
+  // damage-window rule's notPressed entry: its hits a share of 0, its damage over time left out by src/planner.js).
+  if (skillUse?.any) {
+    for (let index = 0; index < skills.length; index += 1) {
+      const entry = skills[index], choice = skillUse.byKey.get(entry.key);
+      const setup = choice && setups.find((item) => item?.setupKey === entry.key);
+      const hit = setup && skillHits.find((item) => item.setupKey === entry.key && item.modeled);
+      const hasDamage = Boolean(hit) || skillDots.some((item) => item.setupKey === entry.key);
+      if (!choice || !skillUseEntryEligible(setup, entry, { mainKey, hasDamage })) continue;
+      if (choice.mode === "never") { skills[index] = { key: entry.key, name: entry.name, kind: "notNeeded", notPressed: true, userSet: "never", reason: skillUseText(entry.name, choice) }; continue; }
+      const name = setup.name;
+      const header = headerUseTime(name, castSpeedFactor);
+      const timedHit = hit || skillHits.find((item) => item.setupKey === entry.key && Number(item?.rate?.effectiveUseTimeSeconds) > 0);
+      const useSeconds = Number(timedHit?.rate?.effectiveUseTimeSeconds) > 0 ? timedHit.rate.effectiveUseTimeSeconds : header.seconds;
+      const pressSeconds = useSeconds;
+      const useNote = `${round(useSeconds)} s use time`;
+      const cooldown = Number(hit?.rate?.effectiveCooldownSeconds) || buffTiming({ name, clauses: setup.supportEffects?.clauses || [], modifierTexts, durationSeconds: 0, cooldownSeconds: Number(skillTimingSs13[name]?.cooldown) || 0 }).cooldownSeconds || 0;
+      const manualRate = Number(hit?.rate?.fullManualUsesPerSecond) || 0;
+      // A press cannot come before the last one ends: the interval is at least the press time.
+      const intervalSeconds = Math.max(choice.seconds, cooldown, manualRate > 0 ? 1 / manualRate : 0, pressSeconds);
+      const limit = intervalSeconds > choice.seconds + 1e-9 ? ` (held to ${round(intervalSeconds)} s by its ${cooldown >= intervalSeconds - 1e-9 ? `${round(cooldown)} s cooldown` : pressSeconds >= intervalSeconds - 1e-9 ? `${round(pressSeconds)} s press time` : "fastest manual use"})` : "";
+      skills[index] = { key: entry.key, name: entry.name, kind: "pressed", ...(hit ? { cadence: true } : {}), intervalSeconds, pressSeconds, useNote, userSet: "every", userSeconds: choice.seconds, reason: `${skillUseText(entry.name, choice)}${limit}` };
+    }
+  }
   return { skills };
 }
 
@@ -425,7 +524,18 @@ export function mobilityNeeds(lines = [], blessings = [], { setups = null, activ
  * @returns {{ bySetup: Map, assumptions: object[], main: object|null }|null}
  */
 export function pressRotation({ setups = [], mainKey = null, bySetup = null, inputs = null, enabled = true, main = null } = {}) {
-  if (!enabled || !mainKey) return null;
+  if (!enabled || !mainKey) {
+    // The user's Skill use choices still set those skills' own cadence with the press switch off or no Main Skill (no press time is taken
+    // then): Never a share of 0, Every N s a hit at that interval.
+    const user = (inputs?.skills || []).filter((item) => item.userSet);
+    if (!user.length) return null;
+    const rotation = new Map();
+    for (const skill of user) {
+      if (skill.notPressed) rotation.set(skill.key, { share: 0, notPressed: true, text: `not pressed: ${skill.reason}` });
+      else if (skill.cadence) rotation.set(skill.key, { pressEverySeconds: skill.intervalSeconds, pressSeconds: skill.pressSeconds, cadence: true, text: `pressed every ${round(skill.intervalSeconds)} s (${skill.reason}); no press time is taken from another skill (${enabled ? "no Main Skill" : "the press switch is off"})` });
+    }
+    return rotation.size ? { bySetup: rotation, assumptions: [], share: 1, busy: 0, skills: user } : null;
+  }
   const nameOf = (key) => setups.find((setup) => setup.setupKey === key)?.name || key;
   let skills = inputs?.skills;
   if (!skills) {
@@ -436,9 +546,8 @@ export function pressRotation({ setups = [], mainKey = null, bySetup = null, inp
     skills = pressedHits.filter(([key]) => key !== mainKey).map(([key, facts]) => {
       const press = facts.press, setup = setups.find((item) => item.setupKey === key);
       const useTime = Number(press.useTimeSeconds) || 0;
-      const leap = Math.max(0, ...enabledSupports(setup).map((support) => LEAP_FIXED_SECONDS[support.name] || 0));
-      const pressSeconds = Math.max(useTime, leap);
-      const useNote = leap > useTime ? `the leap's fixed ${leap} s over its ${round(useTime)} s use time; provisional` : `${round(useTime)} s use time`;
+      const pressSeconds = useTime;
+      const useNote = `${round(useTime)} s use time`;
       if ((Number(press.cooldownSeconds) || 0) > useTime + 1e-9) return { key, name: nameOf(key), kind: "pressed", intervalSeconds: 1 / press.manualUsesPerSecond, pressSeconds, useNote, reason: `on its ${round(press.cooldownSeconds)} s cooldown` };
       if (press.demolisherEverySeconds > 0) return { key, name: nameOf(key), kind: "pressed", demolisher: true, intervalSeconds: press.demolisherEverySeconds, pressSeconds, useNote, reason: "once per Demolisher Charge" };
       return { key, name: nameOf(key), kind: "split", reason: "no cooldown: keeps its own rate beside the Main Skill and takes none of its time" };

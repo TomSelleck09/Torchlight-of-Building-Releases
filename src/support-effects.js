@@ -1,3 +1,4 @@
+import { triggeringActivationMedium } from "./activation-medium-use.js";
 import { DEFAULT_SHOTGUN_KEPT, keptShareFromCoefficient } from "./shotgun-effect.js";
 import { supportProgressionSs13 } from "./data/skills/support-progression-ss13.generated.js";
 import { dummyTarget, explicitRadiusHolds, DISTANT_STANDING_METERS, distantMetersOf } from "./dummy-target.js";
@@ -455,8 +456,9 @@ export const SUPPORT_CLAUSE_RULES = [
   { family: "conditionDetail", pattern: /^While standing still, gains 1 stack of buff when using the supported skill|^The buff lasts for another [\d.]+ s after you start moving/i, build: () => ({}) },
   // Elemental Impact (reworked, 2026-10-15 patch update): additional Elemental Damage while the skill deals all three Elemental types.
   { family: "allElementalAdditional", pattern: new RegExp(`^${N}% additional Elemental Damage for the supported skill if it has dealt all types of Elemental Damage recently$`, "i"), build: (m) => ({ value: num(m[1]), typed: "Elemental", scope: scopeFor("Elemental") }) },
-  // Chromatic Shot: Lightchaser (2026-11-02; game recipe 651717): per point of Intelligence / Strength / Dexterity, + P1 / 100 / 2 to
-  // the main-stat damage ratio field 20062482 (node 114), on the supported skill's main-stat tags: the 0.5% per point × (1 + P1 / 100).
+  // Chromatic Shot: Lightchaser (2026-11-02; game recipe 651717): per point of Intelligence / Strength / Dexterity, P1 / 100 ÷ "1/2" (a
+  // fraction: 2 × P1 / 100) to the main-stat damage ratio field 20062482 (node 114), on the supported skill's main-stat tags: the 0.5% per
+  // point × (1 + 2 × P1 / 100) since 2026-11-29 (6.6 T Chromatic Shot audit F3; open question lightchaser-ratio-fraction).
   { family: "mainStatRatio", pattern: new RegExp(`^${N} ?% additional damage ratio granted by the supported skill's main attribute$`, "i"), build: (m) => ({ value: num(m[1]) }) },
   // Hunting Tempo (reworked, 2026-10-15 patch update): buffed next N uses per 6 m moved; the Knockback half has no dummy effect.
   { family: "movementCharges", pattern: new RegExp(`^${N}% additional damage and ${N}% Knockback Chance to the next (\\d+) supported skill\\(s\\) for every ${N} m moved$`, "i"), build: (m) => ({ value: num(m[1]), knockback: num(m[2]), uses: num(m[3]), meters: num(m[4]) }) },
@@ -1880,8 +1882,9 @@ export function resolveSupportEffects(setup, ctx = {}) {
     terra: ctx.terra ?? profile?.useModel?.kind === "terra",
     // A recast Terra DoT (Frost Terra) triggered by Activation Medium: Wind Rhythm (src/selena-dance.js windRhythmTerraTrigger).
     windRhythmTerraDot: ctx.windRhythmTerraDot ?? Boolean(engine === "skill-dot" && profile?.recast && (setup?.supports || []).some((support) => support.enabled !== false && support.name === "Activation Medium: Wind Rhythm")),
-    // Any other non-channeled skill DoT with an Activation Medium (src/trigger-interval.js activationMediumDotTrigger; 2026-10-13).
-    triggeredDot: ctx.triggeredDot ?? Boolean(engine === "skill-dot" && !profile?.channeled && (setup?.supports || []).some((support) => support.enabled !== false && /^Activation Medium: /.test(support.name || ""))),
+    // Any other non-channeled skill DoT with an Activation Medium that triggers it (src/trigger-interval.js activationMediumDotTrigger; 2026-10-13;
+    // one that uses the skill, src/activation-medium-use.js, is no trigger).
+    triggeredDot: ctx.triggeredDot ?? Boolean(engine === "skill-dot" && !profile?.channeled && (setup?.supports || []).some(triggeringActivationMedium)),
     conditions: ctx.conditions || null,
     // The stone filter's tag changes of this setup: the planner's (setup.supportAddedTags / supportRemovedTags), else from the stone filter.
     setupTagChanges: ctx.setupTagChanges ?? setupStoneTagChanges(setup)

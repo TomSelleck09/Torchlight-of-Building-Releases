@@ -4000,6 +4000,11 @@ body .loadout-tab .loadout-tab-rename:focus{border-bottom-color:#e8b660}
 .config-projectile-control input:focus{outline:2px solid rgba(255,189,130,.55);border-color:#a67736}
 .config-projectile-control .config-segmented{display:inline-flex;width:auto}
 .config-projectile-fixed{min-width:2rem;padding:.3rem .6rem;border:1px solid #3b4a59;border-radius:4px;color:#a9bac8;background:#18232e;font-size:.74rem;font-weight:700;text-align:center}
+/* "Skill use" rows (src/configuration-panel.js skillUseHtml; 2026-11-29): the projectile rows' layout with an Auto / Every / Never choice and,
+   for Every, a seconds input in the same look. */
+.config-skill-use-control{flex-wrap:wrap;justify-content:flex-end}
+.config-skill-use-control input{width:5.2rem}
+.config-skill-use-unit{color:#a9bac8;font-size:.72rem;font-weight:700;margin-left:-.2rem}
 
 /* Section "?" help: hidden quality-of-life controls per section (src/qol-help.js). */
 button.qol-help{display:inline-grid;place-items:center;flex:none;box-sizing:border-box;width:18px;height:18px;min-width:0;min-height:0;margin:0 0 0 .5rem;padding:0;vertical-align:middle;border:1px solid rgba(240,154,66,.55);border-radius:50%;background:rgba(16,20,27,.65);color:var(--gold);-webkit-text-fill-color:currentColor;font:700 .68rem/1 Georgia,serif;font-style:normal;letter-spacing:0;text-transform:none;text-indent:0;text-shadow:none;cursor:help;box-shadow:none}

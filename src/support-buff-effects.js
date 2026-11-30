@@ -56,7 +56,9 @@ export function phantomTraceBlurSources({ setups = [], activeNames = new Set(), 
  * @returns {{ lines: object[], entries: object[] }} lines: derived modifier texts; Psychic Surge is added to the Spell-Bursting setups'
  *   supportEffects.spellBurst (kind "hitAdditional") in place.
  */
-export function resolveSupportBuffs({ setups = [], activeNames = new Set(), cooldownFor = () => 0, mobilitySkillUsed = true, hitRateFacts = null, uptimeFor = () => null } = {}) {
+// `skillUseFor(setup)`: the Config tab's Skill use choice for the setup (user decision 2026-11-29; null = Auto): Never casts nothing, every N s
+// casts once per that interval (Psychic Surge's Mobility casts).
+export function resolveSupportBuffs({ setups = [], activeNames = new Set(), cooldownFor = () => 0, mobilitySkillUsed = true, hitRateFacts = null, uptimeFor = () => null, skillUseFor = () => null } = {}) {
   const lines = [], entries = [];
   const active = setups.filter((setup) => setup.enabled !== false && activeNames.has(setup.name));
   const cooldownOf = (setup) => {
@@ -93,7 +95,9 @@ export function resolveSupportBuffs({ setups = [], activeNames = new Set(), cool
     }
     for (const line of clausesOf(setup, "psychicSurge")) {
       if (!mobilitySkillUsed) { entries.push({ setupKey: setup.setupKey, support: line.support, value: 0, text: `${setup.name}: ${line.support} inactive (Mobility Skill used recently is off)` }); continue; }
-      const cooldown = cooldownOf(setup);
+      const choice = skillUseFor(setup);
+      if (choice?.mode === "never") { entries.push({ setupKey: setup.setupKey, support: line.support, value: 0, text: `${setup.name}: ${line.support} inactive (${setup.name} is set to Never on the Config tab, Skill use)` }); continue; }
+      const cooldown = Math.max(cooldownOf(setup), choice?.mode === "every" ? choice.seconds : 0);
       const mobilityUses = cooldown > 0 ? 1 / cooldown : null;
       for (const target of active) {
         if (target === setup || !(target.supportEffects?.spellBurst)) continue;

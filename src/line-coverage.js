@@ -46,7 +46,7 @@ import { pureHeartLineStatus } from "./pure-heart.js";
 import { REGAIN_ENABLERS } from "./regain-model.js";
 import { ONLY_DAMAGE_TYPE_LINE } from "./damage-type-restriction.js";
 import { WEAPON_TO_SPELLS_LINE, WEAPON_CRIT_TO_SPELLS_LINE } from "./towering-presence.js";
-import { isTangleAttachLine, isTangleDurationLine, isTangleEnhancementLine, tangleAttachStatus, tangleDurationStatus } from "./tangle-model.js";
+import { isTangleAttachLine, isTangleDurationLine, isTangleEnhancementLine, tangleAttachStatus, tangleDurationStatus, tangleCastCritMain } from "./tangle-model.js";
 import { EMPOWER_DEFENSIVE_EFFECT_LINE } from "./storm-command.js";
 import { COMMAND_FAMILIES, COMMAND_GATED, COMMAND_SPEED } from "./minion-cores.js";
 import { setupBoardTab } from "./magus-active-slot.js";
@@ -574,7 +574,8 @@ function aimLineMoves(value, kind, planner) {
   const sum = (list) => (list || []).filter((entry) => entry.kind === "increased").reduce((total, entry) => total + entry.value, 0);
   const duration = sum(aim.durationSources), recovery = sum(aim.cooldownSources);
   const baseDuration = aim.durationSeconds / Math.max(1e-9, 1 + duration / 100), baseCooldown = aim.cooldownSeconds * (1 + recovery / 100);
-  const uptime = (d, c) => Math.min(100, baseDuration * Math.max(0, 1 + d / 100) / Math.max(baseCooldown / Math.max(1e-9, 1 + c / 100), aim.trigger?.everySeconds || 0) * 100);
+  // An item trigger that ignores Aim's cooldown (checkCD false) recasts at its interval alone: a Cooldown Recovery line does not move it.
+  const uptime = (d, c) => Math.min(100, baseDuration * Math.max(0, 1 + d / 100) / (aim.trigger?.ignoresCooldown ? aim.trigger.everySeconds : Math.max(baseCooldown / Math.max(1e-9, 1 + c / 100), aim.trigger?.everySeconds || 0)) * 100);
   const text = `${value >= 0 ? "+" : ""}${value}% ${kind === "duration" ? "Skill Effect Duration" : "Cooldown Recovery Speed"}`;
   const carried = (planner.modifierTexts || []).some((line) => normalizePercentageText(String(line.text ?? "")).trim() === text);
   const delta = carried ? -value : value;
@@ -982,7 +983,8 @@ function clauseStatus(text, planner, { allowGeneric = true } = {}) {
   // beam) carries every tag of the scope, Inactive otherwise.
   const taggedCrit = classifyTaggedCritLine(text);
   if (taggedCrit && planner?.activation) {
-    const tagsOf = (key) => new Set(planner.activation.setups?.find((setup) => setup.setupKey === key)?.tags || []);
+    // A Tangle-fired cast carries the Tangle routine's tag (src/tangle-model.js tangleCastCritMain): a "Tangle" scope reaches it.
+    const tagsOf = (key) => new Set(tangleCastCritMain(planner.activation.setups?.find((setup) => setup.setupKey === key), planner.tangles)?.tags || []);
     const beam = planner.activation.activeNames?.has("Scorching Beam") ? planner.activation.setups?.find((setup) => setup.name === "Scorching Beam") : null;
     const reaches = (tags) => taggedCrit.tags.every((tag) => tags.has(tag));
     return (beam && reaches(new Set(beam.tags || []))) || (planner.skillHits || []).some((hit) => hit.modeled && reaches(tagsOf(hit.setupKey))) ? "In calc" : "Inactive";

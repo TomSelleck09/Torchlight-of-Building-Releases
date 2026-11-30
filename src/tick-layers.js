@@ -11,7 +11,7 @@
 //
 // Timers come from the game files where the note says so (recipes in src/data/game/affix-recipes.generated.js, config_char_buff, the
 // manual); provisional readings are named in `assumptions` and in the open questions tick-*.
-import { partFactorAt, sourceFactorAt } from "./timed-effects.js";
+import { partFactorAt, sourceFactorAt, scheduleLevelAt, sustainedLevel } from "./timed-effects.js";
 import { enemyBuffSet, playerBuffSet } from "./unit-buff-set.js";
 import { plainUseKind } from "./tick-plain-skills.js";
 import { blessingDurationSeconds } from "./blessing-layers.js";
@@ -59,6 +59,7 @@ export const GENERAL_LAYERS = Object.freeze([
   { key: "ignitedPenetration", label: "Fire Penetration against Ignited enemies (your Fire skills; on the beam path the other skills)" },
   { key: "ignitedInfiltration", label: "Fire Infiltration from your Fire damage to the Ignited dummy (record 885067264: the beam path's copy on your other Fire skills, or the copy off the beam path)" },
   { key: "incisive", label: "Incisive (Vendetta's casts)" },
+  { key: "consumedRecently", label: "Resource consumed recently (from 0)" },
   { key: "timed", label: "Timed effects (the recount's series)" }
 ]);
 
@@ -214,10 +215,13 @@ export function aimLayer(ctx) {
   // Cooldown Recovery Speed is left in speeds.cooldown, so baseSeconds is Aim's own cooldown; one recharge timer for its Max Charges.
   ctx.triggers.push({
     key: "aim", actor: "player", label: `Aim (${aim.trigger?.text || "on cooldown"})`, intervalSeconds: aim.trigger?.everySeconds ?? FRAME_SECONDS,
-    cooldown: { baseSeconds: aim.cooldownSeconds * speedDivisor, speedFactor: { speed: "cooldown" }, maxCharges: aim.maxCharges },
+    // An item cast with checkCD false (record 39246804; src/aim-model.js `ignoresCooldown`) spends no charge and waits for no cooldown.
+    ...(aim.trigger?.ignoresCooldown ? {} : { cooldown: { baseSeconds: aim.cooldownSeconds * speedDivisor, speedFactor: { speed: "cooldown" }, maxCharges: aim.maxCharges } }),
     effects: [{ kind: "buff", buff: "aim", seconds: aim.durationSeconds }]
   });
-  ctx.reported("aim").events = `Preparation (node 253 + node 206): cast at the first check, then every ${aim.trigger?.everySeconds ?? "cooldown"} s when a charge is ready; ${aim.maxCharges} charges, one recharge timer, ${aim.durationSeconds} s buff`;
+  ctx.reported("aim").events = aim.trigger?.ignoresCooldown
+    ? `${aim.trigger.text}: cast at the first check, then every ${aim.trigger.everySeconds} s (no cooldown wait); ${aim.durationSeconds} s buff`
+    : `Preparation (node 253 + node 206): cast at the first check, then every ${aim.trigger?.everySeconds ?? "cooldown"} s when a charge is ready; ${aim.maxCharges} charges, one recharge timer, ${aim.durationSeconds} s buff`;
 }
 
 export function swiftBoltLayer(ctx) {
@@ -568,8 +572,9 @@ export function triggerBusLayer(ctx) {
     for (const line of lines) { withExtras(target, line); target.addModifier(line, { layer: line.layer === "increased" ? "increased" : "additional", steadyAmount: line.value, amount: (world) => line.value * factor(world) }); }
     if (lines.length) read.add(`${spec.aura}'s stacks on ${target.hit.name}`);
   }
-  // A skill's own Skill Area buff (section 14: Berserking Blade's buff 10060, from 0 on its hits).
-  for (const spec of bus.ownAreaStacks || []) ownAreaStacksReaders(ctx, spec, read);
+  // A skill's own Skill Area buff (section 14: Berserking Blade's buff 10060, from 0 on its hits), and the follower's scheduled ally Skill Area
+  // in the same rows (skillAreaReaders).
+  skillAreaReaders(ctx, bus.ownAreaStacks || [], read, "triggerBus");
   // The "used recently" windows (section 8) on every hit: each derived damage line at the share of the tick its window is held.
   for (const recent of bus.recentWindows || []) for (const target of ctx.targets) {
     const lines = target.claim("triggerBus", (line) => line.source === recent.source && line.layer !== "taken" && recent.bodies.includes(line.text));
@@ -654,28 +659,50 @@ function withExtras(target, line) {
 // - Banishment's triggered casts' Skill Area factor in their share line (src/skill-hit-model.js steepRetrigger): its +X% additional Skill Area
 //   on row 2 (3 T Berserking audit K3), (1 + p((1 + add(s))(1 + X) − 1)) ÷ (1 + p × add(s)) at that line's other terms.
 // Each line moves by its value at s less its value at the held stacks, so the held stacks give back the planner's line exactly.
-function ownAreaStacksReaders(ctx, own, read) {
-  const clauses = (ctx.planner.supportEffects?.[own.setupKey]?.clauses || []).filter((clause) => clause.active && clause.skillArea?.own && clause.component);
+// The Skill Area readers' rows on the loop: each setup with its own buff's listener (section 14) or the follower's scheduled ally Skill Area
+// (src/follower-model.js followerSkillAreaReading: Raging Warcry, Leap Attack, Momentum Sweep; 4.5 T Berserking, 2026-11-29). A setup with no
+// own-buff listener (no bus, or no own buff) reads its own stacks held.
+function skillAreaReaders(ctx, ownSpecs, read, claimKey) {
+  const bySetup = new Map(ownSpecs.map((spec) => [spec.setupKey, spec]));
+  for (const spec of bySetup.values()) ownAreaStacksReaders(ctx, spec, read, claimKey);
+  for (const [setupKey, effects] of Object.entries(ctx.planner.supportEffects || {})) {
+    if (bySetup.has(setupKey) || !(effects?.clauses || []).some((clause) => clause.active && clause.skillArea?.scheduled?.length && clause.component)) continue;
+    ownAreaStacksReaders(ctx, { setupKey, buff: null, buffKey: null, stacks: 0, cap: 0, perStackIncreasedPercent: 0, perStackAdditionalPercents: [] }, read, claimKey);
+  }
+}
+// Without the trigger bus (TLI_TRIGGER_BUS=layers…): the follower's scheduled Skill Area alone, the own stacks held.
+export function skillAreaScheduleLayer(ctx) {
+  if (ctx.bus) return;
+  const read = new Set();
+  skillAreaReaders(ctx, [], read, "skillArea");
+  if (read.size) ctx.reported("skillArea").events = [...read].join("; ");
+}
+
+function ownAreaStacksReaders(ctx, own, read, claimKey = "triggerBus") {
+  const clauses = (ctx.planner.supportEffects?.[own.setupKey]?.clauses || []).filter((clause) => clause.active && (clause.skillArea?.own || clause.skillArea?.scheduled?.length) && clause.component);
   if (!clauses.length) return;
   const held = own.stacks, cap = own.cap;
-  const stacksOf = (world) => Math.min(cap, world.buffs.get(own.buffKey)?.stacks || 0);
+  const stacksOf = (world) => own.buffKey ? Math.min(cap, world.buffs.get(own.buffKey)?.stacks || 0) : held;
   const ownAdd = (s) => (own.perStackAdditionalPercents || []).reduce((product, per) => product * (1 + per * s / 100), 1);
   const near = (a, b) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b));
   for (const target of ctx.targets.filter((item) => item.hit.setupKey === own.setupKey)) {
     let any = false;
     for (const clause of clauses) {
       const area = clause.skillArea, p = area.sharePercent / 100;
-      const incAt = (s) => area.increasedPercent + own.perStackIncreasedPercent * (s - held);
+      // The follower's scheduled items (their time average is in increasedPercent): full × (the level now − its sustained level).
+      const scheduled = area.scheduled || [];
+      const scheduledDelta = (world) => scheduled.reduce((sum, item) => sum + item.full * (scheduleLevelAt(item.schedule, world.frame * FRAME_SECONDS) - sustainedLevel(item.schedule)), 0);
+      const incAt = (s, world) => area.increasedPercent + own.perStackIncreasedPercent * (s - held) + (world && scheduled.length ? scheduledDelta(world) : 0);
       const addAt = (s) => ((1 + area.additionalCombinedPercent / 100) / ownAdd(held) * ownAdd(s) - 1) * 100;
-      const rowOf = (line) => near(line.value, area.increasedRow ?? NaN) ? (s) => p * incAt(s) : near(line.value, area.additionalRow ?? NaN) ? (s) => p * addAt(s) : null;
+      const rowOf = (line) => near(line.value, area.increasedRow ?? NaN) ? (s, world) => p * incAt(s, world) : near(line.value, area.additionalRow ?? NaN) ? (s) => p * addAt(s) : null;
       const supportSource = `Support: ${clause.support}`;
       const component = (part) => String(target.componentOf(part)?.componentKey ?? target.componentOf(part)?.key ?? "").split(/[+>:]/)[0];
       const holders = (line) => target.parts.filter((part) => component(part) === clause.component && (target.componentOf(part)?.additional || []).some((item) => item.source === line.source && item.text === line.text && near(item.value, line.value))).map((part) => part.key);
       // Rampage's rows: each line by its ledger value (the two rows share source and text).
-      for (const line of target.claim("triggerBus", (item) => item.layer === "additional" && item.source === supportSource && Boolean(rowOf(item)))) {
+      for (const line of target.claim(claimKey, (item) => item.layer === "additional" && item.source === supportSource && Boolean(rowOf(item)))) {
         const row = rowOf(line), parts = holders(line);
         delete line.types;
-        target.addModifier(line, { layer: "additional", ...(parts.length ? { parts } : {}), steadyAmount: line.value, amount: (world) => line.value + row(stacksOf(world)) - row(held) });
+        target.addModifier(line, { layer: "additional", ...(parts.length ? { parts } : {}), steadyAmount: line.value, amount: (world) => line.value + row(stacksOf(world), world) - row(held) });
         any = true;
       }
       // Banishment's triggered casts (their share of the uses at ×relative): the relative's Skill Area factor reads inc(s). Each part's relative
@@ -687,7 +714,7 @@ function ownAreaStacksReaders(ctx, own, read) {
         for (const triggeredFactor of factors.length ? factors : [1]) {
           const relativeAt = (s) => (1 + retrigger.additionalPercent / 100) * (1 + p * ((1 + addAt(s) / 100) * (1 + retrigger.skillAreaPercent / 100) - 1)) / Math.max(1e-9, 1 + p * addAt(s) / 100) / (retrigger.autoUsedFactor || 1) * triggeredFactor;
           const valueAt = (s) => retrigger.share * (relativeAt(s) - 1) * 100;
-          const lines = target.claim("triggerBus", (item) => item.layer === "additional" && String(item.source).endsWith("Banishment: Steep Strike (triggered casts)") && near(item.value, valueAt(held)));
+          const lines = target.claim(claimKey, (item) => item.layer === "additional" && String(item.source).endsWith("Banishment: Steep Strike (triggered casts)") && near(item.value, valueAt(held)));
           for (const line of lines) {
             handled.add(line.text);
             const parts = target.parts.filter((part) => component(part) === clause.component && (target.componentOf(part)?.additional || []).some((item) => item.source === line.source && item.text === line.text)).map((part) => part.key);
@@ -710,7 +737,7 @@ function ownAreaStacksReaders(ctx, own, read) {
         }
       }
     }
-    if (any) read.add(`buff ${own.buff}'s stacks on ${target.hit.name} (from 0)`);
+    if (any) read.add([own.buffKey ? `buff ${own.buff}'s stacks on ${target.hit.name} (from 0)` : "", clauses.some((clause) => clause.skillArea?.scheduled?.length) ? `the follower's ally Skill Area on ${target.hit.name} (from its first casts on the ring)` : ""].filter(Boolean).join("; "));
   }
 }
 
@@ -740,6 +767,121 @@ function fervorReaders(ctx, fervor, read) {
     if (any) read.add(`the Fervor Rating on ${target.hit.name}`);
   }
   if (held.length) ctx.assumptions.push(`Fervor Rating: ${[...new Set(held)].join(", ")} kept at the planner's held ${fervor.rating} (a time-shared or fixed crit the loop does not rebuild)`);
+}
+
+// "… consumed recently" from 0 (4.5 T Berserking, user-approved 2026-11-29; the 2026-11-02 rule for a gain only from the dummy): every
+// "for every N <Life / Mana> consumed recently" collector and "if you have consumed more than X% … recently" gate (node 612 collectors and gate
+// 610, 4 s: records 850123584 / 662739904 / 90487384 / 146122624 / 453993 / 411694720 …; src/line-conditions.js resourceConsumed /
+// resourceConsumedAbove) reads the amount consumed in the last 4 s, which starts empty. On the loop it is modeled as min(t − t₀, 4 s) × the
+// steady consumption per second (not an event schedule), t₀ the first use of a consuming skill (the consumption streams' setups, else the first
+// use on the loop). Each reader keeps its own steady rule: a collector's stacks linear (the planner's fractional stacks), capped; a gate on
+// while the window total is above its threshold. Its bodies on the hits: damage lines (increased / additional), Attack Speed on an attack's
+// live speed (a Cast Speed body is not read here: held at the steady value), added flat damage ("Adds X - Y … per N consumed": (base + added × k) ÷ (base + added) on the parts holding it), Double Damage,
+// Critical Strike Rating and Damage. The sustained figure keeps the steady window. Not reached here (held): DoT and ailment paths, the
+// Seething Spirit's folded casts' per-use part ("extras") for increased and flat bodies, support clauses (Vigor Restitution).
+const CONSUMED_RECENT_SECONDS = 4;
+function consumeStartSeconds(ctx) {
+  const model = ctx.planner.lineEffects?.state?.resourceConsumption || {};
+  const keys = new Set();
+  for (const block of [model.attackConsume, model.skillConsume, model.spiritConsume, model.consume]) for (const use of block?.uses || []) if (use?.setupKey) keys.add(String(use.setupKey).replace(/:spirit$/, ""));
+  for (const skill of model.skills || []) if (skill?.setupKey && ((Number(skill.lifePerSecond) || 0) > 0 || (Number(skill.manaPerSecond) || 0) > 0)) keys.add(skill.setupKey);
+  const firsts = ctx.targets.filter((target) => keys.has(target.hit.setupKey)).map((target) => Number(target.hit.rate?.firstUseSeconds) || 0);
+  const all = firsts.length ? firsts : ctx.targets.map((target) => Number(target.hit.rate?.firstUseSeconds) || 0);
+  return all.length ? Math.max(0, Math.min(...all)) : 0;
+}
+export function consumedRecentlyLayer(ctx) {
+  if (!ctx.isLive("consumedRecently")) return;
+  const entries = (ctx.planner.lineEffects?.lines || []).filter((entry) => entry.active && entry.status === "In calc" && entry.consumed && (entry.condition === "resourceConsumed" || entry.condition === "resourceConsumedAbove"));
+  if (!entries.length || !ctx.targets.length) return;
+  const start = consumeStartSeconds(ctx);
+  const ramp = (world) => Math.max(0, Math.min(1, (world.frame * FRAME_SECONDS - start) / CONSUMED_RECENT_SECONDS));
+  // The share of each reader's steady value held now (k).
+  const shareOf = (entry) => entry.condition === "resourceConsumedAbove"
+    ? (world) => (entry.consumed.share * ramp(world) > entry.consumed.percent ? 1 : 0)
+    : (world) => { const { raw, stacks, cap } = entry.consumed; return stacks > 0 ? Math.min(cap ?? Infinity, raw * ramp(world)) / stacks : 0; };
+  const read = new Set(), held = new Set();
+  const valueOf = (text) => Number((String(text).match(/([+-]?\d+(?:\.\d+)?)%/) || [])[1]) || 0;
+  const readers = entries.map((entry) => ({ entry, k: shareOf(entry), bodies: (entry.bodies || []).map((body) => body.derivedText).filter(Boolean) }));
+  for (const target of ctx.targets) {
+    const components = target.parts.filter((part) => target.componentOf(part)), extras = target.parts.filter((part) => !target.componentOf(part));
+    // What this layer does to each component part (an increased line's share, an added flat share), so the per-use part outside the components
+    // ("extras": the Seething Spirit's folded casts, a negative remainder) moves with them, at the components' steady other layers.
+    const increasedOn = [], flatOn = [];
+    for (const { entry, k, bodies } of readers) {
+      let any = false;
+      // Damage lines.
+      for (const line of target.claim("consumedRecently", (item) => item.layer !== "taken" && item.source === entry.source && bodies.includes(item.text))) {
+        if (line.layer === "increased") increasedOn.push({ parts: new Set(components.filter((part) => inList(target.componentOf(part).increased, line)).map((part) => part.key)), value: line.value, k });
+        else withExtras(target, line);
+        target.addModifier(line, { layer: line.layer === "increased" ? "increased" : "additional", steadyAmount: line.value, amount: (world) => line.value * k(world) });
+        any = true;
+      }
+      // Double Damage: the expected factor's line, less this body's chance while the reader is off.
+      const doubleBodies = bodies.filter((text) => /chance (?:for [^%]*?)?to deal Double Damage$/i.test(text));
+      if (doubleBodies.length && !target.doubleDamage) {
+        const lost = doubleBodies.reduce((sum, text) => sum + valueOf(text), 0);
+        for (const line of target.claim("consumedRecently", (item) => item.layer === "additional" && /^Double Damage \(/.test(String(item.source)) && String(item.source).includes(entry.source) && /^\d+(?:\.\d+)?% Double Damage chance/.test(String(item.text)))) {
+          withExtras(target, line);
+          target.addModifier(line, { layer: "additional", steadyAmount: line.value, amount: (world) => Math.max(0, line.value - lost * (1 - k(world))) });
+          any = true;
+        }
+      }
+      // Attack / Cast Speed on the target's live speed.
+      for (const source of (target.attackSources || []).filter((item) => item.source === entry.source && bodies.includes(item.text) && Number(item.value))) {
+        if (!target.speedKey) { held.add(`${entry.source}: ${source.text} (no live speed on ${target.hit.name})`); continue; }
+        target.addSpeed("consumedRecently", { source: source.source, text: source.text }, { layer: source.additional ? "additional" : "increased", steadyAmount: Number(source.value), amount: (world) => Number(source.value) * k(world) });
+        any = true;
+      }
+      // Added flat damage on the parts holding it: its share of the part's roll ((base + added) min and max, the added at the component's effectiveness).
+      for (const part of components) {
+        const component = target.componentOf(part);
+        const sources = component.addedSources || [];
+        const weight = (item) => ((Number(item.min) || 0) + (Number(item.max) || 0)) * (Number(item.effectiveness ?? component.effectiveness) || 100) / 100;
+        const mine = sources.filter((item) => item.source === entry.source && bodies.includes(item.text)).reduce((sum, item) => sum + weight(item), 0);
+        const all = sources.reduce((sum, item) => sum + weight(item), 0);
+        const addedTotal = (Number(component.added?.min) || 0) + (Number(component.added?.max) || 0);
+        const total = (Number(component.base?.min) || 0) + (Number(component.base?.max) || 0) + addedTotal;
+        if (!(mine > 0) || !(all > 0) || !(total > 0)) continue;
+        const share = Math.min(1, mine / all * addedTotal / total);
+        flatOn.push({ part: part.key, share, k });
+        target.modifiers.push({ source: entry.source, text: `${bodies.join("; ")} on ${part.key} (${Math.round(share * 10000) / 100}% of its roll), consumed in the last 4 s from 0`, layer: "additional", liveKey: "consumedRecently", parts: [part.key], steadyAmount: 0, amount: (world) => -share * (1 - k(world)) * 100 });
+        any = true;
+      }
+      // Critical Strike Rating and Damage.
+      for (const text of bodies) {
+        const rating = text.match(/^\+(\d+(?:\.\d+)?)% Critical Strike Rating$/i), damage = text.match(/^\+(\d+(?:\.\d+)?)% Critical Strike Damage$/i);
+        if (rating) {
+          const chance = target.crit ? fervorCritChance(target.hit, Number(rating[1])) : null;
+          if (chance) { target.modifiers.push({ source: entry.source, text, layer: "critChance", liveKey: "consumedRecently", steadyAmount: 0, amount: (world) => chance(k(world)) }); any = true; }
+          else if (target.hit.crit) held.add(`${entry.source}: ${text} on ${target.hit.name}`);
+        }
+        if (damage) {
+          const value = Number(damage[1]), sources = target.hit.crit?.increasedCriticalDamageSources || [];
+          if (target.crit && sources.some((item) => item.source === entry.source && Math.abs(Number(item.value) - value) < 1e-9)) {
+            target.crit.damagePercent -= value;
+            target.modifiers.push({ source: entry.source, text, layer: "critDamage", liveKey: "consumedRecently", steadyAmount: value, amount: (world) => value * k(world) });
+            any = true;
+          } else if (target.hit.crit) held.add(`${entry.source}: ${text} on ${target.hit.name}`);
+        }
+      }
+      if (any) read.add(`${entry.source} on ${target.hit.name}`);
+    }
+    // The extras part moves with the components it is the remainder of: Σ components' value with this layer's increased and flat shares now
+    // ÷ the same at steady (their other layers at the planner's steady values; an approximation where another live layer moves too).
+    if (extras.length && (increasedOn.length || flatOn.length)) {
+      // A snapshot of the components here: later layers take their own lines out of the parts' static product.
+      const snapshot = components.map((part) => ({ key: part.key, base: part.base, increasedPercent: part.increasedPercent ?? 0, additionalFactor: part.additionalFactor ?? 1 }));
+      const valueAt = (world) => snapshot.reduce((sum, part) => {
+        const inc = increasedOn.reduce((total, item) => total + (item.parts.has(part.key) ? item.value * (world ? item.k(world) : 1) : 0), part.increasedPercent);
+        const flat = flatOn.reduce((product, item) => product * (item.part === part.key ? 1 - item.share * (1 - (world ? item.k(world) : 1)) : 1), 1);
+        return sum + part.base * (1 + inc / 100) * part.additionalFactor * flat;
+      }, 0);
+      const steady = valueAt(null);
+      if (steady > 0) target.modifiers.push({ source: "Consumed recently", text: `the per-use part outside the components (${extras.map((part) => part.key).join(", ")}) at the components' share`, layer: "additional", liveKey: "consumedRecently", parts: extras.map((part) => part.key), steadyAmount: 0, amount: (world) => (valueAt(world) / steady - 1) * 100 });
+    }
+  }
+  if (read.size) ctx.reported("consumedRecently").events = `${[...read].join("; ")}: the amount consumed in the last 4 s as min(t − ${Math.round(start * 1000) / 1000} s, 4 s) × the steady rate`;
+  if (held.size) ctx.assumptions.push(`Consumed recently: ${[...held].join(", ")} kept at the planner's steady value (no live reader)`);
 }
 
 export function tidewellLayer(ctx) {
@@ -1438,7 +1580,7 @@ export function ignitedInfiltrationLayer(ctx) {
 }
 
 /** The general builders in their order; the Youga program interleaves its own among them (src/tick-youga-layers.js). */
-export const GENERAL_ORDER = Object.freeze([aimLayer, swiftBoltLayer, spellAggressionLayer, periodicBurstLayer, blessingLayer, theaGodsBoonLayer, triggerBusLayer, trueFlameLayer, tidewellLayer, paralysisLayer, frailLayer, frostbiteLayer, numbedLayer, curseLayer, ailmentTypeLayer, markLayer, penetrationLayer, incisiveLayer, othersIgniteLayer, afflictionFireLayer, ignitedPenetrationLayer, ignitedInfiltrationLayer, timedLayer, followerProgram]);
+export const GENERAL_ORDER = Object.freeze([aimLayer, swiftBoltLayer, spellAggressionLayer, periodicBurstLayer, blessingLayer, theaGodsBoonLayer, triggerBusLayer, skillAreaScheduleLayer, trueFlameLayer, tidewellLayer, consumedRecentlyLayer, paralysisLayer, frailLayer, frostbiteLayer, numbedLayer, curseLayer, ailmentTypeLayer, markLayer, penetrationLayer, incisiveLayer, othersIgniteLayer, afflictionFireLayer, ignitedPenetrationLayer, ignitedInfiltrationLayer, timedLayer, followerProgram]);
 
 /** What stays held on purpose on any build, with why. */
 export function generalHeldLayers(ctx) {

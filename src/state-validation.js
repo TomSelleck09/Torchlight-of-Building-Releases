@@ -22,6 +22,13 @@ const shape = (fields) => (value, path) => {
   }
 };
 const nullable = (check) => (value, path) => { if (value !== null) check(value, path); };
+// Config → "Skill use" (2026-11-29): { mode: "never" } or { mode: "every", seconds: 0.1–600 } per setup key (src/press-schedule.js).
+const skillUseChoice = (value, path) => {
+  object(value, path);
+  if (value.mode === "never") { if (Object.keys(value).length !== 1) fail(path); return; }
+  if (value.mode !== "every" || Object.keys(value).some((key) => key !== "mode" && key !== "seconds")) fail(`${path}.mode`);
+  number(0.1, 600)(value.seconds, `${path}.seconds`);
+};
 const levels = shape({ baseLevel: number(1, 40, true), addedLevels: number(0, 30, true), manualAddedLevels: bool });
 // Support affix rolls (batch 7, 2026-10-28): up to ±10000, the reference data tables go past ±1000 (Bombard: Cannon (Magnificent) T0 +2540–2620% additional
 // Hit Damage; Summon Rock Magus: Stone Refinement (Noble) "for every 2700–2800 Armor"), so a saved tier or roll of those failed validation.
@@ -71,7 +78,7 @@ const schema = shape({
   slates: shape({ geometryVersion: number(0, 5, true), placements: nullable(map(placement)), parked:map(parkedSlate), affixOverrides: map(list(text)), inventory:list(craftedSlate,200) }),
   pacts: shape({ activeSpirits: map(bool), selectedSpirits: list(text,3), spiritLevels: map(number(1,6,true)), nativeNodeQuantities: map(number(0, 100, true)), kismetSlots: map(shape({name:text,rolls:list(number(-10000,10000),12)})), fateUnlocks:map(text), kismetSlotMode:bool, volcanoEnabled: list(bool, 4), reapingDurationQuantity: number(0, 5, true), spellBlockEnabled: list(bool, 1), attackBlockEnabled: list(bool, 2) }),
   followers: shape({ followerId: nullable(text), rarity: nullable(text), skills: list(nullable(followerSkillEntry), 10), rarityScheme: text }),
-  combat: shape({ conditionMode, auraAffectedAllies: number(0, 7, true), conditions: map(bool), bestCaseOverrides: map(bool), afflictionAverage: number(0, 100), afflictionPeak: number(0, 100), targetFireResistancePercent: number(-200, 200), aimUptimePercent: number(0, 100), idyllStacks: number(0, 15, true), extraMaxChanneledStacks: number(-20, 20, true), extraInitialChanneledStacks: number(-20, 20, true), firesAllureScorchStacks: number(0, 50, true), aimBattleStacks: number(0, 3, true), projectileHits: map(number(1, 99, true)) })
+  combat: shape({ conditionMode, auraAffectedAllies: number(0, 7, true), conditions: map(bool), bestCaseOverrides: map(bool), afflictionAverage: number(0, 100), afflictionPeak: number(0, 100), targetFireResistancePercent: number(-200, 200), aimUptimePercent: number(0, 100), idyllStacks: number(0, 15, true), extraMaxChanneledStacks: number(-20, 20, true), extraInitialChanneledStacks: number(-20, 20, true), firesAllureScorchStacks: number(0, 50, true), aimBattleStacks: number(0, 3, true), projectileHits: map(number(1, 99, true)), skillUse: map(skillUseChoice) })
 });
 
 export function validatePlannerState(value) { schema(value, "build"); return value; }

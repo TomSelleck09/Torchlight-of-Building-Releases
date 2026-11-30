@@ -144,7 +144,9 @@ export function calculateAim(setup, { enabled = true, uptimePercent, charges, ba
   }
   // An item that casts Aim on its own clock ("Triggers Lv. 30 Aim while standing still. Interval: 1 s"; gear affix batch D): its interval,
   // capped by Aim's cooldown like an Activation Medium trigger (src/planner.js).
-  if (!trigger && itemTrigger) trigger = { source: itemTrigger.source, everySeconds: itemTrigger.everySeconds, text: itemTrigger.text };
+  // A record whose node-2320 cast has checkCD false (39246804: the boots', Illusory Chimera's) does not wait for Aim's cooldown
+  // (`ignoresCooldown`; 6.6 T Chromatic Shot audit F4; open question item-trigger-check-cooldown): its interval alone sets the recast.
+  if (!trigger && itemTrigger) trigger = { source: itemTrigger.source, everySeconds: itemTrigger.everySeconds, text: itemTrigger.ignoresCooldown ? `${itemTrigger.text} (checkCD false: no cooldown wait)` : itemTrigger.text, ...(itemTrigger.ignoresCooldown ? { ignoresCooldown: true } : {}) };
   // Build-wide lines: "+N% Skill Effect Duration" and "+N% Cooldown Recovery Speed". The sign is optional: reference data prints some talent
   // nodes without it (Lich (5,1) "1.5% Cooldown Recovery Speed", game talent 54060200 "+1.5%", 101010070 × 1.5 per rank), and the
   // other Cooldown Recovery readers (the recipe ledger, src/youga-ultimate-one.js) already count them (Youga combat audit 2026-10-27).
@@ -188,11 +190,11 @@ export function calculateAim(setup, { enabled = true, uptimePercent, charges, ba
   // A trigger fires at most once per cooldown; one slower than the cooldown sets the cadence.
   // Without a trigger, the best case is a manual recast the moment the cooldown ends.
   // Extra charges do not change the sustained rate: they recharge one per cooldown.
-  const recastSeconds = trigger ? Math.max(cooldownSeconds, trigger.everySeconds) : cooldownSeconds;
+  const recastSeconds = trigger ? (trigger.ignoresCooldown ? trigger.everySeconds : Math.max(cooldownSeconds, trigger.everySeconds)) : cooldownSeconds;
   const derivedUptimePercent = Math.min(100, durationSeconds / recastSeconds * 100);
   const manualUptime = Number.isFinite(uptimePercent) && uptimePercent !== AIM_UPTIME_AUTO_SENTINEL;
   const resolvedUptimePercent = manualUptime ? Math.max(0, Math.min(100, uptimePercent)) : derivedUptimePercent;
-  const recastText = trigger ? `${trigger.text}, else at cooldown end` : "manual recast at cooldown end";
+  const recastText = trigger ? (trigger.ignoresCooldown ? trigger.text : `${trigger.text}, else at cooldown end`) : "manual recast at cooldown end";
   const comparison = durationSeconds >= recastSeconds ? "≥" : "<";
   const derivedLabel = `Aim uptime ${round(derivedUptimePercent)}% (duration ${round(durationSeconds)} s ${comparison} recast ${round(recastSeconds)} s; ${recastText})`;
   const uptimeLabel = manualUptime ? `Aim uptime ${round(resolvedUptimePercent)}% (manual override; derived ${round(derivedUptimePercent)}%)` : derivedLabel;

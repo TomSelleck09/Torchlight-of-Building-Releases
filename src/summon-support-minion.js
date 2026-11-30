@@ -168,6 +168,19 @@ export function summonSupportReading(clause, ctx = {}) {
     case "refractions":
     case "notOnDummy":
       return out("Not on dummy", "needs other enemies or a kill");
+    // A support whose record puts a debuff on the target when "the supported skill hits" (Target Projection's Enhanced Mark, record
+    // 281533728: buff 331 on 1000033 of this skill; 6.6 T Chromatic Shot audit F5): on a summon the Minion skills inherit the supported skill,
+    // so the Minions' hits hold the debuff on the dummy (inferred: open question summon-support-target-debuff). The debuff's lines are the
+    // planner's (src/support-chunk8.js chunk8EnemyLines), read by every hit of the build it reaches, the Minions' own included.
+    case "censusDetail": {
+      if (clause.kind !== "enhancedMark") return out("Not modeled", `"${clause.family}" lines of a support on a summon are not read on its Minion skills`);
+      if (!hits.length) return out("Inactive", "the summon's Minion skills deal no hits, so they inflict no Enhanced Mark");
+      if (ctx.conditions?.targetMarked === false) return out("Inactive", "Dummy always Marked is switched off");
+      return { status: "Provisional", reason: `+15% additional Projectile Damage taken on the dummy (buff 331, × Mark Effect), held by the Minions' hits (${hits.map((row) => row.name).join(", ")}): every Projectile hit of the build takes it (a debuff the summon's support inflicts through its Minion skills; open question summon-support-target-debuff)`, consumers: ["planner"], lines: [] };
+    }
+    case "targetTaken":
+      if (!rows.length) return out("Inactive", "the summon's Minion skills deal no damage");
+      return { status: "Provisional", reason: "enemy debuff while the summon's Minion skills deal damage (uptime 1: provisional; open question summon-support-target-debuff)", consumers: ["planner"], lines: [] };
     case "buffHeader":
     case "conditionDetail":
     case "triggerDetail":

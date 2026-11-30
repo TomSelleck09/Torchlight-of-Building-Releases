@@ -206,7 +206,10 @@ export function calculateVendettaTriggers({ sources = [], setups = [], resolvedM
     // Its own supports (G1): the setup's support speed lines, read by the hit model's reader (setupSupports, from src/planner.js).
     const ownSpeedLines = own?.castSpeed || [];
     const ownSpeed = ownSupportSpeedFactor(ownSpeedLines, weaponAttack?.attackSpeed, { handle, layerOf });
-    const useTime = ownTime / speedFactor / ownSpeed / (hastened ? 1 + erika.hasten.attackSpeedPercent / 100 : 1);
+    // Vendetta's and Endless Vendetta's Splits (363570 / 531830) have a plain speed shape (extraSpeed 0, m 1), so the client's attack time is
+    // this plain form, floored at config_c 399 = 0.03 s (src/skill-hit-model.js clientUseTimeRatio).
+    const plainUseTime = ownTime / speedFactor / ownSpeed / (hastened ? 1 + erika.hasten.attackSpeedPercent / 100 : 1);
+    const useTime = plainUseTime < 0.03 ? 0.03 : plainUseTime;
     if (ownSpeed !== 1) notes.push(`${spec.name}: its own supports' Attack Speed ×${round(ownSpeed)} on its use time (${ownSpeedLines.map((line) => `${line.source} ${line.text}`).join("; ")}; G1, record 75564 for Quick Decision).`);
     if (bardSong) notes.push(`${spec.name}: Bard Song (Sing with the Tide, hero trait audit B13, provisional): a bubble every ${bardSong.stacksPerBubble} stack(s) × ${bardSong.intervalSeconds} s ÷ Attack Speed uses it once (its attack takes ${round(spec.timing.useTime)} s).`);
     // Field 2006030 -999 on tag 6100075, which both stones carry (402052, 402053).

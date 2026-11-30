@@ -1,3 +1,4 @@
+import { activationMediumUsesSkill } from "./activation-medium-use.js";
 import { enemyBuffSet } from "./unit-buff-set.js";
 import { auraMinionReachText, auraScopeCoverage, isAuraMinionLineSource } from "./aura-damage.js";
 import { supportClauseSummary, resolveSupportEffects } from "./support-effects.js";
@@ -493,7 +494,7 @@ function pressFreedBy(planner, supportName, setup, clause) {
   const input = (planner.hitRateFacts?.pressInputs?.skills || []).find((item) => item.key === setup.setupKey);
   if (input?.kind !== "triggered" || input.untriggeredKind !== "pressed") return null;
   const tangle = /tangle/i.test(supportName) && /triggered by a Tangle/.test(input.reason || "");
-  if (!tangle && !String(input.reason || "").includes(`triggered by ${supportName}:`)) return null;
+  if (!tangle && !String(input.reason || "").includes(`triggered by ${supportName}:`) && !String(input.reason || "").includes(`used automatically by ${supportName} `)) return null;
   return result("Provisional", `makes ${setup.name} triggered-only, so the Main Skill keeps the time its press took (src/press-schedule.js); the trigger's own condition and casts are not modeled`);
 }
 
@@ -565,7 +566,7 @@ function classifySupport(planner, supportName, skillName, setup) {
   // Generic spell-hit engine (src/skill-hit-model.js): it reads the support resolver's clauses (additional damage, added
   // damage, speed, cooldown recovery, crit-only, stars and rolls) but no trigger / Activation Medium mechanics.
   // A trigger the hit model reads (src/trigger-interval.js: Wind Rhythm, Boss / Elite, interval triggers) sets its rate on rate.trigger.
-  if (/^Activation Medium: /.test(supportName) && modeledDamageSource(planner, skillName)?.profile?.engine === "skill-hit" && !(planner?.skillHits || []).find((hit) => hit.name === skillName)?.rate?.trigger) return result("Not modeled", `${skillName}'s hit model reads no Activation Medium trigger`);
+  if (/^Activation Medium: /.test(supportName) && !activationMediumUsesSkill(supportName) && modeledDamageSource(planner, skillName)?.profile?.engine === "skill-hit" && !(planner?.skillHits || []).find((hit) => hit.name === skillName)?.rate?.trigger) return result("Not modeled", `${skillName}'s hit model reads no Activation Medium trigger`);
   if (clauses) {
     const reasonOf = (list) => list.map((clause) => `${clause.text} (${clause.reason})`).slice(0, 3).join("; ");
     if (clauses.status === "In calc") return result("In calc", reasonOf(clauses.applied));

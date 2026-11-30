@@ -7,7 +7,7 @@
 import { escapeHtml } from "./html.js";
 import { displayGameText, t } from "./i18n.js";
 import { aimUptimeControl } from "./aim-controls.js";
-import { PRESS_SWITCH, PRESS_SWITCH_LABEL, PRESS_SWITCH_HELP } from "./press-schedule.js";
+import { PRESS_SWITCH, PRESS_SWITCH_LABEL, PRESS_SWITCH_HELP, SKILL_USE_MIN_SECONDS, SKILL_USE_MAX_SECONDS, skillUseChoice, skillUseEntryEligible } from "./press-schedule.js";
 
 // Manual mode lists only the conditions this build has a source for (read from the automatic-mode probe planner).
 const manualConditionLabels = [
@@ -113,6 +113,42 @@ function projectileHitsHtml(rows, combat, icon) {
   }).join("");
 }
 
+// "Skill use" (user decision 2026-11-29: "skills you use yourself, so nothing automated"): one row per skill the press rotation decides
+// (src/press-schedule.js skillUseEntryEligible), with Auto (the rotation's own cadence, the default), Every N s or Never; stored in
+// combat.skillUse[setupKey] (absent = Auto). The Auto text reads the rotation's cadence (`auto` on a set entry keeps it).
+const roundSeconds = (value) => Math.round(value * 10) / 10;
+export function skillUseRows(planner) {
+  const skills = planner?.hitRateFacts?.pressInputs?.skills || [];
+  const setups = planner?.activation?.setups || [];
+  const mainKey = planner?.mainSkill?.setupKey ?? null;
+  const damaging = new Set([...(planner?.skillHits || []).filter((hit) => hit?.modeled && hit.setupKey).map((hit) => hit.setupKey), ...(planner?.skillDots || []).filter((dot) => dot?.setupKey).map((dot) => dot.setupKey)]);
+  const seen = new Set();
+  return skills.flatMap((entry) => {
+    const setup = setups.find((item) => item.setupKey === entry.key);
+    if (seen.has(entry.key) || !skillUseEntryEligible(setup, entry, { mainKey, hasDamage: damaging.has(entry.key) })) return [];
+    seen.add(entry.key);
+    // A set entry no longer carries the rotation's own cadence (the windows it came from follow the choice), so its Auto text is left out.
+    const autoText = entry.userSet ? null : entry.kind === "pressed" && entry.intervalSeconds > 0 ? `every ${roundSeconds(entry.intervalSeconds).toFixed(1)} s` : entry.kind === "split" ? "its own rate beside the Main Skill" : "not pressed";
+    return [{ setupKey: entry.key, name: entry.name, autoText, autoSeconds: !entry.userSet && entry.kind === "pressed" && entry.intervalSeconds > 0 ? entry.intervalSeconds : null, userSet: entry.userSet || null, intervalSeconds: entry.intervalSeconds ?? null }];
+  });
+}
+
+function skillUseHtml(rows, combat, icon) {
+  return rows.map((row) => {
+    const saved = skillUseChoice(combat.skillUse?.[row.setupKey]);
+    const mode = saved?.mode || "auto";
+    const head = `<span class="config-projectile-skill">${icon(row.name)}<span><strong>${escapeHtml(displayGameText("skill", row.name))}</strong>`;
+    const note = mode === "auto" ? t("Auto: {auto}", { auto: t(row.autoText || "not pressed") })
+      : mode === "never" ? t("Set: never pressed; its windows lapse unless another skill renews them")
+      : `${t("Set: every {seconds} s", { seconds: saved.seconds })}${row.intervalSeconds > saved.seconds + 1e-9 ? ` (${t("held to {seconds} s by its cooldown or press time", { seconds: roundSeconds(row.intervalSeconds) })})` : ""}`;
+    const label = `How often ${row.name} is used`;
+    const button = (value, text) => `<button type="button" class="${mode === value ? "active" : ""}" aria-pressed="${mode === value}" data-skill-use-mode="${value}" data-skill-use-key="${escapeHtml(row.setupKey)}">${t(text)}</button>`;
+    const fallback = roundSeconds(row.autoSeconds ?? 4) || SKILL_USE_MIN_SECONDS;
+    const input = mode === "every" ? `<input type="number" min="${SKILL_USE_MIN_SECONDS}" max="${SKILL_USE_MAX_SECONDS}" step="0.1" inputmode="decimal" data-skill-use-seconds="${escapeHtml(row.setupKey)}" value="${saved.seconds}" aria-label="${escapeHtml(`Seconds between uses of ${row.name}`)}"><span class="config-skill-use-unit" aria-hidden="true">s</span>` : "";
+    return `<div class="config-choice config-projectile-row config-skill-use-row">${head}<small>${escapeHtml(note)}</small></span></span><span class="config-projectile-control config-skill-use-control"><span class="config-segmented" role="group" aria-label="${escapeHtml(label)}" data-skill-use-default="${fallback}">${button("auto", "Auto")}${button("every", "Every")}${button("never", "Never")}</span>${input}</span></div>`;
+  }).join("");
+}
+
 // The Advanced number inputs' handler (src/app.js): the browser lets a value outside min / max or a decimal be typed, and the state
 // validator rejects those (src/state-validation.js), which stopped the planner. Clamp to the input's range, round the integer keys,
 // and return null for a value that is not a number (nothing is written).
@@ -151,10 +187,12 @@ export function configurationPanelMarkup({ planner, combat, probe = null, active
   const bestCaseBody = `${pressLines.map((item) => `<p class="stat-sheet-note config-press-line">${escapeHtml(item.text)}</p>`).join("")}${bestCase.map((item) => `<label class="toggle-row" title="${escapeHtml(item.text)}"><span><strong>${escapeHtml(t(item.label))}</strong><small>${escapeHtml(item.note || item.text)}</small></span><input type="checkbox" data-best-case="${escapeHtml(item.toggle)}"${item.on !== false ? " checked" : ""}></label>`).join("")}`;
   const advanced = advancedHtml(planner, combat, probe);
   const projectileRows = projectileLandingRows(planner);
+  const skillUse = skillUseRows(planner);
   const sections = [
     section({ key: "scenario", title: "Scenario", open: open.scenario !== false, body: scenario }),
     choices.length ? section({ key: "choices", title: "Choices that can't both hold", count: choices.length, open: open.choices !== false, body: choicesHtml(choices, format) }) : "",
     bestCase.length || pressLines.length ? section({ key: "assumptions", title: "Best-case assumptions", count: bestCase.length + pressLines.length, open: open.assumptions, body: bestCaseBody, extraClass: "best-case-assumptions" }) : "",
+    skillUse.length ? section({ key: "skillUse", title: "Skill use", count: skillUse.length, open: open.skillUse !== false, body: skillUseHtml(skillUse, combat, icon), extraClass: "config-projectiles config-skill-use" }) : "",
     projectileRows.length ? section({ key: "projectiles", title: "Projectiles hitting the dummy", count: projectileRows.length, open: open.projectiles !== false, body: projectileHitsHtml(projectileRows, combat, icon), extraClass: "config-projectiles" }) : "",
     advanced ? section({ key: "advanced", title: "Advanced", open: open.advanced, body: advanced }) : ""
   ].join("");

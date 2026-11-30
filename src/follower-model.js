@@ -782,6 +782,23 @@ const ctxEntry = (ctx) => ctx?.cadence?.get(ctx?.skill?.name) || followerCadence
 // A time-averaged buff's share of the time (`timeShare` on its main text): the crit models split a part-time crit term into on / off
 // states (src/crit-time-states.js; research/lucky-crit-mechanics-2026-10-27.md).
 const followerTimeShare = (derived, item) => (item?.text === derived?.text && derived?.timeShare > 0 && derived.timeShare < 1 ? { timeShare: derived.timeShare } : {});
+// The follower's ally Skill Area buffs (4.5 T Berserking, user-approved 2026-11-29; game records): Raging Warcry's buff 12030 (Split 582365, 3 s)
+// holds affix 2278685, attr 6201 mod 3 = p0 × GetEffectScale on the Attack tag 6001090 on the holder; Leap Attack's own affix 1593589 (trigger
+// 1000033 on this skill, node 306 mode 3, 4 s, count 1) and Amplification: Momentum Sweep (1033360266: the same trigger, node 306 mode 3, p2 = 4 s
+// per layer, count p1 = 5) write attr 62011 mod 3 with no tag. Each reaches the holder's allies (filters [9] / [20] with condition 324: you, inferred,
+// filter-target-allies, as Fearless Warcry's crit rating), so the value joins your combat Skill Area pool, the one your Skill Area readers take
+// (Rampage's node-114 rows, Ignition Point's threshold: src/support-conditional-batch4.js skillAreaState), where the record's tags admit the reading
+// skill (Raging Warcry: Attack skills only). No modifier line of its own: `skillArea` carries the value, its tags and its schedule from the
+// follower's first cast on the ring (src/tick-layers.js reads it on the loop). Open question follower-ally-skill-area.
+const skillAreaReaderFits = (state, tags) => (state?.skillAreaReaderTags || []).some((setupTags) => !tags?.length || tags.every((tag) => setupTags.includes(tag)));
+function followerSkillAreaReading({ full, uptime, schedule, tags = null, record, label, summary }) {
+  const value = round(full * uptime);
+  const scope = tags?.length ? `${tags.join(" ")} ` : "";
+  return { displayText: `+${value}% ${scope}Skill Area`, summary, skillArea: { value, full, tags: tags?.length ? [...tags] : null, schedule, record, label } };
+}
+const skillAreaStatus = (state, derived) => skillAreaReaderFits(state, derived.skillArea.tags)
+  ? { status: "In calc", note: `joins your combat Skill Area pool, read by your Skill Area readers (Rampage's rows, Ignition Point)${derived.skillArea.tags ? ` on ${derived.skillArea.tags.join(" ")} skills` : ""} (provisional: follower-ally-skill-area)` }
+  : { status: "No DPS effect", note: `no Skill Area reader${derived.skillArea.tags ? ` on a ${derived.skillArea.tags.join(" ")} skill` : ""} on the build (Rampage, Ignition Point), so the Skill Area moves no damage` };
 const warcry = (label, keyword) => ({ match, ctx, value, text }) => {
   const entry = ctxEntry(ctx);
   const duration = (durationLine(ctx?.skill) || 3) * (entry?.durationFactor || 1);
@@ -988,10 +1005,18 @@ export const FOLLOWER_BUFFS = [
     reason: "best case: the follower blinks on cooldown (shortened by the dummy within 10 m), so the buff is held; stats only, read wherever a skill's duration or cooldown is modeled"
   },
   {
-    id: "followerLeapAttack", skill: "Tartarus: Leap Attack", label: "Leap Attack: Skill Area", target: "self", needsNear: true, engine: "stat", noDps: "Skill Area: counted in your stats; it has no damage effect on one dummy",
+    // Record 1593589 (stone 90051): trigger 1000033 on this skill, node 306 mode 3, 4 s, count 1 (one layer, renewed by each hit), attr 62011 mod 3
+    // with no tag, on the follower ([3]) and its allies ([9], condition 324): untagged, so every Skill Area reader of yours takes it.
+    id: "followerLeapAttack", skill: "Tartarus: Leap Attack", label: "Leap Attack: Skill Area", target: "self", needsNear: true, engine: "skillArea",
     pattern: /^\+(\d+(?:\.\d+)?)% Skill Area for this unit and allies for (\d+(?:\.\d+)?) ?s when this skill hits$/i,
-    derive: (match, ctx) => { const entry = ctxEntry(ctx), uptime = uptimeOf(Number(match[2]), entry); return { text: `+${round(Number(match[1]) * uptime)}% Skill Area`, origin: "buff", summary: `+${match[1]}% Skill Area for ${match[2]} s, ${cadenceText(entry)}: ${round(uptime * 100)}% uptime` }; },
-    reason: "the follower leaps at the dummy and hits it each cast"
+    derive: (match, ctx) => {
+      const entry = ctxEntry(ctx), seconds = Number(match[2]), uptime = uptimeOf(seconds, entry);
+      if (!(uptime > 0)) return { inactive: "the follower never casts it" };
+      const timed = periodicTimed(entry, seconds, Number(match[1]));
+      return followerSkillAreaReading({ full: Number(match[1]), uptime, record: 1593589, label: "Leap Attack", schedule: { kind: "periodic", durationSeconds: timed.durationSeconds, periodSeconds: timed.periodSeconds, startSeconds: timed.startSeconds },
+        summary: `+${match[1]}% Skill Area for ${match[2]} s per hit (game record 1593589, untagged), ${cadenceText(entry)}: ${round(uptime * 100)}% uptime` });
+    },
+    reason: "the follower leaps at the dummy and hits it each cast; you stand next to it (an ally of the follower: inferred)"
   },
   {
     // Frost Spike (9 T Double Thrusts audit G5, 2026-11-13): record 1033360306, trigger 1000033 on the follower's skill → node 306 buff for
@@ -1045,10 +1070,20 @@ export const FOLLOWER_BUFFS = [
     reason: "best case: the follower shouts on cooldown next to you; time-averaged (provisional); Double Damage reaches hits only (src/double-damage.js)"
   },
   {
-    id: "followerRagingWarcry", skill: "Tartarus: Raging Warcry", label: "Raging Warcry: Attack Skill Area", target: "self", needsNear: true, engine: "stat", noDps: "Attack Skill Area: no damage effect on one dummy",
+    // Buff 12030 (Split 582365 adds it for 3 s): affix 2278685, attr 6201 mod 3 = p0 × GetEffectScale on the Attack tag 6001090 on the holder:
+    // your Attack skills' Skill Area, × the Warcry Skill Effect (warcry's reading), up for its duration of every cast period on the ring.
+    id: "followerRagingWarcry", skill: "Tartarus: Raging Warcry", label: "Raging Warcry: Attack Skill Area", target: "self", needsNear: true, engine: "skillArea",
     pattern: /^\+(\d+(?:\.\d+)?)% Attack Skill Area for allies$/i,
-    derive: (match, ctx) => warcry("Attack Skill Area", "time-averaged")({ match, ctx, value: Number(match[1]), text: (value) => `+${value}% Attack Skill Area` }),
-    reason: "the follower shouts on cooldown next to you"
+    derive: (match, ctx) => {
+      const entry = ctxEntry(ctx), duration = (durationLine(ctx?.skill) || 3) * (entry?.durationFactor || 1);
+      const effect = warcryEffectFactor(ctx?.selection) + ownWarcryEffectPercent(entry) / 100;
+      const full = Number(match[1]) * effect, uptime = uptimeOf(duration, entry);
+      if (!(uptime > 0)) return { inactive: "the follower never casts it" };
+      const timed = periodicTimed(entry, duration, full);
+      return followerSkillAreaReading({ full, uptime, tags: ["Attack"], record: 2278685, label: "Raging Warcry", schedule: { kind: "periodic", durationSeconds: timed.durationSeconds, periodSeconds: timed.periodSeconds, startSeconds: timed.startSeconds },
+        summary: `Attack Skill Area: +${round(full)}%${effect !== 1 ? ` (×${round(effect)} Warcry Skill Effect)` : ""} for ${duration} s (buff 12030, affix 2278685 on the Attack tag), ${cadenceText(entry)}: ${round(uptime * 100)}% uptime, +${round(full * uptime)}% time-averaged` });
+    },
+    reason: "the follower shouts on cooldown next to you (an ally of the follower: inferred); your Attack skills' Skill Area"
   },
   {
     id: "followerFearlessWarcry", skill: "Tartarus: Fearless Warcry", label: "Fearless Warcry: Attack Critical Strike Rating", target: "self", needsNear: true, engine: "attack",
@@ -1710,6 +1745,25 @@ function ownWarcryEffectPercent(entry) {
 // Effects behind a best-case switch (FOLLOWER_BUFFS layout; `derive` → { text, texts, armour, blessingLines, summary, inactive }).
 const timedBody = (keyword, uptime, bodies) => bodies.map((body) => body(round(keyword * uptime)));
 export const AFFIX_EFFECTS = [
+  // Amplification: Momentum Sweep (config_modifier 776000016; record 1033360266, 4.5 T Berserking, user-approved 2026-11-29): trigger 1000033 on
+  // this skill (once per frame on the dummy), two node-306 carriers in mode 3 (each layer its own p2 = 4 s, count p1 = 5) of attr 62011 mod 3 = p0
+  // with no tag, on the follower ([1]) and its allies ([20], condition 324: you, inferred). Layers held = min(5, N), N the skill's landing hits in
+  // the last 4 s, Poisson with mean 4 s × its hits per second (its cast rate on the ring × its hits per use); the value E[min(cap, N)] × p0 joins
+  // your combat Skill Area pool. The loop builds N from the skill's first cast on the ring: Poisson(rate × min(t − first, 4 s)).
+  { id: "followerAffixMomentumSweep", label: "Momentum Sweep: Skill Area", target: "self", needsNear: true, engine: "skillArea",
+    pattern: /^Grants 1 stack of buff to this unit and allies when this skill hits, \+(\d+(?:\.\d+)?)% Skill Area per stack\. Stacks up to (\d+) time\(s\)\. Lasts (\d+(?:\.\d+)?) ?s$/i,
+    derive: (match, ctx) => {
+      const entry = ctxEntry(ctx), per = Number(match[1]), cap = Number(match[2]), seconds = Number(match[3]);
+      if (!dealsDamage(ctx) || !(entry?.castsPerSecond > 0)) return { inactive: "the skill lands no hit on the dummy, so it grants no layer" };
+      const hitsPerUse = OWN_HITS_PER_USE[ctx.skill.name] ?? 1, rate = entry.castsPerSecond * hitsPerUse;
+      const meanAt = (mean) => { let total = 0, p = Math.exp(-mean), below = 0; for (let k = 0; k < cap; k += 1) { total += p * k; below += p; p *= mean / (k + 1); } return total + (1 - below) * cap; };
+      const layers = meanAt(rate * seconds);
+      const first = Math.max(0, Number(entry.firstUseSeconds) || 0), points = [];
+      for (let frame = 0; frame / 30 <= first + seconds + 1e-9; frame++) points.push([frame / 30, per * meanAt(rate * Math.max(0, Math.min(seconds, frame / 30 - first)))]);
+      return followerSkillAreaReading({ full: 1, uptime: per * layers, record: 1033360266, label: "Momentum Sweep", schedule: { kind: "steps", points, sustained: per * layers },
+        summary: `a layer per hit of ${ctx.skill.shortName || ctx.skill.name} (${round(rate)} hits/s, ${cadenceText(entry)}): E[min(${cap}, Poisson(${round(rate)} × ${seconds} s))] = ${round(layers)} layers × ${per}% = +${round(per * layers)}% Skill Area (game record 1033360266, untagged, each layer its own ${seconds} s)` });
+    },
+    reason: "best case: the follower's skill keeps hitting the dummy next to you (an ally of the follower: inferred); its layers build from its first cast on the ring" },
   { id: "followerAffixWeakenedElements", label: "Weakened Elements: Elemental Resistance", target: "enemy", needsNear: false, engine: "penetration",
     pattern: /^-(\d+(?:\.\d+)?)% Elemental Resistance for the target and -(\d+(?:\.\d+)?)% additional Elemental Damage dealt to the target for (\d+(?:\.\d+)?) ?s when this skill hits an enemy$/i,
     derive: (match, ctx) => resistanceShred(ctx, "Elemental", Number(match[1]), Number(match[3]), `; its -${match[2]}% additional Elemental Damage is read as the target's own damage dealt (no DPS effect on the dummy, which never attacks)`),
@@ -2286,8 +2340,11 @@ function applyAffixEffect(result, reading, base, { selection, near, on }) {
   const active = on && (!effect.needsNear || near);
   const reason = !on ? `the "${effect.label}" best-case switch is off: left out` : !active ? `the Distant alternative stands ${DISTANT_STANDING_METERS} m away, outside the follower's area` : derived.reason || effect.reason;
   const texts = [{ text: derived.text, origin: derived.origin }, ...(derived.texts || [])].filter((item) => item.text);
-  const derivedText = texts.map((item) => item.text).join("; ") || derived.summary;
-  result.lines.push({ ...base, status: active ? "In calc" : "Inactive", reason, toggle: effect.id, derivedText, active, summary: derived.summary });
+  const derivedText = texts.map((item) => item.text).join("; ") || derived.displayText || derived.summary;
+  // A follower ally Skill Area buff (followerSkillAreaReading): In calc where a Skill Area reader of yours takes it, else No DPS effect.
+  const area = active && derived.skillArea ? skillAreaStatus(reading.ctx?.state, derived) : null;
+  result.lines.push({ ...base, status: active ? area?.status || "In calc" : "Inactive", reason: area ? `${reason}; ${area.note}` : reason, toggle: effect.id, derivedText, active, summary: derived.summary });
+  if (area?.status === "In calc") (result.skillArea ||= []).push({ ...derived.skillArea, source: `${base.source}: ${effect.label}`, text: derived.displayText, summary: derived.summary });
   result.buffs.push({ id: effect.id, label: effect.label, source: base.source, active, on, text: derivedText, summary: derived.summary, reason });
   // `parts`: a timed effect for the 5 s / 20 s windows and the loop (High Voltage's chance schedule); none on the other readings.
   result.timedEffects.push({ ...timed, active, reason, summary: derived.summary, parts: active ? derived.parts || periodicPartsOf(derived, `${base.source}: ${effect.label}`) : [] });
@@ -2372,10 +2429,13 @@ export function resolveFollowerEffects(selection, state = {}, { infiltrationHeld
       const active = on && (!buff.needsNear || near);
       const reason = !on ? `the "${buff.label}" best-case switch is off: left out` : !active ? `the Distant alternative stands ${DISTANT_STANDING_METERS} m away, outside the follower's area` : buff.reason;
       const texts = [{ text: derived.text, origin: derived.origin }, ...(derived.texts || [])].filter((item) => item.text);
-      const status = active ? (buff.noDps ? "No DPS effect" : "In calc") : "Inactive";
+      // A follower ally Skill Area buff (followerSkillAreaReading): In calc where a Skill Area reader of yours takes it, else No DPS effect.
+      const area = active && derived.skillArea ? skillAreaStatus(state, derived) : null;
+      const status = active ? (area ? area.status : buff.noDps ? "No DPS effect" : "In calc") : "Inactive";
       // `displayText`: a reading the planner applies itself (Ill Will on the dummy's resistances), with no modifier line of its own.
       const shown = texts.map((item) => item.text).join("; ") || derived.displayText || "";
-      result.lines.push({ text: line.text, source: line.source, skill: line.skill?.name || null, status, reason: buff.noDps && active ? `${buff.noDps}; ${derived.summary}` : reason, toggle: buff.id, derivedText: shown, active, summary: derived.summary });
+      result.lines.push({ text: line.text, source: line.source, skill: line.skill?.name || null, status, reason: area ? `${reason}; ${area.note}; ${derived.summary}` : buff.noDps && active ? `${buff.noDps}; ${derived.summary}` : reason, toggle: buff.id, derivedText: shown, active, summary: derived.summary });
+      if (area?.status === "In calc") (result.skillArea ||= []).push({ ...derived.skillArea, source: `${line.source}: ${buff.label}`, text: derived.displayText, summary: derived.summary });
       result.buffs.push({ id: buff.id, label: buff.label, source: line.source, active, on, text: shown, summary: derived.summary, reason });
       if (active && derived.illWill) result.illWill = { ...derived.illWill, source: line.source };
       // Listed in the Config tab's best-case assumptions as "<label> (<follower> follower)" (src/planner.js bestCaseAssumptions).

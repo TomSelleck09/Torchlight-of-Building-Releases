@@ -1057,13 +1057,14 @@ function resolveKey(condition, state) {
       const working = `${round(held.amount)}${unit} consumed in the last ${RESOURCE_RECENT_SECONDS} s (${round(perSecond)} ${resource}/s from the build's player-cast skill costs${/^life$/i.test(resource) ? lifeConsumeSourcesText(state.resourceConsumption) : ""}; game recipe: 4 s stacks) ÷ ${every} = ${held.raw}${capStacks != null && held.raw > capStacks ? `, capped at ${round(capStacks)}` : ""} (provisional: resource-consumption-rate)`;
       if (!(held.stacks > 0)) return off(`no ${resource} consumed: ${working}`, { provisional: true, ...(condition.value !== undefined ? { appliedValue: 0 } : {}) });
       if (condition.value !== undefined) return on(working, { appliedValue: round(condition.multiplies ? ((1 + condition.value / 100) ** held.stacks - 1) * 100 : condition.value * held.stacks), provisional: true });
-      return on(working, { factor: held.stacks, provisional: true });
+      // `consumed`: the steady window's raw stacks and cap, so the tick loop can build them from 0 (src/tick-layers.js consumedRecentlyLayer).
+      return on(working, { factor: held.stacks, provisional: true, consumed: { resource, raw: held.raw, stacks: held.stacks, cap: capStacks } });
     }
     case "resourceConsumedAbove": {
       const share = consumedRecently(state, params.resource, { percentOfMax: true });
       if (share === null) return off(`${params.resource} consumed recently: ${state.resourceConsumption?.reason || "no consumption model in this context"}`, { provisional: true });
       const text = `${round(share)}% of Max ${params.resource} consumed in the last ${RESOURCE_RECENT_SECONDS} s (game gate 610, 4 s; rate from the build's player-cast skill costs${/^life$/i.test(params.resource) ? lifeConsumeSourcesText(state.resourceConsumption, { detail: true }) : ""}: provisional, resource-consumption-rate)`;
-      return share > params.percent ? on(`${text} > ${params.percent}%`, { provisional: true }) : off(`${text}, not more than ${params.percent}%`, { provisional: true });
+      return share > params.percent ? on(`${text} > ${params.percent}%`, { provisional: true, consumed: { resource: params.resource, share, percent: params.percent } }) : off(`${text}, not more than ${params.percent}%`, { provisional: true });
     }
     case "perArmor": {
       const armor = combatArmorValue(state);
@@ -1097,7 +1098,16 @@ function resolveKey(condition, state) {
     case "movedRecently": return state.movedRecently !== false ? on(`moved recently${params.meters ? ` (more than ${params.meters} m)` : ""}: best case, you reposition between attacks (user rule 2026-10-14); held even while standing still`) : off("moved recently is off (condition 'Moved recently')");
     // After using a Mobility Skill (user rule 2026-10-14: mobility skill use is constant when the build has one): active when a
     // Mobility skill is installed and enabled on the skill board, switched by the mobilitySkillUsed condition.
-    case "mobility": return !state.hasMobilitySkill ? off("no Mobility Skill on the skill board") : params.attack && Array.isArray(state.attackMobilitySkillNames) && !state.attackMobilitySkillNames.length ? off("no Attack Mobility Skill on the skill board") : params.attack && state.mobilitySkillUsed !== false ? on(`an Attack Mobility Skill cast recently: best case, ${state.attackMobilitySkillNames?.length ? state.attackMobilitySkillNames.join(", ") : "the build's Attack Mobility Skill"} is used constantly (user rule 2026-10-14; as often as this window needs, user decision 2026-11-23)`) : state.mobilitySkillUsed !== false ? on(`a Mobility Skill used recently: best case, ${state.mobilitySkillNames?.length ? state.mobilitySkillNames.join(", ") : "the build's Mobility Skill"} is used constantly (user rule 2026-10-14)`) : off("Mobility Skill used recently is off (condition 'Mobility Skill used recently')");
+    // Config → "Skill use" (user decision 2026-11-29): with every Mobility skill set by the user (no Auto one holds the best case), the window
+    // of N s (the line's own "for N s" / "in the last N s", "recently" 4 s) is held min(1, N × the set presses per second) of the time.
+    case "mobility": if (state.mobilityPresses && state.mobilitySkillUsed !== false) {
+      const presses = state.mobilityPresses, rate = params.attack ? presses.attackUsesPerSecond : presses.usesPerSecond;
+      const seconds = Number((String(condition.wording || "").match(/(\d+(?:\.\d+)?)\s*s\b/) || [])[1]) || 4;
+      const share = Math.min(1, seconds * rate);
+      const what = `${params.attack ? "an Attack Mobility Skill cast" : "a Mobility Skill used"} in the last ${seconds} s: ${presses.text} (set on the Config tab, Skill use)`;
+      return share >= 1 - 1e-9 ? on(`${what}: always renewed`) : share > 0 ? on(`${what}: held ${Math.round(share * 10000) / 100}% of the time (${seconds} s × ${Math.round(rate * 10000) / 10000} presses/s; time-averaged)`, { factor: share, timeShare: true, provisional: true }) : off(`${what}: none of them presses ${params.attack ? "an Attack Mobility Skill" : "a Mobility Skill"}`);
+    }
+    return !state.hasMobilitySkill ? off("no Mobility Skill on the skill board") : params.attack && Array.isArray(state.attackMobilitySkillNames) && !state.attackMobilitySkillNames.length ? off("no Attack Mobility Skill on the skill board") : params.attack && state.mobilitySkillUsed !== false ? on(`an Attack Mobility Skill cast recently: best case, ${state.attackMobilitySkillNames?.length ? state.attackMobilitySkillNames.join(", ") : "the build's Attack Mobility Skill"} is used constantly (user rule 2026-10-14; as often as this window needs, user decision 2026-11-23)`) : state.mobilitySkillUsed !== false ? on(`a Mobility Skill used recently: best case, ${state.mobilitySkillNames?.length ? state.mobilitySkillNames.join(", ") : "the build's Mobility Skill"} is used constantly (user rule 2026-10-14)`) : off("Mobility Skill used recently is off (condition 'Mobility Skill used recently')");
     case "regained": {
       const regain = state.regain;
       if (!regain) return off("Regain events not resolved (no combat state)");

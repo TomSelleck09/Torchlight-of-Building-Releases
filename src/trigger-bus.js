@@ -388,7 +388,7 @@ export function compileTriggerBus(planner, { mode = undefined, blessingSeconds =
   // which every active-slot skill of a custom board has): a "when using a Non-Main Skill" row (Kismet: Pale Fox 425305952, notMine 6020000) heard
   // none of Erika's Spiral Strike presses (census C6).
   const mainSetupKey = planner?.mainSkill?.setupKey ?? null;
-  const eventTagIds = (setup, tags = []) => { const out = setupEventTagIds(setup, tags); if (setup?.setupKey !== mainSetupKey) out.delete(MAIN_SKILL_TAG); return out; };
+  const eventTagIds = (setup, tags = []) => setupEventTagIds(setup, tags, { mainSkill: Boolean(mainSetupKey) && setup?.setupKey === mainSetupKey });
   const onHit = ids.has(HIT_TRIGGER), onDamage = ids.has(DAMAGE_TRIGGER);
   const combat = planner?.lineEffects?.combat;
   const holds = combat?.triggerHolds || null;

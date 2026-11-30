@@ -99,6 +99,19 @@ function nightFeatherState(modifierTexts, activeTangles) {
     cooldownLine: stacks > 0 ? { source: `Night Feather Entanglement (${grants[0].source})`, origin: "pact", multiplier: 1, text: `+${cooldownRecoveryPercent}% Cooldown Recovery Speed`, derivedFrom: "Gains 1 stack of Night Feather Entanglement for every 1 active Tangle" } : null };
 }
 
+// A Tangle-fired cast's crit main (F2 of research/build-6t-chromatic-shot-audit-2026-11-29.md): every cast of a Tangle skill goes
+// through the Tangle trigger routine with tag 6400008 (proven, research/use-events-rea-2026-11-04.md §1), which a "<+N> Tangle
+// Critical Strike Rating" write (record 1378893: attr 4802 mod 1 on 6400008) names. The crit readers match scopes by tag name
+// (src/scorching-beam-critical.js classifyTaggedCritLine), so the cast's crit main carries the name TANGLE_CAST_TAG beside the
+// skill's own tags. A Tangle skill's casts not cast by Spell Burst are its Tangles' (a Tangle skill cannot activate Spell Burst
+// itself: triggered); its Clockwork Core casts are Tangle-fired too (Youga).
+export const TANGLE_CAST_TAG = "Tangle";
+export function isTangleFiredSetup(tangles, setupKey) { return (tangles?.setups || []).some((item) => item.setupKey === setupKey); }
+export function tangleCastCritMain(setup, tangles) {
+  if (!setup || !isTangleFiredSetup(tangles, setup.setupKey)) return setup;
+  return (setup.tags || []).includes(TANGLE_CAST_TAG) ? setup : { ...setup, tags: [...(setup.tags || []), TANGLE_CAST_TAG] };
+}
+
 /** Setups cast as Tangles: active Spell setups with an enabled Tangle support. */
 export function tangleSetups(setups = [], activeNames = new Set()) {
   // The Tangle supports cannot support Channeled Skills (reference data support text; manual rule 1001020421). A support a trait sets

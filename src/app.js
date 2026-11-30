@@ -19,6 +19,7 @@ import { automaticCombatConditionIds, bestCaseCombat } from "./combat-condition-
 import { classifySkillCoverage, supportClauseCoverage, supportLineCoverage } from "./skill-coverage.js";
 import { curseSlotSummary } from "./curse-limit.js";
 import { configurationPanelMarkup, clampCombatValue } from "./configuration-panel.js";
+import { SKILL_USE_MIN_SECONDS, SKILL_USE_MAX_SECONDS } from "./press-schedule.js";
 import { coverageBadge, gearJoinedLineParts, gearLineCoverage, gearLineCoverageReason, talentEffectCoverage, talentLineCoverage, slateLineCoverage, slateLineCoverageReason, prismAffixCoverage, prismAffixCoverageReason, heroTraitCoverage, heroTraitCoverageReason } from "./calculation-coverage.js";
 import { scorchingBeamBaseHits, strippedBeamHitCoefficient } from "./scorching-beam-base-hit.js";
 import { damagePathControlsMarkup, renderStatSheet } from "./stat-sheet.js";
@@ -95,6 +96,7 @@ import { kismetAffixesWithRolls, kismetKindForRing, kismetRollControls, kismetSl
 import { transferKismetSlot } from "./kismet-slot-transfer.js";
 import { pactspiritTreesSs13 } from "./data/pacts/pactspirit-trees-ss13.js";
 import { activeCapturedPactspirits, selectPactspirit, sortPactspirits } from "./pactspirit-selection.js";
+import { carryKismetsToSpirit } from "./pact-kismet-carry.js";
 import { selenaScorchingBeamSlatesSs13 } from "./data/slates/selena-scorching-beam-ss13.js";
 import { selenaCompleteSkillLoadoutSs13 } from "./data/skills/selena-complete-skill-loadout-ss13.js";
 import { activationMediumAffixLines, activationMediumLineConfigs, activationMediumSelectedLines, activationMediumSecondaryTierData, configurableSupportTierData, defaultConfigurableSupportConfig, normalizeProgressionSupportConfig, progressionRangeLabels, progressionSupportHasStars, progressionSupportTierData, progressionSupportText, specialSupportStarBonus, specialSupportTierData } from "./data/skills/special-support-tiers-ss13.js";
@@ -242,6 +244,8 @@ let suppressSelenaDanceClick = false;
 // Config tab "Best-case assumptions" section: collapsed by default, kept open across re-renders once the user opens it.
 let bestCaseAssumptionsOpen = false;
 let configSectionOpen = { scenario: true, choices: true, manual: false, advanced: false };
+// The "Skill use" control to focus after the next Config render (src/configuration-panel.js; a switch to Every moves focus to the seconds input).
+let skillUseFocus = null;
 // Condition ids an exclusive choice can pin (src/planner.js exclusiveConditionGroups).
 const exclusiveChoiceConditionIds = ["blur", "blurRecentlyEnded", "moving", "nearTarget", "distantTenMeters", "lowLifeAssumed", "lowManaAssumed"];
 let activeCoreThreshold = 12;
@@ -3433,7 +3437,11 @@ function renderConfiguration() {
   // best-case assumptions and Advanced inputs. Manual mode lists only the conditions with a source in this build, read from
   // the same build in automatic mode.
   const probe = plannerState.combat.conditionMode === "manual" ? conditionSourceProbe() : null;
+  // Keyboard focus on a "Skill use" control survives the re-render (and a switch to Every moves it to the new seconds input).
+  const focused = document.activeElement?.closest?.("#combat-conditions") ? document.activeElement : null;
+  const focusSelector = (document.activeElement === document.body || focused) && skillUseFocus ? skillUseFocus : (focused?.dataset?.skillUseSeconds ? `[data-skill-use-seconds="${CSS.escape(focused.dataset.skillUseSeconds)}"]` : focused?.dataset?.skillUseMode ? `[data-skill-use-mode="${focused.dataset.skillUseMode}"][data-skill-use-key="${CSS.escape(focused.dataset.skillUseKey)}"]` : null);
   $("#combat-conditions").innerHTML = configurationPanelMarkup({ planner, combat: plannerState.combat, probe, activeNames: activation.activeNames, open: { ...configSectionOpen, assumptions: bestCaseAssumptionsOpen }, format, icon: (name) => artwork(tliArt.skills[name], "", "skill-glyph config-projectile-icon") });
+  if (focusSelector) document.querySelector(`#combat-conditions ${focusSelector}`)?.focus();
 }
 
 function damageBucketDiagram(theoretical, planner) {
@@ -4600,7 +4608,14 @@ document.addEventListener("click", (event) => {
   if(event.target.closest("[data-close-pactspirit-selector]")){ $("#pactspirit-selector").close();return; }
   const pactChoice=event.target.closest("[data-select-pactspirit]");
   if(pactChoice){
-    plannerState.pacts.selectedSpirits=selectPactspirit(plannerState.pacts.selectedSpirits,selectedPactspiritSlot,pactChoice.dataset.selectPactspirit);
+    const outgoing=plannerState.pacts.selectedSpirits?.[selectedPactspiritSlot]||"",nextSpirits=selectPactspirit(plannerState.pacts.selectedSpirits,selectedPactspiritSlot,pactChoice.dataset.selectPactspirit);
+    // The outgoing spirit's kismets (and its Undetermined Fate) go with the pact slot to the new spirit, whose chain is allocated up to them (src/pact-kismet-carry.js).
+    if(outgoing&&!nextSpirits.includes(outgoing)){
+      const carry=carryKismetsToSpirit(plannerState.pacts,outgoing,pactChoice.dataset.selectPactspirit);
+      plannerState.pacts.kismetSlots=carry.kismetSlots;plannerState.pacts.fateUnlocks=carry.fateUnlocks;plannerState.pacts.nativeNodeQuantities=carry.nativeNodeQuantities;
+      if(carry.kept.length)showToast(`${carry.kept.length} Kismet${carry.kept.length===1?"":"s"} found no free slot of ${carry.kept.length===1?"its":"their"} kind on ${pactChoice.dataset.selectPactspirit}: kept with ${outgoing}`);
+    }
+    plannerState.pacts.selectedSpirits=nextSpirits;
     plannerState.pacts.activeSpirits=activeCapturedPactspirits(plannerState.pacts.selectedSpirits,selenaScorchingBeamPactsSs13.pactspirits.map((spirit)=>spirit.name));
     $("#pactspirit-selector").close();refreshPactCandidate();return;
   }
@@ -5473,6 +5488,30 @@ document.addEventListener("click", (event) => {
   plannerState.combat.bestCaseOverrides = overrides;
   persistPlannerState(); renderConfiguration();
 });
+// "Skill use" (src/configuration-panel.js; user decision 2026-11-29): Auto clears the setup's choice, Never stores { mode: "never" }, Every
+// keeps the saved seconds or starts at the Auto cadence (clamped to 0.1–600 s). An empty map is removed, so old codes stay unchanged.
+// The control the user last worked stays focused through the re-renders an edit causes (the Config render and the deferred candidate
+// render); a press or focus anywhere else releases it.
+document.addEventListener("focusin", (event) => { if (skillUseFocus && !event.target.closest?.("[data-skill-use-mode],[data-skill-use-seconds]")) skillUseFocus = null; });
+document.addEventListener("pointerdown", (event) => { if (skillUseFocus && !event.target.closest?.("[data-skill-use-mode],[data-skill-use-seconds]")) skillUseFocus = null; });
+const writeSkillUse = (key, choice) => {
+  const next = { ...(plannerState.combat.skillUse || {}) };
+  if (choice) next[key] = choice; else delete next[key];
+  if (Object.keys(next).length) plannerState.combat.skillUse = next; else delete plannerState.combat.skillUse;
+  persistPlannerState(); renderConfiguration();
+};
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-skill-use-mode]");
+  if (!button) return;
+  const key = button.dataset.skillUseKey, mode = button.dataset.skillUseMode, saved = plannerState.combat.skillUse?.[key];
+  skillUseFocus = `[data-skill-use-mode="${mode}"][data-skill-use-key="${CSS.escape(key)}"]`;
+  if (mode === "auto") { if (saved) writeSkillUse(key, null); return; }
+  if (mode === "never") { if (saved?.mode !== "never") writeSkillUse(key, { mode: "never" }); return; }
+  if (saved?.mode === "every") return;
+  const seconds = clampCombatValue("skillUseSeconds", button.closest("[data-skill-use-default]")?.dataset.skillUseDefault ?? 4, { min: SKILL_USE_MIN_SECONDS, max: SKILL_USE_MAX_SECONDS }) ?? 4;
+  skillUseFocus = `[data-skill-use-seconds="${CSS.escape(key)}"]`;
+  writeSkillUse(key, { mode: "every", seconds });
+});
 // "Projectiles hitting the dummy" (src/configuration-panel.js; 2026-11-12): Auto clears the setup's count (the automatic best case).
 document.addEventListener("click", (event) => {
   const button = event.target.closest("[data-projectile-hits-reset]");
@@ -5538,7 +5577,7 @@ $("#skill-selector-detail").addEventListener("change", (event) => { if (event.ta
 
 document.addEventListener("change", (event) => {
   // The Config tab's number inputs clamp to their range instead (src/configuration-panel.js clampCombatValue; 2026-11-12).
-  if (!event.target.matches("[data-combat-value],[data-projectile-hits]") && event.target.checkValidity && !event.target.checkValidity()) { event.target.reportValidity(); return; }
+  if (!event.target.matches("[data-combat-value],[data-projectile-hits],[data-skill-use-seconds]") && event.target.checkValidity && !event.target.checkValidity()) { event.target.reportValidity(); return; }
   if(event.target.matches("[data-legendary-tier]")){ const index=Number(event.target.dataset.legendaryTier); selectedLegendaryTierChoices.set(index,Number(event.target.value)); refreshLegendaryModRow(index,`#equipment-crafter-body [data-legendary-tier="${index}"]`); return; }
   if(event.target.matches("[data-edit-legendary-tier]")){ const index=Number(event.target.dataset.editLegendaryTier); editingTierChoices.set(index,Number(event.target.value)); editingLegendaryTexts.delete(index); refreshInventoryModRow(index,`#inventory-item-body [data-edit-legendary-tier="${index}"]`); return; }
   if(event.target.matches("[data-legendary-placeholder]")){ const index=Number(event.target.dataset.legendaryPlaceholder); if(event.target.value)selectedLegendaryPlaceholderChoices.set(index,event.target.value); else selectedLegendaryPlaceholderChoices.delete(index); refreshLegendaryModRow(index,`#equipment-crafter-body [data-legendary-placeholder="${index}"]`); return; }
@@ -5613,6 +5652,14 @@ document.addEventListener("change", (event) => {
   if (event.target.matches("[data-combat-condition]")) {
     if (event.target.dataset.combatCondition === "prebuiltSelfBuffs") plannerState.combat.bestCaseOverrides = { ...(plannerState.combat.bestCaseOverrides || {}), prebuiltSelfBuffs: event.target.checked }; else plannerState.combat.conditions[event.target.dataset.combatCondition] = event.target.checked; // Own buffs built before the fight: stored in combat.bestCaseOverrides (src/combat-condition-mode.js; 2026-10-14)
     persistPlannerState(); renderConfiguration();
+  }
+  // "Skill use": the seconds between uses, clamped to the input's 0.1–600 s; an empty or non-numeric entry writes nothing.
+  if (event.target.matches("[data-skill-use-seconds]")) {
+    const key = event.target.dataset.skillUseSeconds;
+    const value = clampCombatValue("skillUseSeconds", event.target.value, { min: event.target.min, max: event.target.max });
+    skillUseFocus = `[data-skill-use-seconds="${CSS.escape(key)}"]`;
+    if (value == null) { renderConfiguration(); return; }
+    writeSkillUse(key, { mode: "every", seconds: value });
   }
   // "Projectiles hitting the dummy": a whole count clamped to 1..fired (src/configuration-panel.js clampCombatValue); empty = automatic.
   if (event.target.matches("[data-projectile-hits]")) {

@@ -62,9 +62,52 @@ export function unscopeSkillAilmentLine(text) {
 // Lines that apply to all damage (generic increased/additional) come from the shared
 // ledger and are not repeated here.
 export function collectAilmentTypedSources(ailmentKey, modifierTexts = []) {
-  const definition = ailmentDefinitions[ailmentKey];
-  const A = escape(definition.name), T = escape(definition.damageType);
+  const rules = typedSourceRules(ailmentKey, ailmentDefinitions[ailmentKey]);
   const result = { base: [], flatBase: [], baseAdditional: [], chance: [], duration: [], additionalDuration: [], doubleChance: [],increased: [], additional: [], taken: [], critOnlyAdditional: [], perRecentCritAdditional: [], perCritDamageAdditional: [], stackLimit: [], reapingDuration: [], extraStacks: [], unrecognized: [] };
+  for (const line of modifierTexts) {
+    const read = typedSourceReading(ailmentKey, rules, line.text);
+    if (!read) continue;
+    const { bucket, shaped } = read;
+    const scale = (value) => value * (line.multiplier ?? 1);
+    const entry = { ...shaped, source: line.source, text: line.text, ...(line.scopedText ? { scopedText: line.scopedText } : {}) };
+    if ("value" in entry && bucket !== "perCritDamageAdditional" && bucket !== "perRecentCritAdditional") entry.value = scale(entry.value);
+    if (bucket === "base") { entry.min = scale(entry.min); entry.max = scale(entry.max); }
+    if (bucket === "flatBase") { entry.minPercent = scale(entry.minPercent); entry.maxPercent = scale(entry.maxPercent); }
+    result[bucket].push(entry);
+  }
+  return result;
+}
+
+// collectAilmentTypedSources's reading of one line (planner performance 2026-11-29): the first rule its text matches and the values the
+// rule reads from the text, or null. A pure function of the ailment and the text, so it is kept per (ailment, text), and the rules are made
+// once per ailment; each call still builds its own entries from the line (source, multiplier, scoped text).
+const typedSourceRulesCache = new Map();
+const typedSourceReadingCache = new Map();
+function typedSourceReading(ailmentKey, rules, text) {
+  // A text that is not a string reads as before (String.prototype.match on it throws, as it did).
+  if (typeof text !== "string") return typedSourceMatch(rules, text);
+  const key = `${ailmentKey}\u0001${text}`;
+  if (typedSourceReadingCache.has(key)) return typedSourceReadingCache.get(key);
+  const read = typedSourceMatch(rules, text);
+  if (typedSourceReadingCache.size > 100000) typedSourceReadingCache.clear();
+  typedSourceReadingCache.set(key, read);
+  return read;
+}
+function typedSourceMatch(rules, text) {
+  for (const [bucket, pattern, shape] of rules) {
+    const match = text.match(pattern);
+    if (!match) continue;
+    return Object.freeze({ bucket, shaped: Object.freeze(shape ? shape(match) : { value: number(match[1]) }) });
+  }
+  return null;
+}
+function typedSourceRules(ailmentKey, definition) {
+  let rules = typedSourceRulesCache.get(ailmentKey);
+  if (!rules) { rules = typedSourceRuleList(ailmentKey, definition); typedSourceRulesCache.set(ailmentKey, rules); }
+  return rules;
+}
+function typedSourceRuleList(ailmentKey, definition) {
+  const A = escape(definition.name), T = escape(definition.damageType);
   const rules = [
     // Base ailment damage from the skill's added flat damage (game node 381: ailment type, lower / upper percent; Evil Heart Armor,
     // Confusion Elemental Belt; legendary audit batch 6, 2026-10-22): "Gains X% - Y% of the added Flat Damage's value as Base
@@ -102,21 +145,7 @@ export function collectAilmentTypedSources(ailmentKey, modifierTexts = []) {
     ["reapingDuration", new RegExp(`^\\+(\\d+(?:\\.\\d+)?)% ${A} Reaping Duration$`, "i")]
   ];
   if (definition.elemental) rules.push(["increased", /^\+(\d+(?:\.\d+)?)% Elemental Damage$/i]);
-  for (const line of modifierTexts) {
-    for (const [bucket, pattern, shape] of rules) {
-      const match = line.text.match(pattern);
-      if (!match) continue;
-      const shaped = shape ? shape(match) : { value: number(match[1]) };
-      const scale = (value) => value * (line.multiplier ?? 1);
-      const entry = { ...shaped, source: line.source, text: line.text, ...(line.scopedText ? { scopedText: line.scopedText } : {}) };
-      if ("value" in entry && bucket !== "perCritDamageAdditional" && bucket !== "perRecentCritAdditional") entry.value = scale(entry.value);
-      if (bucket === "base") { entry.min = scale(entry.min); entry.max = scale(entry.max); }
-      if (bucket === "flatBase") { entry.minPercent = scale(entry.minPercent); entry.maxPercent = scale(entry.maxPercent); }
-      result[bucket].push(entry);
-      break;
-    }
-  }
-  return result;
+  return rules;
 }
 
 // Generic chance lines shared by every damaging ailment.
@@ -222,49 +251,135 @@ export function expectedStrongestMixture(streams = [], steps = 400) {
 // attempt count is a floor / ceil mixture (the linear interpolation expectedStrongestApplication uses). With one rank (limit 1,
 // or one application filling the limit) this is w_1 × expectedStrongestMixture, so those figures are unchanged.
 export function expectedStrongestStacks({ streams = [], stackLimit = 1, stacksPerApplication = 1, steps = 400 }) {
+  return strongestStacksEvaluator({ rolls: streams, stackLimit, stacksPerApplication, steps })(streams.map((stream) => stream.attempts));
+}
+
+// The prepared form of expectedStrongestStacks (planner performance 2026-11-29): fixed rolls, stack limit and stacks per application, then
+// (each roll's attempts, by index) → the value expectedStrongestStacks returns for those rolls at those attempts, bit for bit. It does the
+// same arithmetic in the same order (the streams in their order, the a / b convolution, the ranks' sum); it only keeps what does not depend
+// on the attempts: each roll's cdf, its q on the value grid (the grid's top is the active rolls' largest, so one grid per active set) and
+// its binomial head per whole attempt count, and it reuses its buffers. The tick engine reads it for every count tuple of a several-stream
+// chain (src/tick-ailments.js retainedOverStreams: about 25 k tuples on the 4.5 T Berserking build's 4-stream, 3-rank Trauma), the windows
+// for every slice (calculateAilment's heldStacks).
+export function strongestStacksEvaluator({ rolls = [], stackLimit = 1, stacksPerApplication = 1, steps = 400 }) {
   const limit = Math.max(0, Number(stackLimit) || 0);
   const perApplication = Math.max(1e-9, Number(stacksPerApplication) || 1);
   const weights = [];
   for (let rank = 0; limit - perApplication * rank > 1e-12; rank++) weights.push(Math.min(perApplication, limit - perApplication * rank));
-  if (!weights.length) return 0;
-  const active = streams.filter((stream) => stream.attempts > 0 && stream.chancePercent > 0 && stream.max > 0);
-  if (!active.length) return 0;
-  if (weights.length === 1) return weights[0] * expectedStrongestMixture(active, steps);
+  if (!weights.length) return () => 0;
+  if (weights.length === 1) return (attempts) => {
+    const active = rolls.map((roll, index) => ({ ...roll, attempts: attempts[index] })).filter((stream) => stream.attempts > 0 && stream.chancePercent > 0 && stream.max > 0);
+    return active.length ? weights[0] * expectedStrongestMixture(active, steps) : 0;
+  };
   const ranks = weights.length;
   const clamp = (value) => Math.max(0, Math.min(1, value));
-  const cdfs = active.map((stream) => {
+  const usable = rolls.map((stream) => stream.chancePercent > 0 && stream.max > 0);
+  const cdfs = rolls.map((stream) => {
     const chance = clamp(stream.chancePercent / 100), crit = clamp((stream.critChancePercent || 0) / 100), double = clamp((stream.doubleChancePercent || 0) / 100);
     const span = Math.max(0, stream.max - stream.min), factor = Math.max(1, stream.critFactor || 1);
     const uniform = (value) => span === 0 ? (value >= stream.min ? 1 : 0) : clamp((value - stream.min) / span);
     const single = (value) => (1 - crit) * uniform(value) + crit * uniform(value / factor);
-    const whole = Math.floor(stream.attempts);
-    return { whole, fraction: stream.attempts - whole, cdf: (value) => (1 - chance) + chance * ((1 - double) * single(value) + double * single(value / 2)) };
+    return (value) => (1 - chance) + chance * ((1 - double) * single(value) + double * single(value / 2));
   });
-  // P(count = j) for j < ranks, n attempts each above x with probability q.
-  const binomialHead = (n, q) => {
-    const head = new Array(ranks).fill(0);
-    if (q >= 1) { if (n < ranks) head[n] = 1; return head; }
-    let term = (1 - q) ** n;
-    for (let j = 0; j < ranks && j <= n; j++) { head[j] = term; term *= (n - j) / (j + 1) * q / (1 - q); }
+  const tops = rolls.map((stream) => stream.max * Math.max(1, stream.critFactor || 1) * ((stream.doubleChancePercent || 0) > 0 ? 2 : 1));
+  // Per active set (its roll indexes joined): the grid's top, and per roll its q on the grid and its heads by whole attempt count.
+  const grids = new Map();
+  const gridFor = (active) => {
+    const key = active.join(",");
+    let grid = grids.get(key);
+    if (!grid) { grid = { top: Math.max(...active.map((index) => tops[index])), q: new Map(), heads: new Map() }; grids.set(key, grid); }
+    return grid;
+  };
+  const qFor = (grid, roll) => {
+    let q = grid.q.get(roll);
+    if (!q) {
+      q = new Float64Array(steps);
+      for (let index = 0; index < steps; index++) q[index] = clamp(1 - cdfs[roll](grid.top * (index + 0.5) / steps));
+      grid.q.set(roll, q);
+    }
+    return q;
+  };
+  // P(count = j) for j < ranks, n attempts each above x with probability q, for every grid value (ranks entries per value).
+  const headFor = (grid, roll, n) => {
+    let byCount = grid.heads.get(roll);
+    if (!byCount) { byCount = new Map(); grid.heads.set(roll, byCount); }
+    let head = byCount.get(n);
+    if (!head) {
+      const q = qFor(grid, roll);
+      head = new Float64Array(steps * ranks);
+      for (let index = 0, offset = 0; index < steps; index++, offset += ranks) {
+        const p = q[index];
+        if (p >= 1) { if (n < ranks) head[offset + n] = 1; continue; }
+        let term = (1 - p) ** n;
+        for (let j = 0; j < ranks && j <= n; j++) { head[offset + j] = term; term *= (n - j) / (j + 1) * p / (1 - p); }
+      }
+      byCount.set(n, head);
+    }
     return head;
   };
-  const top = Math.max(...active.map((stream) => stream.max * Math.max(1, stream.critFactor || 1) * ((stream.doubleChancePercent || 0) > 0 ? 2 : 1)));
-  let total = 0;
-  for (let index = 0; index < steps; index++) {
-    const value = top * (index + 0.5) / steps;
-    let head = [1, ...new Array(ranks - 1).fill(0)];
-    for (const stream of cdfs) {
-      const q = clamp(1 - stream.cdf(value));
-      const low = binomialHead(stream.whole, q), high = stream.fraction > 0 ? binomialHead(stream.whole + 1, q) : low;
-      const own = low.map((probability, j) => probability * (1 - stream.fraction) + high[j] * stream.fraction);
-      const next = new Array(ranks).fill(0);
-      for (let a = 0; a < ranks; a++) for (let b = 0; a + b < ranks; b++) next[a + b] += head[a] * own[b];
-      head = next;
+  let head = new Float64Array(ranks), next = new Float64Array(ranks);
+  const own = new Float64Array(ranks);
+  return (attempts) => {
+    const active = [];
+    for (let index = 0; index < rolls.length; index++) if (attempts[index] > 0 && usable[index]) active.push(index);
+    if (!active.length) return 0;
+    const grid = gridFor(active), top = grid.top;
+    const lows = [], highs = [], fractions = [];
+    for (const roll of active) {
+      const whole = Math.floor(attempts[roll]), fraction = attempts[roll] - whole;
+      const low = headFor(grid, roll, whole);
+      lows.push(low); highs.push(fraction > 0 ? headFor(grid, roll, whole + 1) : low); fractions.push(fraction);
     }
-    let below = 0;
-    for (let rank = 0; rank < ranks; rank++) { below += head[rank]; total += weights[rank] * Math.max(0, 1 - below) * top / steps; }
-  }
-  return total;
+    let total = 0;
+    // Two and three ranks (a limit of 2 or 3, Open Wounds' Trauma), unrolled: the same operations as the loop below, in the same order
+    // (each convolution cell starts at 0 and adds head[a] × own[b] for a ascending), on scalars.
+    if (ranks === 3) {
+      const w0 = weights[0], w1 = weights[1], w2 = weights[2];
+      for (let index = 0, offset = 0; index < steps; index++, offset += 3) {
+        let h0 = 1, h1 = 0, h2 = 0;
+        for (let stream = 0; stream < active.length; stream++) {
+          const low = lows[stream], high = highs[stream], fraction = fractions[stream];
+          const o0 = low[offset] * (1 - fraction) + high[offset] * fraction, o1 = low[offset + 1] * (1 - fraction) + high[offset + 1] * fraction, o2 = low[offset + 2] * (1 - fraction) + high[offset + 2] * fraction;
+          const n0 = 0 + h0 * o0, n1 = 0 + h0 * o1 + h1 * o0, n2 = 0 + h0 * o2 + h1 * o1 + h2 * o0;
+          h0 = n0; h1 = n1; h2 = n2;
+        }
+        let below = 0;
+        below += h0; total += w0 * Math.max(0, 1 - below) * top / steps;
+        below += h1; total += w1 * Math.max(0, 1 - below) * top / steps;
+        below += h2; total += w2 * Math.max(0, 1 - below) * top / steps;
+      }
+      return total;
+    }
+    if (ranks === 2) {
+      const w0 = weights[0], w1 = weights[1];
+      for (let index = 0, offset = 0; index < steps; index++, offset += 2) {
+        let h0 = 1, h1 = 0;
+        for (let stream = 0; stream < active.length; stream++) {
+          const low = lows[stream], high = highs[stream], fraction = fractions[stream];
+          const o0 = low[offset] * (1 - fraction) + high[offset] * fraction, o1 = low[offset + 1] * (1 - fraction) + high[offset + 1] * fraction;
+          const n0 = 0 + h0 * o0, n1 = 0 + h0 * o1 + h1 * o0;
+          h0 = n0; h1 = n1;
+        }
+        let below = 0;
+        below += h0; total += w0 * Math.max(0, 1 - below) * top / steps;
+        below += h1; total += w1 * Math.max(0, 1 - below) * top / steps;
+      }
+      return total;
+    }
+    for (let index = 0, offset = 0; index < steps; index++, offset += ranks) {
+      head.fill(0); head[0] = 1;
+      for (let stream = 0; stream < active.length; stream++) {
+        const low = lows[stream], high = highs[stream], fraction = fractions[stream];
+        for (let j = 0; j < ranks; j++) own[j] = low[offset + j] * (1 - fraction) + high[offset + j] * fraction;
+        next.fill(0);
+        for (let a = 0; a < ranks; a++) for (let b = 0; a + b < ranks; b++) next[a + b] += head[a] * own[b];
+        const swap = head; head = next; next = swap;
+      }
+      let below = 0;
+      for (let rank = 0; rank < ranks; rank++) { below += head[rank]; total += weights[rank] * Math.max(0, 1 - below) * top / steps; }
+    }
+    return total;
+  };
 }
 
 // Average strongest-application magnitude over a window that starts on a fresh
@@ -457,8 +572,17 @@ export function calculateAilment({ ailmentKey, modifierTexts = [], shared, crit 
   };
   // Shared-timer stacks above one rank (user-confirmed 2026-10-19, kept there): the strongest stacks of the run are held. One rank (limit 1, or an
   // application that fills it) is the held store below (2026-11-02); this stays the window and steady fallback for the rest.
-  const heldStacks = (attemptsFor, unit = false) => expectedStrongestStacks({ stackLimit, stacksPerApplication: pooledStacksPerSuccess(),
-    streams: streams.map((applier) => ({ ...(unit ? { min: 1, max: 1, chancePercent: applier.chancePercent, critChancePercent: 0, critFactor: 1 } : rollFor(applier)), attempts: attemptsFor(applier) })) });
+  // expectedStrongestStacks, prepared once per roll kind (the rolls and the pooled stacks per success are fixed here; bit-identical).
+  const heldEvaluators = new Map();
+  const heldStacks = (attemptsFor, unit = false) => {
+    let evaluate = heldEvaluators.get(unit);
+    if (!evaluate) {
+      evaluate = strongestStacksEvaluator({ stackLimit, stacksPerApplication: pooledStacksPerSuccess(),
+        rolls: streams.map((applier) => unit ? { min: 1, max: 1, chancePercent: applier.chancePercent, critChancePercent: 0, critFactor: 1 } : rollFor(applier)) });
+      heldEvaluators.set(unit, evaluate);
+    }
+    return evaluate(streams.map(attemptsFor));
+  };
   const strongestAt = (attemptsFor) => heldStacks(attemptsFor);
   // Independent stacks (Wilt): every successful application adds a stack with its
   // own timer, up to the stack limit. Average stack × active stacks. With several
@@ -515,9 +639,14 @@ export function calculateAilment({ ailmentKey, modifierTexts = [], shared, crit 
     return total / slices;
   };
   const windowResistance = (seconds) => maxAfflictionResistance ? maxAfflictionLayerWindowScale(maxAfflictionResistance, seconds) : 1;
-  const window = (seconds) => (independent
-    ? averageApplication * windowStacks(seconds) * combatFactor
-    : windowStrongest(seconds) * combatFactor) * windowResistance(seconds);
+  // Memoised by window (pure: the 5 s and 20 s figures and reapBasis's read the same ones).
+  const windows = new Map();
+  const window = (seconds) => {
+    if (!windows.has(seconds)) windows.set(seconds, (independent
+      ? averageApplication * windowStacks(seconds) * combatFactor
+      : windowStrongest(seconds) * combatFactor) * windowResistance(seconds));
+    return windows.get(seconds);
+  };
   const steadyStrongest = independent
     ? averageApplication * Math.min(stackLimit, stackRate * settledSeconds)
     : heldRun ? heldRun.steadyBase

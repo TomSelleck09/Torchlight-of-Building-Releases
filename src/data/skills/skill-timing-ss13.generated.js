@@ -3,6 +3,7 @@
 // the summon's NPC (chunk 10, research/minions-chunk10-2026-11-01.md): fixedTime is the header's onceFixedTime, npc the NPC's AI file, stones and birth skill.
 // The file name keeps its old SS13 label so its readers do not change.
 // useTime/cooldown are seconds at skill level 1 with no modifiers; speedType says which speed stat scales useTime;
+// extraSpeed / speedMoreEffect: the header's extraSpeed and fourth field (doSpeedAttrMoreEffectiveness), written only when not plain (0 / 1); speedVariants: a support's selected Split (node 232 slot / node 436) with another speed shape.
 // cdTimes is the charge count (0 = no charge system); channel.maxStacks is the base Max Channeled Stacks; manaCost is the stone's level-1 cost; manaCostByLevel its level map when the cost changes with level.
 export const skillTimingSs13 = {
  "Leap Attack": {
@@ -10,6 +11,8 @@ export const skillTimingSs13 = {
   "speedType": "attack-speed",
   "cooldown": 0,
   "cdTimes": 0,
+  "extraSpeed": 0.25,
+  "speedMoreEffect": 0.8,
   "chargeCost": 1,
   "range": null,
   "manaCost": 2,
@@ -273,6 +276,8 @@ export const skillTimingSs13 = {
   "speedType": "attack-speed",
   "cooldown": 0,
   "cdTimes": 0,
+  "extraSpeed": 0.25,
+  "speedMoreEffect": 0.8,
   "chargeCost": 1,
   "range": null,
   "manaCost": 2,
@@ -978,6 +983,13 @@ export const skillTimingSs13 = {
   "speedType": "attack-speed",
   "cooldown": 0,
   "cdTimes": 0,
+  "speedVariants": {
+   "Groundshaker: Wrathful Vault (Noble)": {
+    "splitId": 189074,
+    "extraSpeed": 0.15,
+    "speedMoreEffect": 0.8
+   }
+  },
   "chargeCost": 1,
   "range": 650,
   "manaCost": 5,
@@ -1390,6 +1402,8 @@ export const skillTimingSs13 = {
   "speedType": "attack-speed",
   "cooldown": 1,
   "cdTimes": 0,
+  "extraSpeed": 0.25,
+  "speedMoreEffect": 0.8,
   "chargeCost": 1,
   "range": null,
   "manaCost": 2,
@@ -1404,6 +1418,8 @@ export const skillTimingSs13 = {
   "speedType": "attack-speed",
   "cooldown": 1,
   "cdTimes": 0,
+  "extraSpeed": 0.25,
+  "speedMoreEffect": 0.8,
   "chargeCost": 1,
   "range": null,
   "manaCost": 2,
@@ -1418,6 +1434,8 @@ export const skillTimingSs13 = {
   "speedType": "attack-speed",
   "cooldown": 0,
   "cdTimes": 0,
+  "extraSpeed": 0.25,
+  "speedMoreEffect": 0.8,
   "chargeCost": 1,
   "range": null,
   "manaCost": 2,
@@ -1466,6 +1484,8 @@ export const skillTimingSs13 = {
   "speedType": "attack-speed",
   "cooldown": 0,
   "cdTimes": 0,
+  "extraSpeed": 0.25,
+  "speedMoreEffect": 0.8,
   "chargeCost": 1,
   "range": null,
   "manaCost": 2,
@@ -1554,6 +1574,13 @@ export const skillTimingSs13 = {
   "speedType": "attack-speed",
   "cooldown": 0,
   "cdTimes": 0,
+  "speedVariants": {
+   "Thunder Spike: Rumbling Thunder (Noble)": {
+    "splitId": 297567,
+    "extraSpeed": 0.25,
+    "speedMoreEffect": 0.8
+   }
+  },
   "chargeCost": 1,
   "range": 650,
   "manaCost": 5,
@@ -1997,6 +2024,8 @@ export const skillTimingSs13 = {
   "cooldown": 8,
   "cdTimes": 0,
   "fixedTime": 0.3,
+  "extraSpeed": 0.25,
+  "speedMoreEffect": 0.8,
   "splitId": 542185,
   "stoneId": 2465,
   "manaCost": null
@@ -2088,6 +2117,8 @@ export const skillTimingSs13 = {
   "speedType": "attack-speed",
   "cooldown": 0,
   "cdTimes": 0,
+  "extraSpeed": 0.1,
+  "speedMoreEffect": 1,
   "chargeCost": 1,
   "range": 700,
   "manaCost": 5,
@@ -2343,6 +2374,8 @@ export const skillTimingSs13 = {
   "cooldown": 0,
   "cdTimes": 0,
   "fixedTime": 1.874,
+  "extraSpeed": 0.1,
+  "speedMoreEffect": 1,
   "splitId": 580256,
   "stoneId": 2662,
   "manaCost": 8
@@ -2373,6 +2406,8 @@ export const skillTimingSs13 = {
   "cooldown": 8,
   "cdTimes": 0,
   "fixedTime": 2.5,
+  "extraSpeed": 0.25,
+  "speedMoreEffect": 1,
   "splitId": 372872,
   "stoneId": 2673,
   "manaCost": 8
