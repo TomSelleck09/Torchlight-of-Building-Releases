@@ -20,6 +20,12 @@ try { await loadAffixRecipes(); } catch { /* the wording readers stay */ }
 // with the Minion tag 5002060), so "+X% Ignite chance for Minions" (31953) and "+X% Numbed chance for Minions" (976439744) count like
 // the wordings below, which stay the fallback without the recipe table. Numbed needs no base: a Minion Lightning hit with the chance
 // holds it 1 − (1 − p)^(Minion Lightning hits/s × 2 s) of the time (keyword 762's 2 s; non-damaging).
+// Elemental Protocol (G1 of research/build-5t-iris-erosion-magus-audit-2026-12-01.md, 2026-12-01; src/module-protocols.js
+// moduleElementalProtocol, provisional): a module's own chance fields (node 111 onto its Minions only: Ignite, Frostbite, Numbed +100) reach
+// that Minion's hits alone (`ownChance` on its minionHits entry, added to the build's Minion chance for that Minion), and its random element
+// (attr 5126) puts Lightning on a third of its Physical rows' hits (`randomElementHitsPerSecond`, `randomShare`), so its Numbed rolls
+// chance × 1/3 on each of them. With a per-Minion chance the uptime is 1 − Π over the Minions of (1 − p_m × share)^(hits × D). Its Frostbite
+// is the Minion Frostbite holder's (src/minion-frostbite.js).
 const DURATIONS = Object.freeze({ Ignite: 4, Trauma: 4, Wilt: 1.5, Numbed: 2 });
 const NON_DAMAGING = new Set(["Numbed"]);
 const DAMAGING = ["Ignite", "Trauma", "Wilt"];
@@ -74,11 +80,16 @@ function minionLines(modifierTexts) {
   }).filter((item) => Object.keys(item.chance).length || Object.keys(item.base).length);
 }
 
-/** Whether the planner's hit-rate pass should measure the Minions' hits for this (a Minion base and a Minion chance, or a Minion Numbed chance: any reader of the dummy's ailments may need them). */
-export function minionAilmentRatesNeeded(modifierTexts = []) {
+/**
+ * Whether the planner's hit-rate pass should measure the Minions' hits for this (a Minion base and a Minion chance, or a Minion Numbed chance:
+ * any reader of the dummy's ailments may need them). `ownChances`: the active modules' own Minion chances ([{ Ignite, Numbed, … }], Elemental
+ * Protocol), which count as a Minion chance here.
+ */
+export function minionAilmentRatesNeeded(modifierTexts = [], { ownChances = [] } = {}) {
   const read = minionLines(modifierTexts);
   const has = (part) => read.some((item) => DAMAGING.some((name) => Number(item[part][name]) > 0));
-  return (has("base") && has("chance")) || read.some((item) => Number(item.chance.Numbed) > 0);
+  const ownDamaging = ownChances.some((chances) => DAMAGING.some((name) => Number(chances?.[name]) > 0));
+  return (has("base") && (has("chance") || ownDamaging)) || read.some((item) => Number(item.chance.Numbed) > 0) || ownChances.some((chances) => Number(chances?.Numbed) > 0);
 }
 
 /**
@@ -94,20 +105,42 @@ export function resolveMinionAilmentTypes({ modifierTexts = [], playerTypes = []
   // × its duration factor for the type (independent rolls, so 1 − (1 − p)^(Σ hits × D × factor)); 1 with no such line.
   const weighted = (name, field) => Array.isArray(minionHits) ? minionHits.reduce((total, item) => total + (Number(item[field]) || 0) * (item.durationFactors?.[name] ?? 1), 0) : null;
   const held = new Set(playerTypes);
+  // A Minion with its own chance (Elemental Protocol) or a random element: the per-Minion product below; else the shared chance, as before.
+  const perMinion = Array.isArray(minionHits) && minionHits.some((item) => item.ownChance || item.randomElementHitsPerSecond > 0);
   const types = Object.entries(DURATIONS).map(([name, durationSeconds]) => {
     // Numbed: a Minion Lightning hit (no base); the damaging three: any Minion hit, with a base.
-    const hitsPerSecond = name === "Numbed" ? lightningHits : allHits;
-    const what = name === "Numbed" ? "Minion Lightning hit" : "Minion hit";
+    const numbed = name === "Numbed";
+    const randomHits = numbed && Array.isArray(minionHits) ? minionHits.reduce((total, item) => total + (Number(item.randomElementHitsPerSecond) || 0) * (Number(item.randomShare) || 0), 0) : 0;
+    const hitsPerSecond = numbed ? (lightningHits === null ? null : lightningHits + randomHits) : allHits;
+    const what = numbed ? "Minion Lightning hit" : "Minion hit";
     const base = NON_DAMAGING.has(name) ? 1 : sum("base", name);
     const rawChance = sum("chance", name);
     const chancePercent = wholePercentRoll(Math.min(100, rawChance));
     const blocked = buildWideAilmentBlock(modifierTexts, name);
     const already = held.has(name);
-    const scaledHits = weighted(name, name === "Numbed" ? "lightningHitsPerSecond" : "hitsPerSecond");
-    const uptime = !(base > 0) || !(chancePercent > 0) || blocked || already || !(hitsPerSecond > 0) ? 0 : 1 - (1 - chancePercent / 100) ** (scaledHits * durationSeconds);
-    const reason = already ? "already on the dummy from your own hits" : blocked ? "a build-wide Cannot inflict line blocks it" : !(base > 0) ? "no Minion base" : !(chancePercent > 0) ? "no Minion chance" : hitsPerSecond === null ? "Minion hit rate not measured yet" : !(hitsPerSecond > 0) ? `no modeled ${what}`
-      : `${chancePercent}% per ${what} at ${round(hitsPerSecond)} hits/s, ${durationSeconds} s each: ${round(uptime * 100)}% of the time`;
-    return { name, damaging: !NON_DAMAGING.has(name), base: round(base), chancePercent, durationSeconds, uptime: round(uptime), reason };
+    // Each Minion's chance: the build's Minion chance + its own (one field, then the whole-percent roll), on its own hits.
+    const minionChance = (item) => wholePercentRoll(Math.min(100, rawChance + (Number(item.ownChance?.[name]) || 0)));
+    const ownBest = perMinion ? Math.max(chancePercent, ...minionHits.map(minionChance)) : chancePercent;
+    let uptime;
+    if (!(base > 0) || !(ownBest > 0) || blocked || already || !(hitsPerSecond > 0)) uptime = 0;
+    else if (!perMinion) uptime = 1 - (1 - chancePercent / 100) ** (weighted(name, numbed ? "lightningHitsPerSecond" : "hitsPerSecond") * durationSeconds);
+    else {
+      // 1 − Π over the Minions of (1 − p)^(its hits × D × its duration factor); the random element's hits roll p × its share.
+      const miss = minionHits.reduce((product, item) => {
+        const p = minionChance(item) / 100, factor = item.durationFactors?.[name] ?? 1;
+        const plain = (Number(numbed ? item.lightningHitsPerSecond : item.hitsPerSecond) || 0) * factor * durationSeconds;
+        const random = numbed ? (Number(item.randomElementHitsPerSecond) || 0) * factor * durationSeconds : 0;
+        return product * (1 - p) ** plain * (1 - p * (Number(item.randomShare) || 0)) ** random;
+      }, 1);
+      uptime = 1 - miss;
+    }
+    const owners = perMinion ? minionHits.filter((item) => Number(item.ownChance?.[name]) > 0) : [];
+    const ownHits = (item) => numbed ? (Number(item.lightningHitsPerSecond) || 0) + (Number(item.randomElementHitsPerSecond) || 0) * (Number(item.randomShare) || 0) : Number(item.hitsPerSecond) || 0;
+    const ownText = owners.length ? ` (${owners.map((item) => `${item.name} +${item.ownChance[name]}% on its ${round(ownHits(item))} hits/s${item.ownChanceSource ? `, ${item.ownChanceSource}` : ""}`).join("; ")})` : "";
+    const randomText = numbed && randomHits > 0 ? `; ${round(randomHits)} of them a random element's Lightning (attr 5126, a third of the hits)` : "";
+    const reason = already ? "already on the dummy from your own hits" : blocked ? "a build-wide Cannot inflict line blocks it" : !(base > 0) ? "no Minion base" : !(ownBest > 0) ? "no Minion chance" : hitsPerSecond === null ? "Minion hit rate not measured yet" : !(hitsPerSecond > 0) ? `no modeled ${what}`
+      : `${ownText ? `${chancePercent}% from your Minion lines${ownText}` : `${chancePercent}%`} per ${what} at ${round(hitsPerSecond)} hits/s${randomText}, ${durationSeconds} s each: ${round(uptime * 100)}% of the time`;
+    return { name, damaging: !NON_DAMAGING.has(name), base: round(base), chancePercent: ownBest, durationSeconds, uptime: round(uptime), reason };
   });
   const count = round(types.reduce((total, type) => total + type.uptime, 0));
   return { active: count > 0, count, types, hitsPerSecond: allHits === null ? null : round(allHits),

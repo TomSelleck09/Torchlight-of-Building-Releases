@@ -77,7 +77,7 @@ import { auraScalingSs13 } from "./data/skills/aura-scaling-ss13.js";
 import { auraAllyMinionLines, auraDamageModifierTexts } from "./aura-damage.js";
 import { collectSkillDamageSources, inferDamageProfile } from "./skill-damage-profiles.js";
 import { MINION_PROFILES } from "./minion-profiles.js";
-import { resolveModuleProtocols, savedModuleAffixes } from "./module-protocols.js";
+import { moduleElementalProtocol, resolveModuleProtocols, savedModuleAffixes } from "./module-protocols.js";
 import { calculateSkillDot, skillDotAfflictionPerSecond } from "./skill-dot-model.js";
 import { permafrostTerraState, permafrostTrigger, permafrostTerraSetup, permafrostTerraProfile, permafrostTerraChargeLine, PERMAFROST_TERRA_LEVEL } from "./permafrost-terra.js";
 import { cataclysmHitAilments, cataclysmEffectPercent } from "./cataclysm-hit-ailments.js";
@@ -2298,7 +2298,11 @@ function calculatePlannerOnce(input, conditionOverrides = {}, { skipVariation = 
     // Activation Medium: Energy Shield's threshold (src/support-effects.js): always met at Max Energy Shield 0, read only when a clause asks.
     return { noEnergyShield: () => noEnergyShieldGate().none, profile, engine: setup.name === "Scorching Beam" ? "scorching-beam" : profile?.engine ?? null, isMain: Boolean(resolvedMain) && setup.setupKey === resolvedMain.setupKey, hitDot: profile?.engine === "skill-hit" && skillHitDotComponents(profile).length > 0, hitAilment: cataclysmAilments.settled ? cataclysmAilments.bySetupKey.get(setup.setupKey)?.ailments || [] : null, speedType: profile?.engine === "skill-hit" ? skillHitTiming(profile)?.speedType || "cast-speed" : null, specialSupportConfigs: state.skills.specialSupportConfigs || {}, focusBlessingStacks,
       // The hit pass's measured scope types (a converted part's whole chain): the typed clauses' badges (src/support-effects.js clauseStatus).
-      measuredDealtTypes: hitRateFacts?.bySetup?.get(setup.setupKey)?.scopeTypes || null };
+      measuredDealtTypes: hitRateFacts?.bySetup?.get(setup.setupKey)?.scopeTypes || null,
+      // The conditions known before the hit pass (src/support-effects.js `staticConditions`): a clause gated on the dummy's place alone
+      // (Thrive in Adversity) settles at this first resolution, so the Empower passes below read it (5 T Iris audit G3, 2026-12-01). The
+      // place is the planner's own rule for `conditions` below (within 3 m unless the Distance group says otherwise; its 10 m alternative).
+      staticConditions: (() => { const near = requestedConditions.nearTarget !== false; return { nearTarget: near, ...(!near && requestedConditions.distantTenMeters === true ? { distantMeters: DISTANT_TEN_METERS } : {}) }; })() };
   };
   for (const setup of setups) setup.supportEffects = resolveSupportEffects(setup, supportEffectsContext(setup));
   // Periodic Burst on a Mobility skill (src/periodic-burst.js; 2026-10-14, provisional): its time-averaged Attack and Cast Speed
@@ -2575,7 +2579,8 @@ function calculatePlannerOnce(input, conditionOverrides = {}, { skipVariation = 
   // Minion-inflicted ailments (src/minion-ailment-types.js, 2026-11-03; provisional): the Minions' hits per second from the hit pass.
   // The ailment state sits on the target whoever inflicted it, so they join the enemy-ailment model (src/enemy-ailments.js) once,
   // here: the per-type counters, every "enemy with <Ailment>" / "<Ailment>ed enemies" condition and state-dependent effects read them.
-  const minionAilmentRates = minionAilmentRatesNeeded(modifierTexts);
+  // Elemental Protocol on an active module (src/module-protocols.js moduleElementalProtocol; G1, 2026-12-01): its own Minion chance counts too.
+  const minionAilmentRates = minionAilmentRatesNeeded(modifierTexts, { ownChances: setups.filter((setup) => setup.enabled !== false && activeNames.has(setup.name)).map((setup) => moduleElementalProtocol([setup])?.chances).filter(Boolean) });
   const minionAilmentTypes = minionAilmentRates ? resolveMinionAilmentTypes({ modifierTexts, playerTypes: mechanics.enemyAilments.types.map((type) => type.name), minionHits: hitRateFacts?.minionHits ?? null }) : null;
   if (minionAilmentTypes?.active) { minionAilmentHeld = minionAilmentTypes.types.filter((type) => type.uptime > 0); mechanics = collectMechanics(); }
   // Frostbite your Minions inflict (G5, 2026-11-14; src/minion-frostbite.js, provisional): the Frost Magus's Permafrost Cast and Ice Earthshaker
@@ -2584,7 +2589,7 @@ function calculatePlannerOnce(input, conditionOverrides = {}, { skipVariation = 
   // keeps the dummy's (one per enemy; the priority between units is open). The ailment state joins the enemy-ailment model like the other
   // Minion types, so the Frostbitten / Frozen readers and the crowd control counters see it.
   const minionFrostbiteRates = minionFrostbiteNeeded(setups, activeNames);
-  const minionFrostbite = minionFrostbiteRates ? resolveMinionFrostbite({ facts: hitRateFacts?.minionFrostbite ?? null, playerHolds: mechanics.enemyAilments.types.some((type) => type.name === "Frostbite" && !type.byMinions), blocked: buildWideAilmentBlock(modifierTexts, "Frostbite") }) : null;
+  const minionFrostbite = minionFrostbiteRates ? resolveMinionFrostbite({ facts: hitRateFacts?.minionFrostbite ?? null, playerHolds: (() => { const held = mechanics.enemyAilments.types.find((type) => type.name === "Frostbite" && !type.byMinions); return held ? (held.byFollower ? `the follower (${held.source || "its skill"})` : true) : false; })(), blocked: buildWideAilmentBlock(modifierTexts, "Frostbite") }) : null;
   if (minionFrostbite?.applied) { minionAilmentHeld = [...minionAilmentHeld.filter((type) => !["Frostbite", "Frozen"].includes(type.name)), ...minionFrostbite.types]; mechanics = collectMechanics(); }
   // Nature's Party's Numbed (G8 2026-11-30, user decision; record 1953125 rows 3–4: the Thunder Magus inflicts Numbed, buff 170, through the
   // ailment path on its Nourished hits, one per 0.2 s, 2 s each): settled inside the Minion model (its stacks and Lightning factor), and held
@@ -2593,8 +2598,12 @@ function calculatePlannerOnce(input, conditionOverrides = {}, { skipVariation = 
   // keeps the dummy's (enemy-ailments: a type you hold is not added again).
   const minionNumbedRates = minionNatureNumbedNeeded(setups, activeNames, modifierTexts);
   const minionNumbed = minionNumbedRates && Array.isArray(hitRateFacts?.minionNumbed) ? hitRateFacts.minionNumbed.filter((item) => item.uptime > 0).sort((a, b) => b.uptime - a.uptime)[0] || null : null;
-  if (minionNumbed && !buildWideAilmentBlock(modifierTexts, "Numbed") && !minionAilmentHeld.some((type) => type.name === "Numbed")) {
-    minionAilmentHeld = [...minionAilmentHeld, { name: "Numbed", damaging: false, uptime: minionNumbed.uptime, reason: `${minionNumbed.name}'s Numbed (Nature's Party: one infliction per ${minionNumbed.intervalSeconds} s on its Nourished hits, ${minionNumbed.durationSeconds ?? 2} s each), ${Math.round(minionNumbed.uptime * 10000) / 100}% of the time` }];
+  if (minionNumbed && !buildWideAilmentBlock(modifierTexts, "Numbed")) {
+    const natureNumbed = { name: "Numbed", damaging: false, uptime: minionNumbed.uptime, reason: `${minionNumbed.name}'s Numbed (Nature's Party: one infliction per ${minionNumbed.intervalSeconds} s on its Nourished hits, ${minionNumbed.durationSeconds ?? 2} s each), ${Math.round(minionNumbed.uptime * 10000) / 100}% of the time` };
+    // A Minion Numbed already held (Elemental Protocol's on a module's random Lightning, G1 2026-12-01, or the build's Minion Numbed chance) is
+    // the same buff 170 on the dummy: held while either keeps it (independent shares); Nature's Party's stacks stay the Thunder Magus's own.
+    const earlier = minionAilmentHeld.find((type) => type.name === "Numbed");
+    minionAilmentHeld = earlier ? minionAilmentHeld.map((type) => type === earlier ? { ...earlier, uptime: Math.round((1 - (1 - earlier.uptime) * (1 - natureNumbed.uptime)) * 1e6) / 1e6, reason: `${natureNumbed.reason}; ${earlier.reason}` } : type) : [...minionAilmentHeld, natureNumbed];
     mechanics = collectMechanics();
   }
   // A gear-triggered Scorch (src/build-mechanics.js curses.gearScorch; gear affix batch D) stands in for the Scorch skill: the Scorch
@@ -6362,7 +6371,7 @@ function calculatePlannerOnce(input, conditionOverrides = {}, { skipVariation = 
       }
       // Minion hits per second (src/minion-ailment-types.js; crowd control on Minion damage, trigger 1000047): each Minion type's skills
       // in its cycle, × the Minions out; its Lightning hits (a Minion Numbed chance) apart.
-      if (minionAilmentRates || ccChanceRates) facts.minionHits = (minions || []).filter((minion) => minion.modeled !== false).map((minion) => { const hits = (filter) => (minion.skills || []).filter((skill) => skill.inCycle !== false && filter(skill)).reduce((sum, skill) => sum + (Number(skill.steadyUsesPerSecond) || 0) * (Number(skill.hitsPerUse) || 0), 0) * (Number(minion.count) || 1); return { name: minion.name, hitsPerSecond: hits(() => true), lightningHitsPerSecond: hits((skill) => skill.type === "Lightning"), ...(minion.ailmentDurationFactors ? { durationFactors: minion.ailmentDurationFactors } : {}) }; });
+      if (minionAilmentRates || ccChanceRates) facts.minionHits = (minions || []).filter((minion) => minion.modeled !== false).map((minion) => { const hits = (filter) => (minion.skills || []).filter((skill) => skill.inCycle !== false && filter(skill)).reduce((sum, skill) => sum + (Number(skill.steadyUsesPerSecond) || 0) * (Number(skill.hitsPerUse) || 0), 0) * (Number(minion.count) || 1); const protocol = moduleElementalProtocol(setups.filter((setup) => (minion.setupKeys || []).includes(setup.setupKey))); return { name: minion.name, hitsPerSecond: hits(() => true), lightningHitsPerSecond: hits((skill) => skill.type === "Lightning"), ...(minion.ailmentDurationFactors ? { durationFactors: minion.ailmentDurationFactors } : {}), ...(protocol ? { ownChance: protocol.chances, ownChanceSource: `${protocol.source}, game affix ${protocol.affix}`, randomElementHitsPerSecond: hits((skill) => Boolean(skill.randomElement) && skill.type !== "Lightning"), randomShare: protocol.randomShare } : {}) }; });
       if (ccChanceRates && facts.ccEvents) facts.ccEvents.minionHitsPerSecond = (facts.minionHits || []).reduce((sum, item) => sum + item.hitsPerSecond, 0);
       // The Minions' Frostbite (src/minion-frostbite.js, G5): each inflicting Minion's landings, rating and hold over its cycle.
       if (minionFrostbiteRates) facts.minionFrostbite = (minions || []).filter((minion) => minion.modeled !== false && minion.frostbite).map((minion) => ({ key: minion.minionKey, name: minion.name, ...minion.frostbite }));

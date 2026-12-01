@@ -25,6 +25,7 @@
 // Pure: data imports only.
 import { allSkillEffectsSs13 } from "./data/skills/all-skill-effects-ss13.generated.js";
 import { MINION_PROFILES } from "./minion-profiles.js";
+import { moduleElementalProtocol, moduleMinionContext } from "./module-protocols.js";
 
 export const MINION_FROSTBITE = Object.freeze({
   baseRating: 10, durationSeconds: 4, ratingCap: 120, freezeAt: 100, takenPerRating: 1,
@@ -48,10 +49,20 @@ export function summonFrostbiteShare(summon) {
 /** The names of a Minion profile's skills that inflict Frostbite (an empty list for most). */
 export const profileFrostbiteSkills = (profile) => (profile?.skills || []).map((skill) => skill.name).filter((name) => minionSkillFrostbiteChance(name) > 0);
 
-/** Whether an active summon setup has a Minion that inflicts Frostbite (the planner measures it on its hit pass then). */
+/**
+ * Whether an active summon setup has a Minion that inflicts Frostbite (the planner measures it on its hit pass then): a skill with its own
+ * Frostbite chance (the Frost Magus), or a module whose Minions deal Physical with Elemental Protocol (src/module-protocols.js
+ * moduleElementalProtocol: +Frostbite chance, and attr 5126's random element puts Cold on a third of their hits; G1, 2026-12-01).
+ */
 export function minionFrostbiteNeeded(setups = [], activeNames = new Set()) {
   const summons = new Set(Object.values(MINION_PROFILES).filter((profile) => profileFrostbiteSkills(profile).length).map((profile) => profile.summon));
-  return setups.some((setup) => setup && setup.enabled !== false && activeNames.has(setup.name) && summons.has(setup.name));
+  const active = (setup) => setup && setup.enabled !== false && activeNames.has(setup.name);
+  const protocolPhysical = (setup) => {
+    if (!moduleElementalProtocol([setup])?.chances.Frostbite) return false;
+    const context = moduleMinionContext(Object.values(MINION_PROFILES).find((profile) => profile.summon === setup.name));
+    return context.baseTypes.includes("Physical") || context.types.includes("Physical");
+  };
+  return setups.some((setup) => active(setup) && (summons.has(setup.name) || protocolPhysical(setup)));
 }
 
 /** The rating a Minion inflicts: 10, or with the summon's share 10 − 10 + your field × value ÷ per; + its own field writes; capped at 120. */
@@ -105,8 +116,8 @@ export function resolveMinionFrostbite({ facts = null, playerHolds = false, bloc
   if (!best) return { applied: false, reason: facts.length ? `no modeled Minion lands a Frostbite hit (${facts.map((item) => item.reason || item.name).join("; ")})` : "no modeled Minion inflicts Frostbite" };
   if (blocked) return { applied: false, reason: "a build-wide Cannot inflict Frostbite line blocks it", minion: best.name };
   const ratingText = `Frostbite Rating ${best.rating} while held (${best.ratingRule})`;
-  if (playerHolds) return { applied: false, minion: best.name, rating: best.rating, uptime: best.uptime, reason: `the dummy holds your own Frostbite, so it keeps yours: one Frostbite per enemy, and the patch notes' priority (maximum Frostbite Rating, then Frostbite effect) would let the ${best.name}'s replace it only while its rating is higher, which is not modeled (open question minion-frostbite); the ${best.name}'s: ${ratingText}` };
-  const reason = `${best.name}: ${best.skills.join(" and ")} inflict Frostbite on their Cold hits (game affix 4826069: 100% Frostbite chance), ${round(best.inflictionsPerSecond)} landing/s on average, ${best.durationSeconds} s each (field 2006804): held ${round(best.uptime * 100)}% of the time from its first landing at ${round(best.firstSeconds)} s, ${ratingText}; Cold Damage taken +${best.takenPercent}% on average (rating × (1 + its own Frostbite Effect, read as 0)); provisional`;
+  if (playerHolds) return { applied: false, minion: best.name, rating: best.rating, uptime: best.uptime, reason: `the dummy holds ${playerHolds === true ? "your own Frostbite, so it keeps yours" : `Frostbite from ${playerHolds}, so it keeps that one`}: one Frostbite per enemy, and the patch notes' priority (maximum Frostbite Rating, then Frostbite effect) would let the ${best.name}'s replace it only while its rating is higher, which is not modeled (open question minion-frostbite); the ${best.name}'s: ${ratingText}` };
+  const reason = `${best.name}: ${best.skills.join(" and ")} inflict Frostbite on their Cold hits (${best.chanceSource || "game affix 4826069: 100% Frostbite chance"}), ${round(best.inflictionsPerSecond)} landing/s on average, ${best.durationSeconds} s each (field 2006804): held ${round(best.uptime * 100)}% of the time from its first landing at ${round(best.firstSeconds)} s, ${ratingText}; Cold Damage taken +${best.takenPercent}% on average (rating × (1 + its own Frostbite Effect, read as 0)); provisional`;
   return {
     applied: true, minion: best.name, key: best.key, reason, rating: best.rating, uptime: best.uptime, takenPercent: best.takenPercent, frozenShare: best.frozenShare,
     schedules: best.schedules, firstSeconds: best.firstSeconds, perStack: best.perStack || 0, averageStacks: best.averageStacks ?? 0, ownerField: best.ownerField, ratingRule: best.ratingRule,

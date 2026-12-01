@@ -25,6 +25,8 @@ import { auraValuesAtLevel } from "./data/skills/aura-scaling-ss13.js";
 //     Damage taken) when this module's Minions deal that damage type (after the module's conversion); read through the existing
 //     "When Minions deal damage, inflicts X Infiltration" rule (src/combat-states.js; uptime 1, one Infiltration whoever inflicts it).
 //   Ailment Protocol: +3% additional damage per type of Ailment on the dummy (one write per ailment state, multiplies): (1.03)^types.
+//   Elemental Protocol (2026-12-01): gained random-element parts on the module's Physical rows and the module's own Ignite / Frostbite /
+//     Numbed chance (moduleElementalProtocol below; src/minion-damage-model.js, src/minion-ailment-types.js, src/minion-frostbite.js).
 //   Aura Overwrite (2026-11-09, 25 T gap 6): "Minions summoned by this skill grant a Lv. N <Aura> to you and allies" puts the Aura's own
 //     buff (Weapon Amplification 15023, Charged Flames 15153, …; to [allies, minion]) on you and every Minion while the module's Minion
 //     is out. Its typed "+X% additional <Type> Damage" (Weapon Amplification affix 200000399: attr 5002 mod 4, "p0 scale *") is read at
@@ -216,9 +218,14 @@ export function moduleAffixReading(record, context = {}) {
       reading.parts.push(part(record.text[0], "In calc", `game buff ${record.buffs[0]?.buff} (affix 200000020) on you and allies: your Attack and Cast Speed, and every Minion's (best case: all in range; provisional)${speedNote}`, { provisional: true }));
       break;
     }
-    case 2027:
-      reading.parts.push(part(record.text[0], "Not modeled", "a random-element share of Physical Damage on the Minions and their Elemental ailments are not modeled"));
+    case 2027: {
+      // Elemental Protocol (G1 of research/build-5t-iris-erosion-magus-audit-2026-12-01.md; see moduleElementalProtocol below).
+      const physical = scaling.has("Physical");
+      reading.parts.push(physical
+        ? part(record.text[0], "In calc", `game affix ${record.affix}: every hit of a Physical row of this module's Minions gains ${v1}% of its Physical Damage as one random element (attr 5126; uniform Lightning, Cold or Fire per hit, client 0x141e1a8b0), and their Ignite, Frostbite and Numbed chance is +${v2}% (fields 2006480 / 2006490 / 2006530): Frostbite on a hit carrying Cold, Numbed on one carrying Lightning, Ignite with a Minion base; held on the dummy where no other unit holds the type (provisional: a Minion hit runs the player's random-element pass, inferred)`, { provisional: true })
+        : part(record.text[0], "Inactive", "this module's Minions deal no Physical Damage (attr 5126 adds a share of Physical)"));
       break;
+    }
     case 2047: {
       minion("", { cooldownAdditional: v1 });
       // A1 (2026-11-22, research/remediation-plumbing-2026-11-21.md): the buff's "+X% Cooldown Recovery Speed" goes to you and allies (the record's
@@ -279,6 +286,28 @@ export function moduleAffixStatus(parts = []) {
 export function moduleMinionContext(profile) {
   const skills = profile?.skills || [];
   return { types: [...new Set(skills.map((skill) => skill.type).filter(Boolean))], baseTypes: [...new Set(skills.map((skill) => skill.baseType).filter(Boolean))], tags: [...new Set(skills.flatMap((skill) => skill.tags || []))], cooldownBound: skills.length > 0 && skills.every((skill) => (skill.timing?.cooldown || 0) > 0) };
+}
+
+export const ELEMENTAL_PROTOCOL_LINK = 2027;
+const ELEMENTAL_PROTOCOL_AILMENTS = Object.freeze(["Ignite", "Frostbite", "Numbed"]);
+/**
+ * Elemental Protocol on a Minion's summon setups (G1 of research/build-5t-iris-erosion-magus-audit-2026-12-01.md, 2026-12-01; provisional,
+ * open question module-protocols): game affix 7638693 (config_modifier 772000027). Row 1 hands rows 2 and 3 to the Minions summoned by this
+ * skill (node 111, tag 5000002); row 2 writes attr 5126 "Physical Damage will be added as a random Elemental Damage" mod 1 = p0 (5); row 3
+ * writes the chance fields 2006480 (Ignite), 2006490 (Frostbite) and 2006530 (Numbed) +p1 (100) on those Minions. Client (chunk 0 §1,
+ * 0x141e1a8b0): per hit a uniform 1–3 picks Lightning, Cold or Fire and writes the amount on that element's gain attr, so the hit gains p0%
+ * of its Physical record as that element before the conversion pass (a gained record carries Physical's and the element's masks). Read for
+ * the module's Minions only. Inferred: that a Minion's hit runs the same random-element pass. Returns { gainPercent, chancePercent, chances,
+ * affix, source } for the first copy, or null.
+ */
+export function moduleElementalProtocol(setups = []) {
+  for (const setup of setups) for (const record of setup?.moduleAffixes || []) {
+    if (record?.link !== ELEMENTAL_PROTOCOL_LINK) continue;
+    const [gainPercent, chancePercent] = record.values;
+    return { gainPercent, chancePercent, chances: Object.fromEntries(ELEMENTAL_PROTOCOL_AILMENTS.map((name) => [name, chancePercent])), randomShare: 1 / 3,
+      affix: record.affix, id: record.id, source: `${setup.name}: ${record.name}` };
+  }
+  return null;
 }
 
 /**

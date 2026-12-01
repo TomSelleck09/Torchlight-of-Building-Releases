@@ -21,7 +21,7 @@ import { recentlySummonedLines, recentlySummonedState } from "./recently-summone
 const MECHANICAL_PARTS_MAX_STACKS = 99;
 // Census batch 6 (src/minion-sentry-batch6.js): Minion, Spirit Magus and module support clauses and the Minion skills' own text.
 import { minionBatch6Early, minionBatch6Plan, applyBatch6SkillMechanics, dedupeBatch6Clauses } from "./minion-sentry-batch6.js";
-import { moduleMinionEntries } from "./module-protocols.js";
+import { moduleElementalProtocol, moduleMinionEntries } from "./module-protocols.js";
 // Supports on a summon read on its Minion skills (2026-10-28; provisional, open question summon-support-minion-tags).
 import { summonSupportReading } from "./summon-support-minion.js";
 import { minionFrostbiteHold, minionFrostbiteRating, minionSkillFrostbiteChance, summonFrostbiteShare, MINION_FROSTBITE } from "./minion-frostbite.js";
@@ -878,6 +878,9 @@ function calculateMinionOnce({ profile, level = 20, modifierTexts = [], traitLin
   lines.additional.push(...batch6Skills.additional.map((line) => ({ origin: "skill", batch6: true, ...line })));
   lines.inactive.push(...batch6Skills.inactive);
   notes.push(...batch6Skills.notes);
+  // Elemental Protocol on this Minion's module (src/module-protocols.js moduleElementalProtocol; G1, 2026-12-01, provisional): each hit of a
+  // Physical row gains p0% of its Physical record as one random element, read as a third of p0% to each of Lightning, Cold and Fire.
+  const elementalProtocol = moduleElementalProtocol(setups);
   const skills = [...batch6Skills.entries, ...(sdPlan ? [sdPlan.raw] : [])].map((raw) => {
     // A buff-only skill (an Empower Skill without a damage row) takes the Minion's dealt type for its layers.
     const entry = rowConversion(raw.type ? raw : { ...raw, type: resolved.skills.find((item) => item.type)?.type || "Physical" }, lines.conversion);
@@ -978,7 +981,26 @@ function calculateMinionOnce({ profile, level = 20, modifierTexts = [], traitLin
       const partResistance = Math.max(0, 1 - (resistanceOf(type) - sum(lines.penetration.filter((line) => line.types.includes(type)))) / 100);
       return { type, share, average: rollAverage * share, increasedFactor: Math.max(0, 1 + sum([...lines.increased.filter(scoped), ...(entry.extraIncreased || [])]) / 100), additionalFactor: product([...lines.additional.filter(scoped), ...levelLine, ...perMinionAdditional, ...(entry.extraAdditional || []), ...stageAdditional]), targetFactor: takenFactorFor(scopeTypes, skillTags).factor * partArmour.factor * partResistance };
     });
-    const hitParts = [...addedParts, ...convertedParts];
+    // Elemental Protocol's gained element (attr 5126; G1, 2026-12-01): the gain pass runs before the conversion pass (client 0x141e14330),
+    // so the hit's whole Physical record (the base and the added Physical flat, after the Min / Max lines) gains p0% as one random element per
+    // hit: a third to each element in expectation, a part reading Physical's and the element's lines (its masks), with the element's
+    // resistance; the row's own Physical conversion leaves it (Lean Phantom keeps it). A Minion conversion of the gained element is not read.
+    const gainsElement = Boolean(elementalProtocol) && entry.kind === "hit" && !entry.buffOnly && entry.baseType === "Physical";
+    const gainedParts = gainsElement ? (() => {
+      const physicalAdded = added.filter((line) => line.type === "Physical");
+      const physMin = physicalAdded.reduce((total, line) => total + line.min * line.effectiveness / 100, 0), physMax = physicalAdded.reduce((total, line) => total + line.max * line.effectiveness / 100, 0);
+      const physicalRoll = maxOnly.length || minOnly.length ? ((base + physMin) * minFactor + (base + physMax) * maxFactor) / 2 : base + sum(physicalAdded);
+      return ["Lightning", "Cold", "Fire"].map((type) => {
+        const scopeTypes = ["Physical", type];
+        const scoped = (line) => typeApplies(line.type, scopeTypes) && (!line.skillTag || skillTags.has(line.skillTag)) && (!line.skillRole || line.skillRole === entry.role) && (!line.skillName || line.skillName === entry.name) && (!line.rowKind || line.rowKind === entry.kind);
+        const partArmour = armourMitigationPercent({ physical: false, armourPercent, nonPhysicalArmourPercent, penetrationPercent: sum(armourPenetration) });
+        const partResistance = Math.max(0, 1 - (resistanceOf(type) - sum(lines.penetration.filter((line) => line.types.includes(type)))) / 100);
+        const share = elementalProtocol.gainPercent / 100 * elementalProtocol.randomShare;
+        return { type, gainedFrom: "Physical", share: round(share), average: physicalRoll * share, source: elementalProtocol.source,
+          increasedFactor: Math.max(0, 1 + sum([...lines.increased.filter(scoped), ...(entry.extraIncreased || [])]) / 100), additionalFactor: product([...lines.additional.filter(scoped), ...levelLine, ...perMinionAdditional, ...(entry.extraAdditional || []), ...stageAdditional, ...(lines.onlyType.length && !lines.onlyType.some((line) => line.types.includes(type)) ? [{ value: -100 }] : [])]), targetFactor: takenFactorFor(scopeTypes, skillTags).factor * partArmour.factor * partResistance };
+      });
+    })() : [];
+    const hitParts = [...addedParts, ...convertedParts, ...gainedParts];
     const partsDamage = (buff, extraAdditionalPercent) => hitParts.reduce((total, part) => total + part.average * part.increasedFactor * part.additionalFactor * (buff?.additionalFactor ?? 1) * (1 + extraAdditionalPercent / 100) * part.targetFactor, 0);
     const perHit = hitParts.length
       ? (buff, extraAdditionalPercent = 0, extraFlat = 0) => (beforeTargetNoCrit(buff, extraAdditionalPercent, extraFlat) * taken.factor * armourFactor * resistanceFactor + partsDamage(buff, extraAdditionalPercent)) * critFactor(buff) * doubleFactor
@@ -992,7 +1014,7 @@ function calculateMinionOnce({ profile, level = 20, modifierTexts = [], traitLin
       if (!(total > 0)) return types.includes("Lightning") ? 1 : 0;
       const lightningPart = (part) => part.convertedFrom ? [part.convertedFrom, part.type].includes("Lightning") : part.type === "Lightning";
       const converted = convertedParts.filter((part, index) => (entry.convertedParts[index].scopeTypes || [part.type]).includes("Lightning"));
-      return ((types.includes("Lightning") ? primary : 0) + [...addedParts.filter(lightningPart), ...converted].reduce((sum, part) => sum + partValue(part), 0)) / total;
+      return ((types.includes("Lightning") ? primary : 0) + [...addedParts.filter(lightningPart), ...converted, ...gainedParts.filter((part) => part.type === "Lightning")].reduce((sum, part) => sum + partValue(part), 0)) / total;
     })();
     const timing = entry.timing;
     // A skill-scoped speed (census batch 6: Spur's Destructive Light Cannon, Malady's Enhanced Skill, God of Swords' crit stacks).
@@ -1020,7 +1042,7 @@ function calculateMinionOnce({ profile, level = 20, modifierTexts = [], traitLin
     const ownBuff = selfBuff ? combineBuffs([{ ...selfBuff, skill: entry.name }], entry.type, { name: entry.name, tags: [...skillTags] }) : null;
     return {
       name: entry.name, role: entry.role, kind: entry.kind, groupId: entry.groupId, type: entry.type, baseType: entry.baseType, converted: Boolean(entry.conversion), conversion: entry.conversion,
-      buffOnly: Boolean(entry.buffOnly), ...(lightningShare > 0 && lightningShare < 1 ? { lightningShare } : {}), doubleDamageChancePercent: doubleChance, doubleDamageFactor: doubleFactor, percent, addedEffectiveness, base, added, addedAverage, ...(addedParts.length ? { addedParts } : {}), maxOnly, minOnly, maxFactor, minFactor, rollAverage, increased, additional, penetration, armourPenetration, armourPercent: armour.before, armourPenetrationPercent: armour.penetrationPercent, increasedFactor, additionalFactor, taken: taken.lines, takenFactor: taken.factor, armourFactor, resistancePercent, penetrationPercent, resistanceFactor,
+      buffOnly: Boolean(entry.buffOnly), ...(lightningShare > 0 && lightningShare < 1 ? { lightningShare } : {}), doubleDamageChancePercent: doubleChance, doubleDamageFactor: doubleFactor, percent, addedEffectiveness, base, added, addedAverage, ...(addedParts.length ? { addedParts } : {}), ...(gainedParts.length ? { gainedParts, randomElement: { gainPercent: elementalProtocol.gainPercent, share: elementalProtocol.randomShare, source: elementalProtocol.source } } : {}), maxOnly, minOnly, maxFactor, minFactor, rollAverage, increased, additional, penetration, armourPenetration, armourPercent: armour.before, armourPenetrationPercent: armour.penetrationPercent, increasedFactor, additionalFactor, taken: taken.lines, takenFactor: taken.factor, armourFactor, resistancePercent, penetrationPercent, resistanceFactor,
       // A Multistrike sequence per use: the strikes' summed damage (each strike `hitsPerUse` hits).
       hitsPerUse: (stageBonus?.hitsPerUse ?? entry.hitsPerUse ?? 1) * (multistrike?.damagePerCycle ?? 1), multistrike: multistrike ? { ...multistrike, chancePercent: msChance, incrementPercent: msIncrement, incrementAdditionalPercent: msIncrementAdditional, strikesPerUse: 1 + multistrike.expectedExtraAttacks } : null, tags: [...skillTags], hitsBasis: entry.basis, hitsNote: entry.note, persistentSeconds: entry.persistentSeconds || null, ...(entry.strikeTiming ? { strikes: entry.strikeTiming } : {}),
       selfBuff, timing, useTimeSeconds: timing?.useTime ?? null, effectiveUseTimeSeconds: useTime, cooldownSeconds: (timing?.cooldown || 0) / cooldownRecoveryFactor, cooldownRecoveryFactor, speedFactor: speed, ...(ultimateSpeed !== 1 ? { ultimateSpeedFactor: ultimateSpeed } : {}),
@@ -1205,6 +1227,12 @@ function calculateMinionOnce({ profile, level = 20, modifierTexts = [], traitLin
   // chance) for each Magus out, its rating the Magus's field 2007015: your Frostbite Rating through the summon's 11905909, + Nature's Party's
   // 5 per Nourishment stack held at the hit (1953125, the stacks after the use's loss roll). The dummy-state reading is the planner's.
   const frostbiteChances = new Map(skills.filter((item) => !item.buffOnly && item.percent > 0 && (item.type === "Cold" || (item.baseType === "Cold" && (item.conversion?.percent ?? 100) < 100))).map((item) => [item.name, minionSkillFrostbiteChance(item.name)]).filter(([, chance]) => chance > 0));
+  // Elemental Protocol (G1, 2026-12-01; src/module-protocols.js moduleElementalProtocol, provisional): this module's Minions' Frostbite chance
+  // (field 2006490 +p1) on a hit that carries Cold, which the random element (attr 5126) gives a third of the hits: each hit rolls c × 1/3,
+  // its rating the Minion's own field 2007015 (10: no share of yours reaches a module); a row converted to Cold carries Cold on every hit.
+  // The summary keeps the chance's source.
+  const protocolFrostbite = new Map(elementalProtocol ? skills.filter((item) => item.gainedParts?.length && item.percent > 0).map((item) => [item.name, { chance: wholePercentRoll(Math.min(100, elementalProtocol.chances.Frostbite)), share: item.type === "Cold" ? 1 : elementalProtocol.randomShare }]).filter(([, item]) => item.chance > 0) : []);
+  for (const [name, item] of protocolFrostbite) if (!frostbiteChances.has(name)) frostbiteChances.set(name, item.chance);
   const frostbiteShare = frostbiteChances.size ? summonFrostbiteShare(resolved.summon) : null;
   const frostbitePerStack = frostbiteChances.size && party?.frost && resolved.key === "frost-magus" ? Number(party.frost.maxFrostbitePerStack) || 0 : 0;
   const frostbiteOwnerField = Number(frostbite?.ownerField ?? MINION_FROSTBITE.baseRating);
@@ -1286,7 +1314,10 @@ function calculateMinionOnce({ profile, level = 20, modifierTexts = [], traitLin
     } else events.push({ time: landAt, ...eventBase, damage: castDamage });
     if (frostbiteChances.has(skill.name)) {
       const stacks = nourishment.after ?? nourishment.dist ?? (nourishDist ? nourishDist.slice() : null);
-      frostbiteInflictions.push({ time: landAt, probability: 1 - (1 - Math.min(1, weight) * frostbiteChances.get(skill.name) / 100) ** Math.max(1, count), ratings: frostbiteRatings(stacks), stacks: stacks ? stacks.reduce((total, p, n) => total + p * n, 0) : 0 });
+      // Elemental Protocol: each of the cast's hits rolls the chance × the Cold share; each Minion's cast happens at its share.
+      const protocol = protocolFrostbite.get(skill.name);
+      const probability = protocol ? 1 - (1 - Math.min(1, weight) * (1 - (1 - protocol.chance / 100 * protocol.share) ** Math.max(1, hitsHere))) ** Math.max(1, count) : 1 - (1 - Math.min(1, weight) * frostbiteChances.get(skill.name) / 100) ** Math.max(1, count);
+      frostbiteInflictions.push({ time: landAt, probability, ratings: frostbiteRatings(stacks), stacks: stacks ? stacks.reduce((total, p, n) => total + p * n, 0) : 0 });
     }
   };
   // Census batch 6 (src/minion-sentry-batch6.js): Frost Release's stacks multiply on a recast while next-use bonuses remain ("Stacks up to 5
@@ -1482,7 +1513,7 @@ function calculateMinionOnce({ profile, level = 20, modifierTexts = [], traitLin
     const averageStacks = weightSum > 0 ? round(steadyLandings.reduce((total, item) => total + item.probability * item.stacks, 0) / weightSum) : 0;
     const skillNames = [...frostbiteChances.keys()];
     frostbiteSummary = {
-      skills: skillNames, chancePercent: Math.max(...frostbiteChances.values()), ownerField: round(frostbiteOwnerField), share: frostbiteShare, perStack: frostbitePerStack, averageStacks, ...hold,
+      skills: skillNames, chancePercent: Math.max(...frostbiteChances.values()), ...(protocolFrostbite.size ? { chanceSource: `${elementalProtocol.source} (game affix ${elementalProtocol.affix}: +${elementalProtocol.chances.Frostbite}% Frostbite chance for this module's Minions; a hit carries Cold a third of the time, attr 5126's random element)` } : {}), ownerField: round(frostbiteOwnerField), share: frostbiteShare, perStack: frostbitePerStack, averageStacks, ...hold,
       ratingRule: `${frostbiteShare ? `your Frostbite Rating ${round(frostbiteOwnerField)} (10 + your Max Frostbite Rating lines) shared by ${resolved.summon} (game affix 11905909)` : `${MINION_FROSTBITE.baseRating} (field 2007015)`}${frostbitePerStack ? ` + ${frostbitePerStack} per Nourishment stack held at the hit (Nature's Party, game row 1953125; ${averageStacks} on average)` : ""}, max ${MINION_FROSTBITE.ratingCap}`,
       reason: hold.inflictionsPerSecond > 0 ? null : `${skillNames.join(" and ")} never land${enhanced && skillNames.includes(enhanced.name) && enhancedShare === 0 ? ` (${enhanced.name} is the Enhanced Skill, at a ${round(magus?.enhancedChancePercent ?? 0)}% Enhanced-skill chance)` : ""}`
     };

@@ -1794,8 +1794,10 @@ const OWN_EFFECT_READERS = new Map([["Aim", "Aim's +X% additional Projectile and
 /** Thrive in Adversity's gate for a reader that runs before the planner's second resolve (src/aim-model.js): { active, appliedValue, conditionText }. */
 export function settleEliteEffect(clause, conditions) { return resolveEliteEffect(clause, { conditions }); }
 function resolveEliteEffect(clause, full) {
-  if (!full.conditions) return { active: null, appliedValue: 0, conditionText: "condition not resolved (no planner state)" };
-  const inside = dummyTarget.elite && explicitRadiusHolds(clause.meters, full.conditions.nearTarget, full.conditions.distantMeters);
+  // The dummy's place is a static condition: the planner's full conditions, else the static ones of the first resolution (G3, 2026-12-01).
+  const conditions = full.conditions || full.staticConditions;
+  if (!conditions) return { active: null, appliedValue: 0, conditionText: "condition not resolved (no planner state)" };
+  const inside = dummyTarget.elite && explicitRadiusHolds(clause.meters, conditions.nearTarget, conditions.distantMeters);
   const active = clause.eliteNeeded ? inside : !inside;
   return { active, appliedValue: active ? clause.value : 0, conditionText: inside ? `the dummy is an Elite (a Boss; src/dummy-target.js) within ${clause.meters} m` : `no Elite within ${clause.meters} m` };
 }
@@ -1926,6 +1928,12 @@ export function resolveSupportEffects(setup, ctx = {}) {
     // one that uses the skill, src/activation-medium-use.js, is no trigger).
     triggeredDot: ctx.triggeredDot ?? Boolean(engine === "skill-dot" && !profile?.channeled && (setup?.supports || []).some(triggeringActivationMedium)),
     conditions: ctx.conditions || null,
+    // The planner's conditions known before its hit pass (src/planner.js, the first support resolution): the dummy's place and the
+    // movement groups. A clause whose condition reads only these (Thrive in Adversity's Elite within N m: resolveEliteEffect) settles
+    // from them at the first resolution, so every reader before the conditions pass (the early and settled Empower passes, whose buff
+    // lines the Minions and the ledgers keep) sees it settled (5 T Iris audit G3, 2026-12-01). Clauses that read the hit pass's facts
+    // settle at the conditions pass, as before.
+    staticConditions: ctx.staticConditions || null,
     // The stone filter's tag changes of this setup: the planner's (setup.supportAddedTags / supportRemovedTags), else from the stone filter.
     setupTagChanges: ctx.setupTagChanges ?? setupStoneTagChanges(setup)
   };
