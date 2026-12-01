@@ -12,12 +12,18 @@
 //     1000031 (mine 5000003 Hit); node 184 the target has buff 400 (Affliction); node 101 attr 5107 (Fire damage) mod 4 (additional) =
 //     GetMaxMin(0, p0 × (1 + rel(5724, increased) / 100) × (1 + rel(5724, additional) / 100), p1). It scales with the Affliction Effect,
 //     not with the rating: any Affliction on the target holds it.
+//   - Magmaskull's corroded "+X% additional Hit Fire Damage to enemies with Max Affliction" (affix 3968477; 5 T Berserking audit G4,
+//     2026-11-30): node 101 attr 5107 (Fire damage) mod 4 = p0, mine [Hit 5000003], others [state 4000900, Max Affliction]: one additional
+//     factor on Fire hits while the dummy holds Max Affliction (the planner's Affliction rating at 100; on the loop the rating at 100 now,
+//     src/tick-layers.js afflictionFireLayer). No Affliction Effect term (the value is p0 alone).
 // Provisional (open question affliction-fire-hit-effect): GetAttr(5724) inside a hit's damage calculation is read with the hitting
 // skill's own tags, so the skill's own Cataclysm ("Affliction grants an additional X% effect to the supported skill", recipe 943784 on
 // tag 5000002) counts for that skill's hits and no other's; the additional terms combine as a product.
 // The target's Ignite follows the enemy-ailment model (the build inflicts Ignite: held, as every "against Ignited enemies" line).
 
 export const MAGMASKULL_AFFLICTION_FIRE_LINE = /^Affliction gains an additional effect: ?\+ ?(\d+(?:\.\d+)?) ?% additional Hit Fire Damage taken, up to \+ ?(\d+(?:\.\d+)?) ?%$/i;
+export const MAX_AFFLICTION_FIRE_LINE = /^\+ ?(\d+(?:\.\d+)?) ?% additional Hit Fire Damage to enemies with Max Affliction$/i;
+export const MAX_AFFLICTION_RATING = 100;
 export const TRUE_FLAME_CORE_LINE = /^When an enemy is Ignited ?, 65 ?% of the additional bonus to Damage Over Time taken from Affliction is also applied to your Fire Hit Damage$/i;
 const TRUE_FLAME_SHARE = 0.65;
 const clean = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
@@ -37,13 +43,15 @@ const round = (value, digits = 4) => Math.round(value * 10 ** digits) / 10 ** di
 // `ignitedBy` (with the True Flame core; 10 T Barrier Burst triage L1 (B), 2026-11-18): another unit's Ignite on the dummy (src/ailment-applications.js
 // othersIgniteHolds: the follower's markers, your Minions' share), which the tick engine's True Flame layer reads beside your own Ignite on the loop.
 export function afflictionFireHitState({ modifierTexts = [], trueFlameCore = false, ignited = false, afflictionRating = 0, afflictionEffectIncreasedPercent = 0, additionalAfflictionEffect = [], ignitedBy = null } = {}) {
-  const magmaskull = [];
+  const magmaskull = [], maxAffliction = [];
   for (const line of modifierTexts) {
     if (line?.origin === "derived" || line?.lineEffect) continue;
     const match = clean(line?.text).match(MAGMASKULL_AFFLICTION_FIRE_LINE);
     if (match) magmaskull.push({ source: line.source, text: clean(line.text), value: Number(match[1]) * (line.multiplier ?? 1), cap: Number(match[2]) });
+    const max = clean(line?.text).match(MAX_AFFLICTION_FIRE_LINE);
+    if (max) maxAffliction.push({ source: line.source, text: clean(line.text), value: Number(max[1]) * (line.multiplier ?? 1) });
   }
-  return { trueFlameCore: Boolean(trueFlameCore), ignited: Boolean(ignited), afflictionRating: Math.max(0, Number(afflictionRating) || 0), afflictionEffectIncreasedPercent: Number(afflictionEffectIncreasedPercent) || 0, additionalAfflictionEffect, magmaskull, ...(trueFlameCore && ignitedBy ? { ignitedBy: { followerSources: [...(ignitedBy.followerSources || [])], minionShare: Math.max(0, Math.min(1, Number(ignitedBy.minionShare) || 0)) } } : {}) };
+  return { ...(maxAffliction.length ? { maxAffliction } : {}), trueFlameCore: Boolean(trueFlameCore), ignited: Boolean(ignited), afflictionRating: Math.max(0, Number(afflictionRating) || 0), afflictionEffectIncreasedPercent: Number(afflictionEffectIncreasedPercent) || 0, additionalAfflictionEffect, magmaskull, ...(trueFlameCore && ignitedBy ? { ignitedBy: { followerSources: [...(ignitedBy.followerSources || [])], minionShare: Math.max(0, Math.min(1, Number(ignitedBy.minionShare) || 0)) } } : {}) };
 }
 
 /**
@@ -71,6 +79,12 @@ export function afflictionFireHitLines(state, { ownAdditionalPercent = 0, label 
     entries.push({ key: "magmaskull", source: line.source, text: line.text, applied: value > 0, value: round(value, 6),
       reason: !(state.afflictionRating > 0) ? "no Affliction on the dummy" : `${line.value}% × ${effectText} = ${round(raw)}%${raw > line.cap ? `, capped at +${line.cap}%` : ""} while the dummy has Affliction (game recipe 16021013; provisional)` });
   }
-  const lines = entries.filter((entry) => entry.applied).map((entry) => ({ text: `+${entry.value}% additional Fire Hit Damage`, source: entry.key === "trueFlame" ? `${entry.source} (Affliction on an Ignited dummy)` : `${entry.source}: Affliction's added effect`, origin: "derived", multiplier: 1, afflictionFire: entry.key }));
+  for (const line of state.maxAffliction || []) {
+    const atMax = state.afflictionRating >= MAX_AFFLICTION_RATING - 1e-9;
+    entries.push({ key: "maxAffliction", source: line.source, text: line.text, applied: atMax && line.value !== 0, value: atMax ? round(line.value, 6) : 0,
+      reason: atMax ? `+${line.value}% additional Fire Hit Damage while the dummy holds Max Affliction (rating ${round(state.afflictionRating, 3)}; game recipe 3968477)` : `the dummy is not at Max Affliction (combat Affliction rating ${round(state.afflictionRating, 3)}; it needs ${MAX_AFFLICTION_RATING})` });
+  }
+  const lineSource = (entry) => entry.key === "trueFlame" ? `${entry.source} (Affliction on an Ignited dummy)` : entry.key === "maxAffliction" ? `${entry.source}: against Max Affliction` : `${entry.source}: Affliction's added effect`;
+  const lines = entries.filter((entry) => entry.applied).map((entry) => ({ text: `${entry.value >= 0 ? "+" : ""}${entry.value}% additional Fire Hit Damage`, source: lineSource(entry), origin: "derived", multiplier: 1, afflictionFire: entry.key }));
   return { lines, entries };
 }

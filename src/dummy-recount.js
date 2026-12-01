@@ -321,7 +321,7 @@ function triggerAilmentIndex(source, ailments) {
 
 function channelFactorFn(channel, rate) {
   if (!channel || !(channel.perStackSupercharge > 0)) return { at: () => 1, fullAt: 0 };
-  const supercharge = (stacks) => 1 + (channel.superchargeFlat + channel.perStackSupercharge * stacks) / 100;
+  const supercharge = (stacks) => (1 + channel.superchargeFlat / 100) * (1 + channel.perStackSupercharge * stacks / 100);
   const full = supercharge(channel.maxStacks);
   const fullAt = Math.max(0, (channel.maxStacks - channel.minStacks) / rate);
   return { at: (time) => supercharge(Math.min(channel.maxStacks, channel.minStacks + rate * time)) / full, fullAt };

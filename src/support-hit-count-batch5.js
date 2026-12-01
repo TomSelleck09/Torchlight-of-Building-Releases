@@ -29,8 +29,40 @@ const round = (value) => Math.round(value * 10000) / 10000;
 const rule = (pattern, build) => ({ family: "hitCount", pattern, build: (m) => ({ ...build(m), batch5: true }) });
 const neutral = (family, pattern, reason) => ({ family, pattern, build: () => ({ reason, batch5: true }) });
 
-// Chain Lightning: "+2 Jumps" (reference data skill text; the profile reads one hit per cast on one dummy).
-const CHAIN_LIGHTNING_JUMPS = 2;
+// Chain Lightning: its own "+2 Jumps for this skill" (record 200000294 on stone 1370: field 2006111 += 2 on [this skill]); the profile reads
+// one hit per cast on one dummy (a Jump goes to another enemy; research/chain-lightning-jumps-2026-12-01.md verdict 1).
+export const CHAIN_LIGHTNING_JUMPS = 2;
+const JUMPS_LINE = /^\+(\d+) Jumps?$/i;
+const SUPPORT_JUMPS_CLAUSE = /^\+(\d+) Jumps? for the supported skill$/i;
+const BLUR_JUMPS_LINE = /^\+(\d+) Jump\(s\) when Blur is active$/i;
+const cleanText = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
+
+/**
+ * Chain Lightning's Jumps (field 2006111; user-approved 2026-12-01, research/chain-lightning-jumps-2026-12-01.md): the skill's own 2, every
+ * enabled support's "+N Jumps for the supported skill" (Jump, record 200000341 row 2: field 2006111 on [this skill]; a disabled support's
+ * clauses never reach `clauses`), every plain "+N Jumps" line (record 200000435: field 2006111, no tag) and "+N Jump(s) when Blur is active"
+ * (record 600024: field 2006111 on Blur's state 4000060) at Blur's held share. Returns { total, base, added, sources }.
+ */
+export function chainLightningJumps({ clauses = [], modifierTexts = [], blurHeldShare = null } = {}) {
+  const sources = [{ source: "Chain Lightning (skill text)", text: "+2 Jumps for this skill", value: CHAIN_LIGHTNING_JUMPS }];
+  for (const clause of clauses) {
+    if (clause.family !== "supportJumps") continue;
+    const match = cleanText(clause.text).match(SUPPORT_JUMPS_CLAUSE);
+    if (match) sources.push({ source: clause.source ?? `Support: ${clause.support}`, text: cleanText(clause.text), value: Number(match[1]) });
+  }
+  for (const line of modifierTexts) {
+    if (line?.origin === "derived" || line?.lineEffect) continue;
+    const text = cleanText(line.text);
+    let match;
+    if ((match = text.match(JUMPS_LINE))) sources.push({ source: line.source, text, value: Number(match[1]) * (line.multiplier ?? 1) });
+    else if ((match = text.match(BLUR_JUMPS_LINE))) {
+      const share = Math.max(0, Math.min(1, Number(blurHeldShare) || 0));
+      if (share > 0) sources.push({ source: line.source, text, value: Number(match[1]) * (line.multiplier ?? 1) * share, blurShare: share });
+    }
+  }
+  const total = Math.max(0, sources.reduce((sum, item) => sum + item.value, 0));
+  return { total, base: CHAIN_LIGHTNING_JUMPS, added: total - CHAIN_LIGHTNING_JUMPS, sources };
+}
 // Split Shot: "1 + 2 projectiles" (reference data) and its hit rule's repeatDmgDecPercent 23, the share kept (src/shotgun-effect.js; the text's 77% is lost).
 const SPLIT_SHOT = { projectiles: 3, factor: 0.23 };
 // Sparkle: "Projectiles hit once every 0.25s", "Projectile Duration: 1.5s" (reference data); no coefficient in its text.
@@ -239,7 +271,7 @@ const READINGS = {
   aimAll: "every arrow aims at the dummy (all reach, not the fallen-projectile default half)",
   splashProjectiles: "1 + min(cap, ⌊Projectile Quantity ÷ every⌋) Orb projectiles land on the dummy (game recipe 156132704), each after the first at the Orb's Shotgun coefficient",
   coefficientSet: "the Corrosion Orb's projectiles after the first keep 100% − this coefficient (the share lost; linear falloff)",
-  chainMerge: "with Web of Lightning's extra chains (one per Jump, 2 base Jumps) every chain hits the dummy, each after the first keeping 100% − this coefficient (the share lost)",
+  chainMerge: "with Web of Lightning's extra chains (one per Jump: J = the skill's 2 + every added Jump) every chain hits the dummy, each after the first keeping 100% − this coefficient (the share lost)",
   glaciate: "the Icy Blades (game damage row 402) also hit the Thrust's target: the first at 100%, each later one keeping this coefficient (their own hit rule, brother group 2; the Thrust's group −1 rule is never counted)",
   fangVolley: "10 Small Fangs per 10 casts instead of 1 Massive Fang, all on the dummy at 100% each (their hit rule, brother group −1 with an empty table, takes no Shotgun falloff)",
   totalWaves: "more Blizzard waves per cast (game field 2501030), all landing on the dummy",
@@ -391,7 +423,7 @@ const applied = (clause) => ["In calc", "Provisional"].includes(clause.status);
  * @param {object} effects resolveSupportEffects output for the setup (its `clauses` and `duration`)
  * @param {object} context { weapon } (the held weapon types for the cannon / gun clauses when the planner state is absent)
  */
-export function applyBatch5ProfileEdits(profile, effects, { weapon = null } = {}) {
+export function applyBatch5ProfileEdits(profile, effects, { weapon = null, chainJumps = null } = {}) {
   const clauses = (effects?.clauses || []).filter((clause) => clause.batch5 && clause.family === "hitCount" && applied(clause));
   const durations = BATCH5_DURATION_SKILLS.has(profile?.name) ? (effects?.duration || []).filter((line) => ["In calc", "Provisional"].includes(line.status)) : [];
   // Blizzard: Freezing Point swaps the skill for Split 207367: no casting action (1 s fixed) and the clause's cooldown.
@@ -459,8 +491,17 @@ export function applyBatch5ProfileEdits(profile, effects, { weapon = null } = {}
   if (first("chainMerge") && first("chainWeb")) {
     const clause = first("chainMerge");
     const kept = keptShareFromCoefficient(clause.value);
-    find("hit").perUse = { perTick: 1, falloff: { count: 1 + CHAIN_LIGHTNING_JUMPS, factor: kept, reach: "all" } };
-    note(clause, `with Web of Lightning's 1 extra chain per Jump (${CHAIN_LIGHTNING_JUMPS} base Jumps), ${1 + CHAIN_LIGHTNING_JUMPS} Chain Lightnings hit the dummy, each after the first keeping 100% − ${clause.value}%: 1 + ${kept} × ${CHAIN_LIGHTNING_JUMPS} = ×${round(shotgunTotal(1 + CHAIN_LIGHTNING_JUMPS, kept))}`);
+    // Web of Lightning releases 1 + field 2006111 chains (Split 503430, struct 736512, read live), Merge's per-target cap 999 lets each hit
+    // the dummy (client 0x14236dc70): 1 + kept × J hits a cast. A fractional J (the Blur line at its held share) keeps the count whole
+    // (the falloff count is whole) and scales the share kept, so the hits stay 1 + kept × J.
+    const jumps = Number.isFinite(chainJumps?.total) ? chainJumps.total : CHAIN_LIGHTNING_JUMPS;
+    const chains = Math.ceil(jumps - 1e-9);
+    const factor = chains === jumps ? kept : chains > 0 ? kept * jumps / chains : kept;
+    find("hit").perUse = { perTick: 1, falloff: { count: 1 + chains, factor, reach: "all" } };
+    if (chainJumps && chainJumps.total !== CHAIN_LIGHTNING_JUMPS) {
+      const added = (chainJumps.sources || []).slice(1).map((item) => `${item.source}: ${item.text}${item.blurShare != null && item.blurShare < 1 ? ` × Blur held ${round(item.blurShare * 100)}%` : ""}`).join("; ");
+      note(clause, `with Web of Lightning's 1 extra chain per Jump (J = ${CHAIN_LIGHTNING_JUMPS} + ${round(jumps - CHAIN_LIGHTNING_JUMPS)} added = ${round(jumps)} Jumps: ${added}), every Chain Lightning hits the dummy, each after the first keeping 100% − ${clause.value}%: 1 + ${kept} × ${round(jumps)} = ×${round(1 + kept * jumps)} (research/chain-lightning-jumps-2026-12-01.md)`);
+    } else note(clause, `with Web of Lightning's 1 extra chain per Jump (${CHAIN_LIGHTNING_JUMPS} base Jumps), ${1 + CHAIN_LIGHTNING_JUMPS} Chain Lightnings hit the dummy, each after the first keeping 100% − ${clause.value}%: 1 + ${kept} × ${CHAIN_LIGHTNING_JUMPS} = ×${round(shotgunTotal(1 + CHAIN_LIGHTNING_JUMPS, kept))}`);
   }
   if (first("glaciate")) {
     const clause = first("glaciate"), group = groupOf("Frost Spike", 402);

@@ -627,6 +627,11 @@ function auraClauseStatus(planner, setup, supportName, clause) {
   // its damage clauses keep their own status (batch 7 damage fixes 2026-10-28: Acuteness Focus: Sharpening's and Thunder Focus: Tremor's
   // additional damage moved the Focus strikes ×1.2 / ×1.14 while reading "deals none").
   if (["additional", "increased"].includes(clause.family) && (planner?.skillHits || []).some((hit) => hit.setupKey === setup?.setupKey && hit.modeled)) return null;
+  // A Spirit Magus summon in an Aura slot: its supports reach the Minion skills it summons (src/summon-support-minion.js; provisional, open
+  // question summon-support-minion-tags), so its damage clauses keep the clause's own status where a modeled Minion of the summon deals damage
+  // (badge fix 2026-11-30, 22 T Iris line sweep: Slow Projectile's and Jump's additional damage moved the Thunder Magi ×1/0.774 and ×1/0.921
+  // while reading "deals none").
+  if (["additional", "increased"].includes(clause.family) && (planner?.minions || []).some((minion) => minion?.modeled && (minion.setupKeys || []).includes(setup?.setupKey) && (minion.combat?.dps || 0) > 0)) return null;
   if (["additional", "increased"].includes(clause.family)) return result("No DPS effect", `applies only to the supported skill's own damage; ${setup.name} deals none`);
   return null;
 }
@@ -674,6 +679,16 @@ function refineSupportClause(planner, setup, supportName, clause, base) {
   const skillName = setup?.name;
   if (NON_DAMAGE_SKILLS[skillName]) return result("No DPS effect", `supports ${skillName} (${NON_DAMAGE_SKILLS[skillName]})`);
   if (skillName === AEGIS_OF_FIRE) return aegisClauseStatus(planner, supportName, clause);
+  const recallBadge = yougaRecallClauseStatus(planner, setup, clause, keep);
+  if (recallBadge) return recallBadge;
+  // "+N Max Charges for the supported skill" (record 200000372: field 2006020 on this skill; Magic Dash) on a Mobility skill the planner does
+  // not press (src/press-schedule.js: it keeps no damage window, so it takes none of your time and deals nothing): nothing reads its charges
+  // (only Aim's charges and an Empower per-charge Effect do), so No DPS effect (build-12t review B2, 2026-11-30). A pressed or otherwise
+  // used skill keeps Not modeled: more charges could mean more casts.
+  if (keep.status === "Not modeled" && /^\+?\d+ Max Charges for the supported skill$/i.test(String(clause.text ?? "")) && (setup?.tags || []).includes("Mobility") && planner?.pressRotation?.bySetup?.[setup?.setupKey]?.notPressed) return result("No DPS effect", "Max Charges of a Mobility skill the planner does not press (it keeps no damage window): nothing reads its charges");
+  // Iron Fortification's Armor on another Defensive skill (build-12t review B2, 2026-11-30): a defence, No DPS effect, unless a per-Armor line
+  // is on the build: the combat Armor takes it only on Aegis of Fire (src/combat-armor.js), so there it is an unread Armor source.
+  if (supportName === "Iron Fortification" && /^\+?[\d.]+ Armor while the supported skill lasts$/i.test(String(clause.text ?? "")) && planner?.lineEffects?.state?.armorReaderLive) return result("Not modeled", "a per-Armor line is on the build, but the combat Armor takes Iron Fortification's Armor only on Aegis of Fire (src/combat-armor.js)");
   if (setup?.role === "aura") { const status = auraClauseStatus(planner, setup, supportName, clause); if (status) return status; }
   if (setup?.role === "empower" && skillName === "Aim") return aimClauseStatus(planner, supportName, clause);
   const freed = keep.status === "Not modeled" ? pressFreedBy(planner, supportName, setup, clause) : null;
@@ -853,4 +868,26 @@ export function classifySkillCoverage(planner, { skillName, supportName = "", in
   // The header badge reads the clauses as the tooltip lines do ("The buff lasts 2s" shares the previous clause's status; batch 7
   // badge fixes, 2026-10-28: Magic Dash's Movement Speed buff duration read Provisional in the header only).
   return overallFromClauses(base, inheritBuffDuration(lines));
+}
+
+// 15 T Homing Frost Bolt audit B4-B7 (research/build-15t-homing-frost-bolt-audit-2026-12-01.md §5, 2026-12-01).
+function yougaRecallClauseStatus(planner, setup, clause, keep) {
+  const text = String(clause.text ?? "").replace(/\s+/g, " ").trim();
+  // B7: a Cooldown Recovery Speed clause (Cooldown Reduction) on an Aura: an Aura has no cooldown.
+  if (setup?.role === "aura" && (setup.tags || []).includes("Aura") && keep.status === "Not modeled" && /Cooldown Recovery Speed for the supported skill$/i.test(text)) return result("No DPS effect", `${setup.name} is an Aura: it has no cooldown`);
+  // B5: Deep Chill's nova needs a Frost-Sealed enemy (Split 505568: reaction_check_freeze tests buff 115, then a kill or the Elite tag); "Frozen
+  // non-Boss enemies will be Frost-Sealed" (manual 1002020622), and the dummy is a Boss. Its secondary Icy Blades' Recall rule goes with it.
+  if (/Frost-Sealed (?:enemies|Elites)|^Secondary Icy Blades cannot return or be Recalled$/i.test(text)) return result("Not on dummy", "the nova needs a Frost-Sealed enemy (Split 505568: buff 115); only Frozen non-Boss enemies are Frost-Sealed (manual 1002020622) and the dummy is a Boss");
+  const y = planner?.yougaUltimateOne;
+  // B6: Stasis Vault's own Cooldown Recovery Speed clauses set its cooldown (src/youga-ultimate-one.js); a Vault held permanently (I Come to
+  // Claim My Due's extension) takes nothing from them.
+  if (setup?.name === "Stasis Vault" && /Cooldown Recovery Speed/i.test(text) && y?.vault) {
+    return y.vault.permanent || y.vault.uptime >= 1 ? result("No DPS effect", `Stasis Vault's cooldown (${round(y.vault.cooldown ?? y.vault.baseCooldown)} s) is read, but the Vault is up permanently, so it changes nothing`) : result("In calc", `Stasis Vault's cooldown, and so its uptime (${round(y.vault.uptime * 100)}%; src/youga-ultimate-one.js)`);
+  }
+  // B4: Frost Barb's conditional Penetration feeds no reader on one dummy but I Will Hunt You Down's per-Penetration Recalled bonus, which it
+  // cannot raise past its cap.
+  const barb = text.match(/^\+(\d+) Penetration\(s\) for the supported skill when having at least \d+ unfired Frost Bolt\(s\)$/i);
+  const pen = y?.projectile?.penetrationBonus;
+  if (barb && pen && y.recallHits && pen.capPercent > 0 && pen.valuePercent >= pen.capPercent) return result("No DPS effect", `I Will Hunt You Down's +${round(pen.perPercent)}% per Penetration is already at its +${round(pen.capPercent)}% cap (${pen.penetration} Penetration)`);
+  return null;
 }

@@ -242,7 +242,7 @@ export function collectDummyRecountInputs({
   delivery = null, nativeCycle = null, ignite = null, igniteReaping = null, igniteFullAfflictionScale = 1, igniteAfflictionRating = 0, igniteAfflictionPerPoint,
   ailments = [], multiReaping = null, channel = null, castsPerSecond = 0, afflictionPerSecond = 0, critChancePercent = 0,
   prebuiltSelfBuffs = true, options = {}, seconds = 60, timedDotLayers = [], skillHits = [], scheduledHits = [], firstUseSeconds = null, timedEffects = null,
-  initialAffliction = null, afflictionClears = []
+  initialAffliction = null, afflictionClears = [], afflictionLate = []
 } = {}) {
   const rate = Number(castsPerSecond) || 0;
   if (!(rate > 0)) return null;
@@ -377,6 +377,8 @@ export function collectDummyRecountInputs({
     // Magmaskull: the first infliction's amount (src/initial-affliction.js); left out without the line.
     ...(Number.isFinite(initialAffliction?.value) ? { initialAffliction: { value: Math.max(0, Math.min(100, initialAffliction.value)), source: initialAffliction.source || "Magmaskull" } } : {}),
     // The follower's Affliction clears (Pain Amplification; one resource on the dummy): left out without one.
+    // Another attacker's share of the rate from its own first DoT (the follower's Catalyst, src/follower-catalyst.js; the tick engine only).
+    ...((afflictionLate || []).length ? { afflictionLate: afflictionLate.map(({ perSecond, fromSeconds, source }) => ({ perSecond, fromSeconds, source })) } : {}),
     ...((afflictionClears || []).length ? { afflictionClears: afflictionClears.map(({ amount, gateSeconds, minRating, eventSeconds, firstSeconds, source }) => ({ amount, gateSeconds, minRating, eventSeconds, firstSeconds, source })) } : {}),
     reaping,
     options: normalized,

@@ -30,7 +30,7 @@ import { resolveSupportEffects, supportClauseSummary } from "./support-effects.j
 import { expandScriptedItemLine, grantedPreciseAuras, PASSIVE_GRANT } from "./gear-unique-modules.js";
 import { NAMED_AURA_SMC_ADDITIONAL } from "./aura-effects.js";
 import { auraGainedLineStatus } from "./aura-gained-effects.js";
-import { RADICAL_EVOLUTION, radicalEvolutionAuraEffects } from "./origin-of-spirit-magus.js";
+import { RADICAL_EVOLUTION, radicalEvolutionAuraEffects, isVerdantOriginLine } from "./origin-of-spirit-magus.js";
 import { classifyHitLine, splitHitLineText } from "./skill-hit-lines.js";
 import { INSATIABLE_GREED_LINE, MULTISTRIKE_SPEED_LINE, UNSTOPPABLE_FORCE_LINE, SENTRY_IDLE_LINE, SENTRY_START_LINE, FURY_LUCKY_LINE, CAST_SPEED_TO_CHARGE_LINE, SPELL_RIPPLE_LINE, SWEEPING_FURY_LINE, PROJECTILE_QUANTITY_LIMIT_LINE, MAIN_SPELL_REPEAT_LINE, SHADOW_QUANTITY_LINE, SHADOW_DAMAGE_LINE, SHADOW_CHANCE_LINE, BARRAGE_WAVE_CHANCE_LINE, BARRAGE_PER_WAVE_LINE, SPELL_BURST_USE_GAIN, DEMOLISHER_CONSUMED_LINE } from "./skill-hit-model.js";
 import { SOLID_RIVER_DAMAGE_LINE, SOLID_RIVER_TRIGGER_LINE, BANISHMENT_SPELL_BURST_TRIGGER_LINE } from "./activation-medium-events.js";
@@ -52,7 +52,7 @@ import { COMMAND_FAMILIES, COMMAND_GATED, COMMAND_SPEED } from "./minion-cores.j
 import { setupBoardTab } from "./magus-active-slot.js";
 import { legendaryLineStatus } from "./legendary-line-status.js";
 import { TROOP_FAMILIES } from "./moto-iris-traits.js";
-import { MAGMASKULL_AFFLICTION_FIRE_LINE, TRUE_FLAME_CORE_LINE } from "./affliction-fire-hits.js";
+import { MAGMASKULL_AFFLICTION_FIRE_LINE, MAX_AFFLICTION_FIRE_LINE, TRUE_FLAME_CORE_LINE } from "./affliction-fire-hits.js";
 import { isFocusRateProfile } from "./focus-speed.js";
 import { nightfallLineStatus } from "./approaching-nightfall.js";
 import { mobilityPressInterval } from "./press-schedule.js";
@@ -434,7 +434,12 @@ function recognizedOnIdleLedger(note, planner, text = "") {
   const engines = plannerEngines(planner);
   if (!engines) return false;
   if (/^Counted by the (?:talent|slate|pact|equipment|hero memory) /i.test(note)) return !engines.beam && !engines.anyDot;
-  const route = note.match(/\((hits|hits and damage over time|hits and Ignite|damage over time|Ignite)\)$/);
+  // A note joining several ledgers ("Fire penetration (hits and Ignite); Lightning penetration (Lightning damage over time)") is idle when every
+  // part is (badge fix 2026-11-30, 22 T Iris line sweep: Fallen Starlight's "Damage Penetrates 1.5% Elemental Resistance" read In calc on a
+  // build that deals no damage of its own, its last part's typed route unmatched).
+  const parts = String(note).split(/; (?=[A-Z])/);
+  if (parts.length > 1) return parts.every((part) => recognizedOnIdleLedger(part, planner, text));
+  const route = note.match(/\((?:(?:Physical|Fire|Cold|Lightning|Erosion) )?(hits|hits and damage over time|hits and Ignite|damage over time|Ignite)\)$/);
   if (!route) return false;
   const hits = /hits/.test(route[1]) && engines.beam;
   const types = classifyDamageLine(text)?.damageTypes;
@@ -702,6 +707,15 @@ function copyRuleStatus(text, planner) {
   return slates.some((slate) => slate.copiedAffixSources?.length) ? "In calc" : "Inactive";
 }
 
+const ORIGIN_EFFECT_LINE = /^\+?[\d.]+% (?:additional )?Origin of Spirit Magus effect$/i;
+// A Minion-side reader of the build's Origin of Spirit Magus effect factor (see clauseStatus).
+function originEffectMinionReader(planner) {
+  const magi = (planner.minions || []).filter((minion) => minion?.modeled && minion.family === "spirit-magus" && (minion.combat?.dps || 0) > 0);
+  if ((Number(planner.lineEffects?.state?.motoIris?.growing?.originSharePercent) || 0) > 0 && magi.some((minion) => minion.magus?.nourishment)) return true;
+  const active = planner.activation?.activeNames;
+  return (planner.activation?.setups || []).some((setup) => setup.enabled !== false && (!active || active.has(setup.name)) && (setup.supportEffects?.clauses || []).some((clause) => ["wickedPerMinion", "plagueSource"].includes(clause.kind) && ["In calc", "Provisional"].includes(clause.status)));
+}
+
 function clauseStatus(text, planner, { allowGeneric = true } = {}) {
   if (!text) return null;
   // Increased Skill Area where a support reads the hit's Skill Area (src/support-conditional-batch4.js skillAreaState: the stat sheet and the
@@ -753,8 +767,22 @@ function clauseStatus(text, planner, { allowGeneric = true } = {}) {
   if (/^\+[\d.]+% Numbed chance for Minions$/i.test(censusLine) && planner?.activation && (planner.minions || []).some((minion) => minion.modeled !== false)) return (planner.minionAilmentTypes?.types || []).some((type) => type.name === "Numbed" && type.uptime > 0) ? "In calc" : "Inactive";
   if (MINION_AILMENT_LINE.test(censusLine) && planner?.minionAilmentTypes?.active) return "In calc";
   if (FURY_LUCKY_LINE.test(censusLine)) return !planner?.activation ? "In calc" : (planner.skillHits || []).some((hit) => hit.modeled && hit.rate?.furyLucky?.active) ? "In calc" : "Inactive";
-  // "+N Jumps" (record 200000435, field 2006204 on the Projectile tag): with Ice Lances: Rebound the lance returns to the dummy (15 T audit G2).
+  // Youga – The Ultimate One: a "+N Jumps" / "+N (Horizontal) Projectile Penetration(s)" line the Clockwork Core skill takes feeds I Will Hunt
+  // You Down's Max Recall Count (record 6959557) or its per-Penetration Recalled bonus (record 16605973; src/youga-ultimate-one.js): In calc
+  // where taking the line out lowers that bonus; at its cap No DPS effect, unless a reader below (Ice Lances: Rebound, Chain Lightning's Web +
+  // Merge) takes the line (15 T Homing Frost Bolt audit B1-B3).
+  const yougaRecall = yougaRecallLineStatus(text, planner);
+  if (yougaRecall === "In calc") return yougaRecall;
+  // "+N Jumps" (record 200000435, field 2006204 on the Horizontal tag 6001111): with Ice Lances: Rebound the lance returns to the dummy (15 T audit G2).
   if (/^\+\d+ Jumps?$/i.test(text) && planner?.activation && (planner.skillHits || []).some((hit) => hit.modeled && hit.rebound)) return "In calc";
+  // "+N Jumps" (record 200000435) and "+N Jump(s) when Blur is active" (record 600024) also write field 2006111: with Web of Lightning + Merge
+  // a Chain Lightning releases 1 + Jumps chains, each on the dummy (research/chain-lightning-jumps-2026-12-01.md; the Blur line at Blur's share).
+  if (/^\+\d+ Jumps?(?:$|\(s\) when Blur is active$)/i.test(text) && planner?.activation) {
+    const chainNotes = (planner.skillHits || []).filter((hit) => hit.modeled && hit.profile?.name === "Chain Lightning").map((hit) => (hit.notes || []).filter((note) => /Web of Lightning's 1 extra chain per Jump/.test(note))).filter((notes) => notes.length);
+    // The Blur line counts only while Blur is held (its J source lists it in the Merge note); else it adds no chain.
+    if (chainNotes.length) return !/when Blur/i.test(text) || chainNotes.some((notes) => notes.some((note) => note.includes(text))) ? "In calc" : "Inactive";
+  }
+  if (yougaRecall) return yougaRecall;
   // "+X% additional (Attack and) Cast Speed" (Spell Aggression's, Hasten's and Origin of Thunder's derived lines among them): the cast-rate
   // ledger reads every such line (src/engine.js castSpeedPercent "more"), so In calc where a modeled skill runs on Cast Speed (15 T audit §7).
   if (/^\+?[\d.]+% additional (?:Attack and )?Cast Speed$/i.test(text) && planner?.activation && (planner.activation.activeNames?.has("Scorching Beam") || (planner.skillHits || []).some((hit) => hit.modeled && !["attack-speed", "fixed"].includes(hit.rate?.speedType)))) return "In calc";
@@ -772,6 +800,16 @@ function clauseStatus(text, planner, { allowGeneric = true } = {}) {
     const active = (planner.aura?.entries || []).some((entry) => planner.activation.activeNames?.has(entry.name) && (entry.name === aura || entry.name === `Precise: ${aura}`));
     return active && item.percent > 0 ? "In calc" : "Inactive";
   }
+  // "+X% (additional) Origin of Spirit Magus effect" (src/origin-of-spirit-magus.js originEffectFactor) also reaches your Minions through the
+  // Minion-side readers of the Origin effect: Growing Breeze's share into Nourishment (Grow With Them, 2659797) on a modeled Spirit Magus with
+  // Nourishment, and Wicked's per-Minion line or Plague Source (p0 × GetEffectScale, src/minion-sentry-batch6.js) on an active summon. In calc
+  // where one holds (badge fix 2026-11-30, 22 T Iris line sweep: the nine lines moved ×2.34 while reading No DPS effect); otherwise the line
+  // entry's own status (your own hits with a damage Origin).
+  if (ORIGIN_EFFECT_LINE.test(text) && planner?.activation && originEffectMinionReader(planner)) return "In calc";
+  // A belt line Comradeship reads on your Minions (src/minion-cores.js comradeshipState: Assassin's Dirge's Numbed base on the Numbed a Minion
+  // inflicts) moves a Minion figure: In calc where a modeled Minion deals damage (badge fix 2026-11-30, 22 T Iris line sweep: it read No DPS effect
+  // and moves ×1/0.887).
+  if (planner?.activation && (planner.minionCores?.comradeship?.read || []).includes(text) && (planner.minions || []).some((minion) => minion?.modeled && (minion.combat?.dps || 0) > 0)) return "In calc";
   // Escalating Affliction's reworked Affliction (core audit B4, src/combat-states.js): it scales Affliction, so it is In calc where a
   // modeled DoT (an ailment, a skill DoT or the beam's Ignite) runs with an Affliction rating on the dummy; otherwise Inactive.
   if (/^Changes the effect of each point of Affliction to: /i.test(text) && planner?.activation) {
@@ -808,8 +846,7 @@ function clauseStatus(text, planner, { allowGeneric = true } = {}) {
   if (parts.length > 1) {
     const statuses = parts.map((part) => engineLineStatus(part, planner) ?? "Not modeled");
     // One type the build cannot use (Physical added to Spells on the beam) does not make the row partly modeled.
-    if (statuses.includes("In calc") && statuses.every((status) => status === "In calc" || status === "Inactive" || neutralStatuses.has(status))) return "In calc";
-    return combineStatuses(statuses);
+    return inForceStatus(statuses);
   }
   // Skill-tag-gated ailment lines ("+X% additional Ailment Damage dealt by attacks", Great Strength): In calc where an ailment
   // with a base is inflicted by a skill carrying the tag (src/ailment-applications.js re-gates the line per inflicting skill).
@@ -917,6 +954,17 @@ function clauseStatus(text, planner, { allowGeneric = true } = {}) {
     const engines = plannerEngines(planner);
     const present = (name) => (planner.lineEffects?.state?.enemyAilments || []).includes(name) || (name === "Ignite" && (engines?.ignite || engines?.igniteChance)) || (name !== "Ignite" && planner.ailments?.[name.toLowerCase()]?.base?.max > 0);
     return carried || blocked.some(present) ? "In calc" : "No DPS effect";
+  }
+  // A plain "+N Max Charges" (record 139226: field 2006020, no tag; G5, user decision 2026-11-30): In calc where Mass Effect's per-charge
+  // Effect reads it below its cap, on Aim (src/aim-model.js chargeSources `untagged`, cap 3 charges) or on an Empower skill
+  // (src/empower-effects.js `chargeLines`); elsewhere the family's badge stands.
+  const plainCharges = normalizePercentageText(text).replace(/\s+/g, " ").trim().match(/^\+?\d+ Max Charges$/i);
+  if (plainCharges && planner) {
+    const aim = planner.aim;
+    const aimReads = aim?.active && aim.chargesSource !== "manual" && (aim.sources || []).some((item) => item.source === "Support: Mass Effect")
+      && (aim.chargeSources || []).some((item) => item.untagged) && (aim.chargeSources || []).filter((item) => !item.untagged).reduce((sum, item) => sum + (Number(item.value) || 0), 0) < 3;
+    const empowerReads = (planner.empowerEffects?.entries || []).some((entry) => entry.active !== false && (entry.sources || []).some((item) => item.chargeLines?.length));
+    if (aimReads || empowerReads) return "In calc";
   }
   // Plain "±X% Skill Effect Duration" / "±X% Cooldown Recovery Speed": Aim reads both (src/aim-model.js: its duration, and the
   // recast at cooldown end), so they are In calc where they change Aim's derived uptime; otherwise the other readers decide
@@ -1193,6 +1241,12 @@ function clauseStatus(text, planner, { allowGeneric = true } = {}) {
   // "+X% Minion Max Life" (pact nodes, Kismet: Leader; kismet / pact audit 2026-10-21): the dummy never attacks, so a Minion's Life
   // changes no damage figure. It read Not modeled where a Minion is modeled.
   if (/^[+-]?[\d.]+% (?:additional )?Minion Max Life$/i.test(text)) return "No DPS effect";
+  // "Adds X% of Max Life to Minion Energy Shield" (records 11628 / 996368, M1 2026-11-30): the Minions' Energy Shield moves damage only through
+  // Moto's Heroic Sacrifice (record 996398784, src/minion-damage-model.js troopShield): In calc where a troop's explosion reads it.
+  // Verdant Steps' "Origin of X gains an additional effect: +Y% additional <Type> Damage for you and your Minions" (M2 2026-11-30,
+  // src/origin-of-spirit-magus.js): In calc while that Origin affects you (its derived lines are in the build), else Inactive.
+  if (isVerdantOriginLine(text) && planner?.activation) return (planner.lineEffects?.derived || []).some((line) => line.verdantOrigin && line.derivedFrom === text) ? "In calc" : "Inactive";
+  if (/^Adds [\d.]+% of Max Life to Minion Energy Shield$/i.test(text)) return (planner?.minions || []).some((minion) => (minion.heroTraits?.selfDestruct?.lifeAsShield || []).some((line) => line.text === text)) ? "In calc" : "No DPS effect";
   // "Max Synthetic Troop Quantity +N" (src/minion-damage-model.js troopCount; Kismet: Synthetic Heart, kismet / pact audit 2026-10-21):
   // In calc where a modeled Synthetic Troop or Module Minion holds its max (combat condition troopMaxMinions), Inactive where other
   // Minions are modeled, No DPS effect without a modeled Minion. It read Not modeled although it moved the Huge Ember context.
@@ -1336,8 +1390,10 @@ function clauseStatus(text, planner, { allowGeneric = true } = {}) {
   if (planner?.activation && /^Minions gain the Belt's bonuses\.?$/i.test(text)) {
     if (!minionsModeled) return "No DPS effect";
     const belt = planner.minionCores?.comradeship;
-    if (!belt?.belt || !(belt.read?.length || belt.unread?.length)) return "Inactive";
-    return !belt.read?.length ? "Not modeled" : belt.unread?.length ? "Partly modeled" : "In calc";
+    if (!belt?.belt || !(belt.read?.length || belt.unread?.length || belt.neutral?.length)) return "Inactive";
+    // A belt line read on the Minions moves a Minion figure (In calc); lines with no Minion damage reader are neutral (No DPS effect).
+    if (!belt.read?.length) return belt.unread?.length ? "Not modeled" : "No DPS effect";
+    return belt.unread?.length ? "Partly modeled" : "In calc";
   }
   // Max Sentry Quantity (src/skill-hit-model.js sentryQuantity): In calc where a modeled Sentry hit holds the extra Sentries; No DPS
   // effect where a support caps the deploy count; Inactive without a modeled Sentry skill.
@@ -1652,11 +1708,18 @@ function clauseStatus(text, planner, { allowGeneric = true } = {}) {
   const nourishKind = planner?.activation ? nourishmentLineKind(text) : null;
   if (nourishKind === "movement") return "No DPS effect";
   // Gentle Zephyr's no-loss / no-bonus line is read by the same cycle (hero trait audit B1, F6).
+  // A loss line moves nothing where every loss roll is certain without it (B1 2026-11-30): the lowest unclamped chance a roll met, less this
+  // line's part, is still 100% or more (Socialite's +8% beside Gentle Zephyr, whose Ultimate rolls only at 8+ stacks), or no roll happens.
+  if ((nourishKind === "lose" || nourishKind === "losePerStack") && planner?.activation) {
+    const magi = (planner.minions || []).filter((minion) => minion.modeled && minion.family === "spirit-magus" && minion.magus?.nourishment);
+    const value = Number(String(text).match(/(\d+(?:\.\d+)?)%/)?.[1]) || 0;
+    if (magi.length && magi.every((minion) => { const roll = minion.magus.nourishment.lossRoll; return !roll || roll.chancePercent - value * (nourishKind === "losePerStack" ? roll.stacks : 1) >= 100; })) return "No DPS effect";
+  }
   if (["activeAsTrait", "grant", "extraGrant", "lose", "losePerStack", "effect", "noLossNoBonus"].includes(nourishKind)) {
     return (planner.minions || []).some((minion) => minion.modeled && minion.family === "spirit-magus") ? "In calc" : "Inactive";
   }
   // Minion / Synthetic Troop / Spirit Magus skill levels raise the summon skill of a modeled Minion of that family
-  // (talent batch chunk 4; Minion Skill Level raises every Summon skill, user decision 2026-10-22): In calc where a modeled Minion's
+  // (talent batch chunk 4; Minion Skill Level raises the skills whose stone carries the Minions tag 6000340, user decision 2026-11-30): In calc where a modeled Minion's
   // setup took the level.
   const minionLevel = text.match(/^\+\d+ (Minion|Synthetic Troop|Spirit Magus) Skill Levels?$/i);
   if (minionLevel) {
@@ -1946,7 +2009,22 @@ function spellToAttackCopy(clause, planner) {
   const key = squashedLine(clause);
   return (planner.modifierTexts || []).some((line) => line?.spellToAttack && squashedLine(line.derivedFrom) === key);
 }
+// Magmaskull's corroded "+X% additional Hit Fire Damage to enemies with Max Affliction" (record 3968477; 5 T Berserking audit G4, 2026-11-30):
+// In calc where a modeled Fire skill hit takes it (the dummy at Max Affliction), else Inactive; null for any other text.
+function maxAfflictionFireStatus(text, planner) {
+  if (!planner?.afflictionFireHits || !MAX_AFFLICTION_FIRE_LINE.test(normalizePercentageText(String(text || "")).replace(/\s+/g, " ").trim())) return null;
+  const applied = Object.values(planner.afflictionFireHits.bySetup || {}).some((entries) => entries.some((entry) => entry.key === "maxAffliction" && entry.applied));
+  const firing = (planner.skillHits || []).some((hit) => hit.modeled && (hit.components || []).some((component) => component.type === "Fire") && hit.rate?.usesPerSecond > 0);
+  return (applied && firing) || beamTakes(planner, "maxAffliction") ? "In calc" : "Inactive";
+}
+// The Scorching Beam's hits take both Magmaskull lines (per-path badge check F1, 2026-11-30; src/planner.js beamAfflictionFire): the beam is no
+// skill hit, so its entries sit on afflictionFireHits.beam.
+const beamTakes = (planner, key) => Boolean(planner?.afflictionFireHits?.beam?.entries?.some((entry) => entry.key === key && entry.applied));
 export function refineCoverage(status, text, planner = context, baseForClause = null) {
+  // A plain "+X% Attack Speed" with no reader on the board (15 T Homing Frost Bolt audit B12: Fallen Starlight's on a Spell-only board read In
+  // calc, ×1 on leave-one-out): no modeled attack-speed use, Sentry, Spell Burst Attack Speed share, Vendetta or Rehan; it does not reach
+  // Minions. Counted in stats.
+  if (status === "In calc" && /^\+?[\d.]+% Attack Speed$/i.test(String(text || "").trim()) && planner?.activation && !plainAttackSpeedReader(planner)) return "Counted in stats";
   if (settled.includes(status)) return status;
   const armorSource = armorSourceLineStatus(text, planner);
   if (armorSource) return armorSource;
@@ -1970,8 +2048,10 @@ export function refineCoverage(status, text, planner = context, baseForClause = 
   if (planner?.afflictionFireHits && MAGMASKULL_AFFLICTION_FIRE_LINE.test(normalizePercentageText(String(text || "")).replace(/\s+/g, " ").trim())) {
     const applied = Object.values(planner.afflictionFireHits.bySetup || {}).some((entries) => entries.some((entry) => entry.key === "magmaskull" && entry.applied));
     const firing = (planner.skillHits || []).some((hit) => hit.modeled && (hit.components || []).some((component) => component.type === "Fire") && hit.rate?.usesPerSecond > 0);
-    return applied && firing ? "In calc" : "Inactive";
+    return (applied && firing) || beamTakes(planner, "magmaskull") ? "In calc" : "Inactive";
   }
+  const maxAfflictionFire = maxAfflictionFireStatus(text, planner);
+  if (maxAfflictionFire) return maxAfflictionFire;
   // The True Flame core's text (game recipe 863429; src/affliction-fire-hits.js and the beam's core model): In calc where a modeled Fire skill hit or
   // the beam takes it (an Ignited dummy with Affliction), else Inactive (10 T Barrier Burst triage L1, 2026-11-18: it read Not modeled by its text).
   if (planner?.afflictionFireHits && TRUE_FLAME_CORE_LINE.test(normalizePercentageText(String(text || "")).replace(/\s+/g, " ").trim())) {
@@ -1994,6 +2074,9 @@ export function refineCoverage(status, text, planner = context, baseForClause = 
     // Rosa – Unsullied Blade (src/spell-to-attack.js): a Spell Damage line also reaches Attack skills as a copy (batch 7, 2026-10-28: the
     // trait's own "+20% additional Spell Damage" read Inactive on an Attack build while its copy moved the Attack hit).
     if (spellToAttackCopy(clause, planner)) return "In calc";
+    // Magmaskull's corroded line sits on the item joined to its Cataclysm grant ("Main Skill is supported by …" and "+11% …" on two lines): read per clause.
+    const maxAfflictionClause = maxAfflictionFireStatus(clause, planner);
+    if (maxAfflictionClause) return maxAfflictionClause;
     return engineLineStatus(clause, planner) ?? (base && base !== "Partly modeled" ? base : clauses.length === 1 ? status : "Not modeled");
   });
   if (!baseForClause && statuses.every((value, index) => value === (clauses.length === 1 ? status : "Not modeled") && engineLineStatus(clauses[index], planner) === null)) return status;
@@ -2016,6 +2099,9 @@ function exclusiveAlternativeNotTaken(clause, planner) {
 export function combineStatuses(statuses) {
   const list = statuses.filter(Boolean);
   if (!list.length) return "Not modeled";
+  // A provisional reading is applied: a list of In calc, Provisional and neutral statuses with one Provisional reads Provisional (it read
+  // Not modeled alone and Partly modeled beside In calc; build-12t review B1, 2026-11-30: Approaching Nightfall's settlement row).
+  if (list.includes("Provisional") && list.every((value) => value === "In calc" || value === "Provisional" || neutralStatuses.has(value))) return "Provisional";
   if (list.every((value) => value === "In calc" || neutralStatuses.has(value))) {
     if (list.includes("In calc")) return "In calc";
     if (list.includes("Counted in stats")) return "Counted in stats";
@@ -2025,6 +2111,40 @@ export function combineStatuses(statuses) {
   if (list.every((value) => value === "Inactive" || neutralStatuses.has(value))) return "Inactive";
   if (list.some((value) => value === "In calc" || value === "Partly modeled")) return "Partly modeled";
   return "Not modeled";
+}
+
+/**
+ * One badge for parts that are separate clauses or rows (a joined legendary line, Haze's base rows, a follower skill, a hero trait, a
+ * revived memory affix, a core talent): a part that is Inactive in this build is a clause not in force, not a gap. In calc when a part is
+ * In calc and every part is In calc, Inactive or neutral; otherwise the usual combine (all Inactive stays Inactive; an In calc part beside
+ * a Not modeled or Partly modeled one stays Partly modeled). Callers keep the Inactive parts' reasons in the badge's title (user decision
+ * 2026-11-30, extending the follower rule of 2026-11-24).
+ */
+export function inForceStatus(statuses) {
+  const list = statuses.filter(Boolean);
+  return list.includes("In calc") && list.every((value) => value === "In calc" || value === "Inactive" || neutralStatuses.has(value)) ? "In calc" : combineStatuses(list);
+}
+
+// Why a line is Inactive in this build: the condition layer's reason for the carried line (planner.lineEffects), else "".
+function inactiveLineReason(line, planner) {
+  const text = normalizePercentageText(String(line || "")).replace(/\s+/g, " ").trim();
+  const entry = (planner?.lineEffects?.lines || []).find((item) => !item.active && item.conditionText && String(item.text || "").replace(/\s+/g, " ").trim() === text);
+  return entry ? String(entry.conditionText) : "";
+}
+
+/**
+ * A core talent's badge from its lines ({ status, reason }; the talent tooltip's text reading, refineCoverage on the joined lines): a line
+ * Inactive in this build beside In calc lines is a clause not in force (inForceStatus; user decision 2026-11-30: Acquaintance's "Has
+ * Dormant Entanglement" with no Tangle Skill beside its +25% additional Spell Damage reads In calc), its reason in the title.
+ */
+export function coreLinesCoverage(lines, planner = context) {
+  const list = (lines || []).map((line) => String(line || "").trim()).filter(Boolean);
+  const joined = refineCoverage("Not independently modeled", list.join("\n"), planner);
+  if (list.length < 2 || joined !== "Partly modeled") return { status: joined, reason: "" };
+  const parts = list.map((line) => ({ line, status: refineCoverage("Not independently modeled", line, planner) }));
+  if (inForceStatus(parts.map((part) => part.status)) !== "In calc") return { status: joined, reason: "" };
+  const inactive = parts.filter((part) => part.status === "Inactive").map((part) => { const reason = inactiveLineReason(part.line, planner); return reason ? `${part.line} (${reason})` : part.line; });
+  return { status: "In calc", reason: inactive.length ? `Inactive in this build: ${inactive.join("; ")}` : "" };
 }
 
 // The resolver's entry for one line against the planner's condition state (a copy: resolving never changes the planner).
@@ -2139,4 +2259,30 @@ function uncarriedPreviewStatus(text, planner) {
   // Its threshold wording (game recipe 14701605; condition-unread batch 3): needs that many excess stacks.
   { const threshold = text.match(/additional Channeled Skill Damage when there are at least (\d+) excess stack\(s\) of Min Channeled Stacks$/i); if (threshold) return plannerEngines(planner)?.beam && (planner.mechanics?.channel?.excessStacks || 0) >= Number(threshold[1]) ? "In calc" : "Inactive"; }
   return null;
+}
+
+// The Recall bonus a Youga Jumps / Penetration line feeds (see the call above): null where the line is not one of the Core skill's sources.
+function yougaRecallLineStatus(text, planner) {
+  const y = planner?.yougaUltimateOne, projectile = y?.projectile;
+  if (!y?.active || !y.core?.applied || !projectile?.canRecall || !y.recallHits || !y.traitSkills?.vault?.active) return null;
+  const line = String(text).replace(/\s+/g, " ").trim();
+  const jumps = line.match(/^\+(\d+) Jumps?$/i), penetration = line.match(/^\+(\d+) (?:Horizontal )?Projectile Penetration\(s\)$/i);
+  const pool = jumps ? projectile.jumps : penetration ? projectile.penetration : null;
+  const rule = jumps ? y.lines?.huntRecall : penetration ? y.lines?.huntPenetration : null;
+  if (!pool || !rule?.match || !(pool.sources || []).some((source) => String(source.text).trim() === line)) return null;
+  const per = Number(rule.match[1]), every = Number(rule.match[2]) || 1, cap = Number(rule.match[3]);
+  const bonus = (total) => Math.min(cap, Math.floor(total / every + 1e-9) * per);
+  if (bonus(pool.total) > bonus(pool.total - Number((jumps || penetration)[1]))) return "In calc";
+  // Selves of All Realms' Alternate Spacetime lines that read the skill's Jumps (src/youga-ultimate-one.js: "+X% per +1 Jump") take every Jump.
+  if (jumps && (y.alternate?.lines || []).some((item) => /per \+1 Jump/i.test(String(item.working || "")))) return null;
+  return "No DPS effect";
+}
+
+// Whether anything on the board reads the plain increased Attack Speed (B12 above).
+function plainAttackSpeedReader(planner) {
+  const hits = (planner.skillHits || []).filter((hit) => hit.modeled);
+  if (hits.some((hit) => hit.rate?.speedType === "attack-speed" || hit.profile?.sentry || hit.rate?.spellBurst?.chargeSpeed?.attackSpeedShare?.length)) return true;
+  if (planner.weaponAttack?.mainHand?.weapon && hits.some((hit) => (hit.tags || hit.profile?.tags || []).includes("Attack"))) return true;
+  const state = planner.lineEffects?.state || {};
+  return Boolean(state.erikaVendetta || state.rehan);
 }

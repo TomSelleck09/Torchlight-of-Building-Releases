@@ -51,7 +51,7 @@ export function timedShareFactor(timed, share) {
 // The opening channel with own buffs not prebuilt: Supercharge relative to the full channel, as src/dummy-recount.js channelFactorFn.
 function channelFactorOf(channel, rate) {
   if (!channel || !(channel.perStackSupercharge > 0)) return null;
-  const supercharge = (stacks) => 1 + (channel.superchargeFlat + channel.perStackSupercharge * stacks) / 100;
+  const supercharge = (stacks) => (1 + channel.superchargeFlat / 100) * (1 + channel.perStackSupercharge * stacks / 100);
   const full = supercharge(channel.maxStacks);
   return (time) => supercharge(Math.min(channel.maxStacks, channel.minStacks + rate * time)) / full;
 }
@@ -392,7 +392,22 @@ function reapSpec(source, ailments, simulated, atHundred, bus = null) {
 
 // Scorching Beam as the recount has it: uses at its rate, an explosion every cycleUses, the Bard residual as a constant stream, and a Scorch
 // scale read from the chain. With no delivery calibration (a beam that deals no hits here) the uses still attempt the ailments.
-function beamProgram(inputs, strikeEffects, timerFields, bus = null) {
+// Magmaskull's two Affliction hit lines on the beam (per-path badge check F1, 2026-11-30; src/planner.js beamAfflictionFire): the steady per-use value
+// holds them at the planner's rating; on the loop each line is in force only while its gate holds on the dummy (record 16021013: the target holds
+// buff 400, a rating above 0; record 3968477: state 4000900, the rating at 100), as src/tick-layers.js afflictionFireLayer reads them on the other
+// Fire hits. Each is one additional factor on the beam's Fire packets, so while its gate is off the path takes 1 ÷ (1 + X%) of its held value
+// (exact: the gates are on / off). Only where the engine runs the rating, and only on a beam with no typed added part of another type (the loop's
+// beam path is one merged part; such a beam keeps the lines held at the planner's value, no fixture has one).
+function beamAfflictionFireModifiers(beam) {
+  if (!beam?.entries?.length || beam.typedParts) return [];
+  return beam.entries.filter((entry) => entry.applied && entry.value > 0 && (entry.key === "magmaskull" || entry.key === "maxAffliction")).map((entry) => {
+    const off = (1 / (1 + entry.value / 100) - 1) * 100;
+    const held = entry.key === "maxAffliction" ? (rating) => rating >= 100 - 1e-9 : (rating) => rating > 0;
+    return { source: entry.source, text: `${entry.text} (on the beam: in force while ${entry.key === "maxAffliction" ? "the rating is at 100" : "the dummy has Affliction"})`, liveKey: "afflictionFire", layer: "additional", steadyAmount: 0, amount: (world) => held(Math.max(0, Number(world.affliction?.rating) || 0)) ? 0 : off };
+  });
+}
+
+function beamProgram(inputs, strikeEffects, timerFields, bus = null, afflictionFire = []) {
   const { hits, rate } = inputs, paths = {};
   const useSeconds = 1 / rate, first = Number.isFinite(inputs.firstUseSeconds) ? { firstUseSeconds: inputs.firstUseSeconds } : {};
   const base = { key: "beam:use", label: "Scorching Beam uses", actor: "player", useSeconds, ...first, ...timerFields };
@@ -403,7 +418,8 @@ function beamProgram(inputs, strikeEffects, timerFields, bus = null) {
   const percent = scorch ? (scorch.activeScale / scorch.baseScale - 1) * 100 : 0;
   const modifiers = [
     ...(scorch ? [{ source: "Scorch", text: `resistance scale ×${scorch.baseScale} to ×${scorch.activeScale} with the stacks on the ${chain?.name ?? scorch.chainKey} chain`, ailmentShare: { ailment: scorch.chainKey, fractions: chain?.scorchFraction || [0, 1] }, layer: "additional", percent, steadyAmount: percent, liveKey: "scorch" }] : []),
-    ...timeModifiers(inputs, "beam", { bus })
+    ...timeModifiers(inputs, "beam", { bus }),
+    ...afflictionFire
   ];
   const path = (key, label, value, extra = {}) => { paths[key] = { label, kind: "hit", ...extra, parts: [{ key: "beam", type: "Fire", base: value * scale, increasedPercent: 0, additionalFactor: 1 }], modifiers }; };
   path("beam", "Beam hits", hits.perUse, { working: { perUse: hits.perUse, explosion: hits.explosion, cycleUses: hits.cycleUses, residualDps: hits.residualDps, resistance: hits.resistance } });
@@ -456,14 +472,14 @@ export function compileAilmentProgram(planner, readings = {}, timerFields = {}, 
   const removers = (inputs.reaping || []).filter((source) => source.trigger === "full Affliction").map((source) => ({ key: source.key, label: source.source, baseSeconds: source.timing?.baseSeconds ?? source.recoverySeconds ?? 0, speedFactor: source.timing?.speedFactor ?? 1, removedPercent: Math.max(0, Math.min(100, source.afflictionRemovedPercent ?? 100)), settle: readings.reapSettle ?? "lastDot" }));
   // Magmaskull's first infliction (src/initial-affliction.js): only where the rating builds from 0 (a configured rating holds from the start).
   const initial = simulated && Number.isFinite(inputs.initialAffliction?.value) ? inputs.initialAffliction.value : undefined;
-  const affliction = inputs.afflictionPerSecond > 0 ? { perSecond: inputs.afflictionPerSecond, removers, removalStage: readings.afflictionRemoval ?? "beforeDot", accrual: readings.afflictionAccrual ?? "whileDot", ...(initial !== undefined ? { initial } : {}), ...(inputs.afflictionClears?.length ? { clears: inputs.afflictionClears } : {}) } : null;
+  const affliction = inputs.afflictionPerSecond > 0 ? { perSecond: inputs.afflictionPerSecond, removers, removalStage: readings.afflictionRemoval ?? "beforeDot", accrual: readings.afflictionAccrual ?? "whileDot", ...(initial !== undefined ? { initial } : {}), ...(inputs.afflictionClears?.length ? { clears: inputs.afflictionClears } : {}), ...(inputs.afflictionLate?.length ? { late: inputs.afflictionLate } : {}) } : null;
   const reapSpecs = (inputs.reaping || []).map((source) => ({ source, spec: reapSpec(source, inputs.ailments || [], simulated, readings.reapSettle === "atHundred", bus) }));
   // A use-driven Reap counts its skill's uses: a skill DoT it belongs to, or one that lands at its rate (The Cycle I Resist, the Main Terra's recasts).
   const usesOf = ({ source, spec }) => spec.trigger !== "uses" ? null : (planner.skillDots || []).find((dot) => dot.modeled && (dot.builtInReaping?.source === source.source || (source.timing?.usesPerSecond > 0 && Math.abs(dot.applicationsPerSecond - source.timing.usesPerSecond) < 1e-9)))?.key ?? null;
   const reapsOnDot = new Map();
   for (const item of reapSpecs) { const dot = usesOf(item); if (dot) reapsOnDot.set(dot, [...(reapsOnDot.get(dot) || []), item.spec.key]); }
   const beamEffects = [...compiled.values()].flatMap(({ ailment, streams }) => streams.map((stream, index) => stream.key === "beam" ? streamEffect(ailment, stream, index) : null).filter(Boolean));
-  const beam = (inputs.hits || beamEffects.length) ? beamProgram(inputs, beamEffects, timerFields, bus) : { paths: {}, actions: [], periodics: [] };
+  const beam = (inputs.hits || beamEffects.length) ? beamProgram(inputs, beamEffects, timerFields, bus, simulated && inputs.afflictionPerSecond > 0 ? beamAfflictionFireModifiers(planner.afflictionFireHits?.beam) : []) : { paths: {}, actions: [], periodics: [] };
   const placed = new Set(beamEffects.map((effect) => effect.ailment));
   const timedPeriodics = timedLayers.map((layer) => ({ key: layer.buff, actor: "player", label: "Timed DoT layer", startFrame: Math.max(1, Math.ceil(layer.startSeconds * 30 - EPS)), intervalSeconds: Infinity, effects: [{ kind: "buff", buff: layer.buff, seconds: layer.durationSeconds }] }));
 

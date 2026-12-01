@@ -3,6 +3,7 @@ import { COMMAND_GAIN, COMMAND_RETURN_SPEED, COMMAND_SPEED, COMMAND_PERIODIC, CO
 import { blessingBaseEffects } from "./blessing-model.js";
 import { skillTimingSs13 } from "./data/skills/skill-timing-ss13.generated.js";
 import { recipeLineValue, recipeMinionFactsAsBearer, minionSignature } from "./recipe-minion-layers.js";
+import { classifyCritOnlyLine } from "./crit-only-lines.js";
 
 // Line values (recipe interpreter step 4, research/recipe-interpreter-step1-2026-10-25.md §16): each reader below knows a line by its
 // wording; with TLI_MINION_PATH on the recipe (the default) its number and bucket come from the line's game recipe where it places one
@@ -92,8 +93,10 @@ export function darkGateState({ setups = [], activeNames = new Set(), modifierTe
 // stacks when they are defeated." Game data agrees: buff 500 carries affixes 101010089 [40] (Minion Damage, increased), 13816237 [10]
 // (Minion Movement / Attack / Cast Speed, increased), 3192901 [-50] (damage taken); "Can obtain Bond" (8090973) adds a stack every
 // 6 ÷ (Bond Gaining Speed field 2006286 ÷ 100) s, the first after one interval (cooldown on creation), while a Synthetic Troop or
-// Spirit Magus is out. The dummy never defeats the Minions. Own buffs pre-built (prebuiltSelfBuffs, default on): full stacks from the
-// start; off: the stacks build from the summon cast.
+// Spirit Magus is out. The dummy never defeats the Minions. User decision 2026-11-30: the stacks start at 0 when the first Minion is
+// present and build one per interval in the 5 s / 20 s windows and the 60 s recount, whatever prebuiltSelfBuffs says (Bond needs a Minion
+// out, so it is not built before engaging), and user-stated: they never expire while a Minion is alive (this overrides buff 500's 10 s
+// default duration; open question bond-no-expiry); the sustained figure keeps the max stacks (src/minion-damage-model.js calculateMinion).
 export const BOND = Object.freeze({ damagePerStack: 40, speedPerStack: 10, baseMaxStacks: 3, intervalSeconds: 6 });
 const BOND_LINES = {
   canObtain: /^Can obtain Bond$/i,
@@ -112,7 +115,7 @@ const BOND_LINES = {
 const BOND_RECIPE = Object.freeze({ maxStacks: { concept: "maxBuffStacks", bucket: "flat" }, gainSpeed: { concept: "field:niudai_huodejiangejiacheng" }, whileHaving: { concept: "damage", bucket: "additional" }, increasedWhileHaving: { concept: "damage", bucket: "increased" }, atMax: { concept: "damage", bucket: "additional" } });
 
 /** Bond from the build's lines: { canObtain, maxStacks, intervalSeconds, prebuilt, sources, readTexts, layersAt(stacks), stacksAt(t, summonCast) }. */
-export function bondState(modifierTexts = [], { prebuilt = true } = {}) {
+export function bondState(modifierTexts = [], { prebuilt: prebuiltCondition = true } = {}) {
   const sources = Object.fromEntries(Object.keys(BOND_LINES).map((key) => [key, []]));
   const readTexts = new Set();
   for (const line of modifierTexts) {
@@ -131,6 +134,8 @@ export function bondState(modifierTexts = [], { prebuilt = true } = {}) {
   }
   const sum = (key) => sources[key].reduce((total, item) => total + (item.value || 0), 0);
   const canObtain = sources.canObtain.length > 0;
+  // Bond is never pre-built (user decision 2026-11-30); a build without it keeps echoing the condition.
+  const prebuilt = canObtain ? false : prebuiltCondition;
   const maxStacks = Math.max(0, BOND.baseMaxStacks + Math.trunc(sum("maxStacks")));
   const intervalSeconds = BOND.intervalSeconds / Math.max(0.01, 1 + sum("gainSpeed") / 100);
   const label = (stacks) => `Bond ${stacks} of ${maxStacks} stack${maxStacks === 1 ? "" : "s"}`;
@@ -290,6 +295,16 @@ function itemAffixesOnMinions(itemTexts, { classify = null, localKind = null, sk
   for (const raw of itemTexts) {
     const text = norm(raw);
     if (!text || (localKind && localKind(text)) || (skip && skip.test(text))) continue;
+    // Isomorphic Arms' crit-only line (G9, user decision 2026-11-30; 22 T Iris audit): "+X% additional damage on Critical Strike" (game
+    // record 447890: node 101, attr 5719 mod 4 on the crit tag 5001010, no skill tag) is additional damage on the crit share of the
+    // bearer's hits, so on the Minions' crit share (src/minion-damage-model.js lines.critOnly, the rule of src/crit-only-lines.js). The
+    // recipe bearer path leaves crit-tagged writes to the text ("Critical Strikes only"). A skill-scoped or typed form stays unread.
+    const critOnly = item === "weapon" ? classifyCritOnlyLine(text) : null;
+    if (critOnly && !critOnly.tag && critOnly.value) {
+      read.push(text);
+      lines.push({ kind: "critOnly", value: critOnly.value, source: label, text: `${text} on the Minions (the ${item}'s line, game recipe 447890: the crit share of their hits)`, recipe: { affixId: 447890 } });
+      continue;
+    }
     const parsed = classify ? minionWordings(text).map((wording) => ({ wording, parsed: classify(wording) })).find((entry) => entry.parsed) : null;
     const bearer = recipeMinionFactsAsBearer(text);
     if (bearer.status !== "fallback") {
@@ -297,6 +312,9 @@ function itemAffixesOnMinions(itemTexts, { classify = null, localKind = null, sk
       const recipeSig = bearer.facts.map(minionSignature).sort().join("; ");
       if (textSig !== recipeSig) recipe.differences.push({ text, textReading: textSig || null, recipeReading: recipeSig || null, affixId: bearer.affixId ?? null });
       recipe.placed += 1;
+      // A record the bearer reading leaves without a Minion fact but whose Minion wording the model reads as a Numbed Effect (Assassin's Dirge,
+      // record 13428144: Numbed Effect on the holder, which the recipe facts do not carry): the text reading.
+      if (!bearer.facts.length && parsed?.parsed.kind === "numbedEffect") { read.push(text); lines.push({ ...parsed.parsed, source: label, text: `${parsed.wording} (the ${item}'s "${text}"; record ${parsed.parsed.recipe}: Numbed Effect ×${round(1 + parsed.parsed.value / 100)} on the holder)` }); continue; }
       if (!bearer.facts.length || bearer.facts.some((fact) => fact.kind === "added" && !(fact.max > 0))) { unread.push(text); continue; }
       read.push(text);
       for (const { conditions, conditional, affixId, ...fact } of bearer.facts) lines.push({ ...fact, source: label, text: `${text} on the Minions (the ${item}'s line, game recipe ${affixId})`, recipe: { affixId } });
@@ -316,11 +334,25 @@ function itemAffixesOnMinions(itemTexts, { classify = null, localKind = null, sk
 // unread. A belt carries no weapon damage.
 const COMRADESHIP = /^Minions gain the Belt's bonuses\.?$/i;
 
-/** Comradeship on the Minions: { source, belt, lines (Minion layers), read, unread, reason } or null without the line. */
+// Belt lines with nothing for a Minion's damage on the dummy (user decision 2026-11-30, "apply comradeship"; 22 T Iris audit): the copy reaches
+// the Minions, but these move no Minion figure. A Dirge's name line is its label; a Precise Aura's added effect is part of the Aura's own buff,
+// cast by you, whose ally buff already reaches the Minions (src/aura-damage.js); the troop Triple Damage line names the troops, which your own
+// copy already reaches (src/minion-damage-model.js tripleDamage); the rest are your movement, skill cost, attributes and defences, which add
+// no damage to a Minion's hit (no record turns a Minion's own attributes into damage).
+const BELT_NEUTRAL = [
+  [/^[A-Z][\w' -]*'s Dirge$/i, "a Dirge's name: its label line"],
+  [/^Precise: [\w' -]+ gains an additional effect:/i, "the Aura's added effect is part of its buff, cast by you; its ally buff already reaches the Minions (src/aura-damage.js)"],
+  [/^When Synthetic Troop minions deal Double Damage, they deal Triple Damage instead$/i, "it names the Synthetic Troop Minions, which your own copy of the line already reaches"],
+  [/Movement Speed$|Skill Cost$|to All Stats$|^[+-]?\d+(?:\.\d+)? (?:Strength|Dexterity|Intelligence)$|Max Life$|Max Energy Shield$|Max Mana$|Armor$|Evasion$|Resistance$|Block Chance$/i, "a stat with no damage reader on a Minion's hit (movement, cost, attributes, defences)"]
+];
+
+/** Comradeship on the Minions: { source, belt, lines (Minion layers), read, unread, neutral, reason } or null without the line. */
 export function comradeshipState(modifierTexts = [], { beltName = null, itemTexts = [], classify = null } = {}) {
   const line = sourceOf(modifierTexts, COMRADESHIP);
   if (!line) return null;
   if (!beltName) return { source: line.source, belt: null, lines: [], read: [], unread: [], reason: "no belt is equipped" };
   const affixes = itemAffixesOnMinions(itemTexts, { classify, skip: COMRADESHIP, label: `Comradeship: the belt ${beltName} (by analogy with Isomorphic Arms, provisional)`, item: "belt" });
-  return { source: line.source, belt: beltName, ...affixes, reason: null };
+  const neutral = [], unread = [];
+  for (const text of affixes.unread) { const hit = BELT_NEUTRAL.find(([pattern]) => pattern.test(text)); if (hit) neutral.push({ text, reason: hit[1] }); else unread.push(text); }
+  return { source: line.source, belt: beltName, ...affixes, unread, neutral, reason: null };
 }

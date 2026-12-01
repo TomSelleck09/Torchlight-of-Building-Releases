@@ -4,6 +4,7 @@ import { supportProgressionSs13 } from "./data/skills/support-progression-ss13.g
 import { parseProgressionCell, supportColumnValues, settleEliteEffect } from "./support-effects.js";
 import { buffDataMode, skillBuffValue } from "./game-skill-data.js";
 import { empowerAdditionalLines } from "./storm-command.js";
+import { untaggedMaxChargeLines } from "./empower-effects.js";
 import { clauseThisSkillWrites } from "./skill-hit-debuffs.js";
 import { OWN_BUFF_RECORD_TABLE } from "./data/game/own-buff-records.generated.js";
 import { AFFIX_RECIPES } from "./data/game/affix-recipes.generated.js";
@@ -89,6 +90,9 @@ export function calculateAim(setup, { enabled = true, uptimePercent, charges, ba
     const value = parsed || (support.name === "Mass Effect" ? 1 : 0);
     if (value) chargeSources.push({ source: `Support: ${support.name}`, value });
   }
+  // The build's untagged "+N Max Charges" lines (record 139226: field 2006020, no tag) raise Aim's Max Charges too (G5 2026-11-30).
+  // Mass Effect's per-charge Effect below reads them (open question mass-effect-max-charges-sources; `untagged` marks them for their badges).
+  for (const line of untaggedMaxChargeLines(modifierTexts)) chargeSources.push({ source: line.source, value: line.value, text: line.text, untagged: true });
   const maxCharges = chargeSources.reduce((sum, entry) => sum + entry.value, 0);
   const manualCharges = Number.isFinite(charges);
   const effectiveCharges = Math.max(0, manualCharges ? charges : maxCharges);

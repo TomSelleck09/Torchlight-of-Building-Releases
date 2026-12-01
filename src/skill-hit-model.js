@@ -29,7 +29,7 @@ import { trinityState, trinityFactors, trinityLine } from "./trinity.js";
 import { anyHitRecipeMode, hitRecipeReader, hitLineFromFacts, pickHitReading } from "./recipe-hit-layers.js";
 import { critCacheFor, cachedCritChecksPerUse } from "./crit-cache.js";
 // Skill-mechanics census batch 5 (B3, 2026-10-28): support hit-count and cadence changes edit a copy of the profile.
-import { applyBatch5ProfileEdits } from "./support-hit-count-batch5.js";
+import { applyBatch5ProfileEdits, chainLightningJumps } from "./support-hit-count-batch5.js";
 // Census batch 6 (src/minion-sentry-batch6.js): Sentry skill supports and own text, Scorching Pulse's Flame Core retrigger.
 import { applyBatch6SentryEdits } from "./minion-sentry-batch6.js";
 import { applyFocusSpeed } from "./focus-speed.js";
@@ -645,7 +645,7 @@ export function movementFocusProfile(profile, moveSpeed) {
   return { ...profile, focus: { ...profile.focus, pointsPerSecond }, useModel: { ...profile.useModel, usesPerSecond, firstUseSeconds: pointsPerSecond > 0 ? perUse / pointsPerSecond : Infinity, note } };
 }
 
-export function calculateSkillHit({ fervor = null, prebuiltSelfBuffs = true, luckyDamageRolls = 1, luckyState = null, deterioration = null, setup, profile, modifierTexts = [], castSpeed = { factor: 1, sources: [] }, attackSpeed = null, weapon = null, crit = {}, auraEntries = [], aim = null, intelligenceAdditionalPercent = 0, intelligenceSource = null, mainStatPoints = null, target = {}, targetCursed = false, targetCurseCount = 0, enemyAilments = null, extraTaken = [], windows = [5, 20], nearTarget = true, multistrikeEffects = null, extraCritOnly = [], movedRecently = true, multistrikeEventsPerSecond = null, heroEffects = null, triggeredSkillAdditional = [], tangleSkill = false, extraTriggeredUses = null, takenConversion = null, frameSnap = false, damageToLife = null, burstChargeTrigger = null, recipeState = null, boardSkillNames = null, movementSpeedPercent = 0, moveSpeed = null, projectileQuantityFixed = false, tagSpeedLines = [], attributePool = null, measuredDealtTypes = null, spellTagOnAttack = false, rotation = null, projectileHits = null, isMainSkill = null, spellBurstUseStreams = null, deteriorationShared = null, attackSpeedToChargePool = null, steepStrikeTrigger = null, steepTriggerOtherCasts = null, comboShared = null, lineIntake = null, statPool = null, statReader = null, speedPool = null } = {}) {
+export function calculateSkillHit({ fervor = null, prebuiltSelfBuffs = true, luckyDamageRolls = 1, luckyState = null, deterioration = null, setup, profile, modifierTexts = [], castSpeed = { factor: 1, sources: [] }, attackSpeed = null, weapon = null, crit = {}, auraEntries = [], aim = null, intelligenceAdditionalPercent = 0, intelligenceSource = null, mainStatPoints = null, target = {}, targetCursed = false, targetCurseCount = 0, enemyAilments = null, extraTaken = [], windows = [5, 20], nearTarget = true, multistrikeEffects = null, extraCritOnly = [], movedRecently = true, multistrikeEventsPerSecond = null, heroEffects = null, triggeredSkillAdditional = [], tangleSkill = false, extraTriggeredUses = null, takenConversion = null, frameSnap = false, damageToLife = null, burstChargeTrigger = null, recipeState = null, boardSkillNames = null, movementSpeedPercent = 0, moveSpeed = null, projectileQuantityFixed = false, tagSpeedLines = [], attributePool = null, measuredDealtTypes = null, spellTagOnAttack = false, rotation = null, projectileHits = null, isMainSkill = null, spellBurstUseStreams = null, deteriorationShared = null, attackSpeedToChargePool = null, steepStrikeTrigger = null, steepTriggerOtherCasts = null, comboShared = null, lineIntake = null, statPool = null, statReader = null, speedPool = null, blurHeldShare = null } = {}) {
   // A Focus skill that gains its Focus Pts per metre moved (Thunder Focus) at the player's movement speed (user decision 2026-11-10).
   profile = movementFocusProfile(profile, moveSpeed);
   // The Main Skill is the planner's Main Skill (isMainSkill, from src/planner.js resolvedMain; 2026-11-15): every active-slot skill of a
@@ -667,7 +667,11 @@ export function calculateSkillHit({ fervor = null, prebuiltSelfBuffs = true, luc
   const projectileVolley = (falloff) => { const volley = falloffVolley(falloff, nearTarget, fanLandsAll, landedOverride); if (volley && falloff?.projectile) projectileVolleys.push(volley); return volley; };
   // Skill-mechanics census batch 5 (B3; src/support-hit-count-batch5.js): this setup's hit-count and cadence supports (Shotgun Effect,
   // waves, pulses, cooldowns, intervals, Focus Pts, Steep Strike overrides) apply to a copy of the profile; its notes list each change.
-  profile = applyBatch5ProfileEdits(profile, supportEffectsFor(setup, { profile, engine: "skill-hit" }), { weapon }).profile;
+  // Chain Lightning's Jumps (research/chain-lightning-jumps-2026-12-01.md, user-approved 2026-12-01): Web of Lightning + Merge release and
+  // land 1 + J chains, J = the skill's 2 + every added Jump (src/support-hit-count-batch5.js chainLightningJumps).
+  const batch5Effects = supportEffectsFor(setup, { profile, engine: "skill-hit" });
+  const chainJumps = profile?.name === "Chain Lightning" ? chainLightningJumps({ clauses: batch5Effects?.clauses || [], modifierTexts, blurHeldShare }) : null;
+  profile = applyBatch5ProfileEdits(profile, batch5Effects, { weapon, chainJumps }).profile;
   // Census batch 6 (src/minion-sentry-batch6.js): the Sentry skills' supports and own text (Ghost Blade / Arrow Einherjar, Flame Core,
   // Frost Core, Thunder Core) and Scorching Pulse's retrigger with a Flame Core on the board.
   profile = applyBatch6SentryEdits(profile, supportEffectsFor(setup, { profile, engine: "skill-hit" }), { modifierTexts, enemyAilments, boardSkillNames }).profile;
@@ -1014,7 +1018,7 @@ export function calculateSkillHit({ fervor = null, prebuiltSelfBuffs = true, luc
   const speedContext = { speedType, hasAttackSpeed: Boolean(attackSpeed) };
   const speedInputs = () => {
     const read = hitPool ? hitPool.speed(speedAttr) : null, multistrikeRead = hitPool ? hitPool.multistrikeSpeed() : null;
-    return { weaponIncreased: attackSpeed?.increasedPercent, weaponAttacksPerSecond: attackSpeed?.weaponAttacksPerSecond, weaponFactor: attackSpeed?.factor, castFactor: castSpeed?.factor, supportLines: supports.castSpeed, multistrikeLines: multistrikeSpeedLines, ownLine: ownSpeedLine, layerOf: hitLevelLayerOf,
+    return { weaponIncreased: attackSpeed?.increasedPercent, weaponAttacksPerSecond: attackSpeed?.weaponAttacksPerSecond, weaponFactor: attackSpeed?.factor, castFactor: castSpeed?.factor, castIncreased: castSpeed?.increasedPercent, supportLines: supports.castSpeed, multistrikeLines: multistrikeSpeedLines, ownLine: ownSpeedLine, layerOf: hitLevelLayerOf,
       aggregates: { supportIncreased: read ? read.increased : sum(supports.castSpeed.filter((line) => !line.additional)), multistrikeIncreased: multistrikeRead ? multistrikeRead.increased : sum(multistrikeSpeedLines.filter((line) => !line.additional)), supportAdditional: read ? read.additionalFactor : product(supports.castSpeed.filter((line) => line.additional)), multistrikeAdditional: multistrikeRead ? multistrikeRead.additionalFactor : product(multistrikeSpeedLines.filter((line) => line.additional)) } };
   };
   if (alternatingSpeed) {

@@ -11,6 +11,16 @@ export const dummyTarget = Object.freeze({ boss: true, elite: true, withinMeters
 // 2026-11-08; the other readers 2026-11-13: src/boss-enemy-count.js). Per-enemy records without the flag (14773965, 137974192) keep 1.
 export const BOSS_ENEMY_COUNT = 5;
 
+// The game's per-target damage limit (research/dummy-damage-cap-2026-12-01.md, proven): at most 3,000,000,000,000 damage (config_c 614)
+// lands from one attacker root owner on one target per 6 logic frames (config_c 626), 0.2 s at 30 Hz, so 15 T per second. A window opens at
+// the first damage record and lasts 6 frames; the record that crosses the budget is cut, later ones deal 0, the excess is lost. Not a dummy
+// property: it caps every level but config_c 627's. The planner's figures stay uncapped (user decision 2026-12-01); the limit is shown in
+// the damage rows' hover (src/damage-limit.js).
+export const DAMAGE_LIMIT_BUDGET = 3e12;
+export const DAMAGE_LIMIT_FRAMES = 6;
+export const DAMAGE_LIMIT_FRAMES_PER_SECOND = 30;
+export const DAMAGE_LIMIT_PER_SECOND = DAMAGE_LIMIT_BUDGET * DAMAGE_LIMIT_FRAMES_PER_SECOND / DAMAGE_LIMIT_FRAMES;
+
 // Distance keywords (sourced: reference data keyword tooltips "Nearby" = "Within 6m", "Proximity" = "Within 4m", "Distant" = "6m
 // away"; game keywords 102 / 160 / 150 carry the radius as {%s:1}; research/residual-batch-2026-10-12.md §4.1). Before
 // 2026-10-12 the planner read Nearby and Proximity as the 10 m stand-in of the dummy profile (open question Q-G9).

@@ -651,8 +651,9 @@ function recognizedBucket(note, text) {
 }
 
 // Lines read by the auxiliary models (Blur, skill level, curses, Reaping sources, blessings).
-// calculateBlurEffects and collectBlurSources read gear, talent nodes and slates (not cores, pacts, kismets or memories).
-const BLUR_ORIGINS = new Set(["gear", "talent", "slate"]);
+// calculateBlurEffects and collectBlurSources read gear, talent nodes, slates and the active Ethereal Prism lines (not cores, pacts,
+// kismets or memories; prism since the build-12t review F1, 2026-11-30).
+const BLUR_ORIGINS = new Set(["gear", "talent", "slate", "prism"]);
 function auxiliaryBucket(line) {
   const text = normalizePercentageText(line.text).replace(/^Feline Steps:\s*/i, "");
   const blurOrigin = BLUR_ORIGINS.has(line.origin);

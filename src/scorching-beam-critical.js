@@ -358,7 +358,11 @@ export function spellCritInputs({ main, talentSlate, equipment, pact, modifierTe
   // Control Spell's "-50% Critical Strike Rating for the supported skill" (support progression data).
   const controlSpellPercent = (main?.supports || []).some((support) => support.name === "Control Spell" && support.enabled !== false) ? controlSpellCriticalRatingPercent() : 0;
   // Census item #2 support crit (Frostbloom's Frostbite-scaled rating; src/support-effects.js "censusCrit").
-  const censusPercent = (main?.supportEffects?.crit || []).filter((line) => line.census).reduce((total, line) => { parts.census.push({ value: line.value, layer: "support", source: line.source, text: line.text }); return total + line.value; }, 0);
+  // A census clause of kind "ratingFlat" (Deep Chill's "+80 Critical Strike Rating against Frozen enemies", record 758886208: node 101,
+  // attr 4802 mod 1) is flat rating, before the increased layer; the others (Frostbloom's) join the increased percent.
+  const censusCrit = (main?.supportEffects?.crit || []).filter((line) => line.census);
+  for (const line of censusCrit.filter((item) => item.kind === "ratingFlat")) { lineCrit.flat = (lineCrit.flat || 0) + line.value; parts.lineFlat.push({ value: line.value, layer: "support", source: line.source, text: line.text }); }
+  const censusPercent = censusCrit.filter((line) => line.kind !== "ratingFlat").reduce((total, line) => { parts.census.push({ value: line.value, layer: "support", source: line.source, text: line.text }); return total + line.value; }, 0);
   // Lucky Critical Strike (manual "Lucky & Unlucky": rolled twice, the more favourable kept): 1 − (1 − p)², applied per crit
   // determination against that determination's own chance (research/lucky-crit-mechanics-2026-10-27.md, verdict A): each time-shared
   // state converts on its own (capped at 100% each) and the chances are averaged over time (src/crit-time-states.js). `luckyCrit`

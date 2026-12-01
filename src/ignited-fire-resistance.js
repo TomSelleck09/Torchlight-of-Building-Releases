@@ -74,10 +74,12 @@ export function ignitedFireResistanceLines(modifierTexts = []) {
  *   follower's Ill Will, src/follower-model.js): added to the Fire stat after Sun's Embrace's multiplier and capped at `maxPercent` (the Fire
  *   target trace adds 5741 to 5101; manual 1000010424 caps, then penetration), time-averaged; none on a fixed Fire Resistance (record
  *   556657600 sets 5101 to the fixed value − 5741, so the total stays fixed)
+ * @param {number} [p.elementalExtra] a time-averaged Elemental Resistance (5741) change on the dummy held beside the raise (the follower's
+ *   Weakened Elements, record 1033360277: −5 × its uptime), in the same 5741 sum before the cap; none on a fixed Fire Resistance
  * @returns {{ lines, multiplier, reading, applies, unmultipliedPercent, hitPercent, dotPercent, capped, maxPercent, dotFlatChange, elementalRaise, transformsFlat, withoutRaise }}
  *   dotFlatChange(r): the change of the DoT resistance when one more flat 5101 write r (e.g. −8 at max Affliction) holds.
  */
-export function ignitedFireResistance({ modifierTexts = [], ignited = false, basePercent = 30, reductionPercent = 0, fixed = false, reading = activeReading, maxPercent = DUMMY_MAX_FIRE_RESISTANCE_PERCENT, floorPercent = activeFloorPercent, elementalRaise = null } = {}) {
+export function ignitedFireResistance({ modifierTexts = [], ignited = false, basePercent = 30, reductionPercent = 0, fixed = false, reading = activeReading, maxPercent = DUMMY_MAX_FIRE_RESISTANCE_PERCENT, floorPercent = activeFloorPercent, elementalRaise = null, elementalExtra = 0 } = {}) {
   const lines = ignitedFireResistanceLines(modifierTexts);
   const multiplier = lines.reduce((factor, line) => factor * (1 + line.value / 100), 1);
   const fixedValue = fixed === true ? 0 : Number.isFinite(fixed) ? fixed : null;
@@ -93,14 +95,18 @@ export function ignitedFireResistance({ modifierTexts = [], ignited = false, bas
   };
   // Elemental Resistance on top (Ill Will), up to the cap; a stat already above it is left as it is.
   const raise = elementalRaise && elementalRaise.percent > 0 && elementalRaise.uptime > 0 && fixedValue == null ? { percent: elementalRaise.percent, uptime: Math.min(1, elementalRaise.uptime) } : null;
-  const raised = (value) => raise ? raise.uptime * Math.max(value, Math.min(value + raise.percent, maxPercent)) + (1 - raise.uptime) * value : value;
+  // A held 5741 change (Weakened Elements) joins the sum: min(x + extra, max(x, cap)), a stat already above the cap kept as the raise keeps it.
+  const extra = fixedValue == null ? Number(elementalExtra) || 0 : 0;
+  const withExtra = (value) => extra ? Math.min(value + extra, Math.max(value, maxPercent)) : value;
+  const raised = (input) => { const value = withExtra(input); return raise ? raise.uptime * Math.max(value, Math.min(value + raise.percent, maxPercent)) + (1 - raise.uptime) * value : value; };
   return {
     lines, multiplier, reading, applies, ignited, basePercent, reductionPercent, maxPercent,
     unmultipliedPercent: flat, hitPercent: raised(at(flat, false)), dotPercent: raised(at(flat, true)),
     capped: applies && reading !== "beforeReductions" && flat * multiplier > maxPercent,
     dotFlatChange: (change) => raised(at(flat + change, true)) - raised(at(flat, true)),
     // Whether a flat change (the max-Affliction reduction) reaches the resistance through dotFlatChange rather than as it is.
-    transformsFlat: applies || Boolean(raise), elementalRaise: raise,
-    withoutRaise: { hitPercent: at(flat, false), dotPercent: at(flat, true) }
+    transformsFlat: applies || Boolean(raise) || Boolean(extra), elementalRaise: raise,
+    ...(extra ? { elementalExtra: extra } : {}),
+    withoutRaise: { hitPercent: withExtra(at(flat, false)), dotPercent: withExtra(at(flat, true)) }
   };
 }

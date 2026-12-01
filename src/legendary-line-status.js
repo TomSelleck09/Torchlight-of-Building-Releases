@@ -174,7 +174,12 @@ export function legendaryLineStatus(text, planner, engines) {
   // Banishment's Projection grants the same label with no tag at 5 stacks (affix 270587072 row 3): "Horizontal Projectiles always Penetrate".
   if (/^(?:Attack )?Horizontal Projectiles always Penetrate$/i.test(line)) {
     if (!planner?.activation) return "In calc";
-    return strayReturns().some((hit) => hit.strayBirdReturn.alwaysPenetrate) || carinoReturns().some((setup) => setup.alwaysPenetrate) ? "In calc" : "Inactive";
+    if (strayReturns().some((hit) => hit.strayBirdReturn.alwaysPenetrate) || carinoReturns().some((setup) => setup.alwaysPenetrate)) return "In calc";
+    // Held on a Horizontal Projectile skill of the board (Attack ones for the Stray Bird wording) but with no return that needs it: a pierce
+    // adds nothing on one dummy (15 T Homing Frost Bolt audit B10: Banishment's Projection at 5 stacks read Inactive).
+    const attackOnly = /^Attack /i.test(line);
+    const held = (planner.activation.setups || []).some((setup) => setup.enabled !== false && planner.activation.activeNames?.has?.(setup.name) && ["Projectile", "Horizontal", ...(attackOnly ? ["Attack"] : [])].every((tag) => (setup.tags || []).includes(tag)));
+    return held ? "No DPS effect" : "Inactive";
   }
   // Heart of the Storm (src/heart-of-the-storm.js; 15 T Split Shot audit G2, 2026-11-20): the windfield and Storm lines are In calc where
   // Storm reaches a modeled Attack Horizontal Projectile hit (gate 251's Cooldown Recovery and the windfield following you are inferred: the

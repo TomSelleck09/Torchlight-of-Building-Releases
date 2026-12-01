@@ -1,4 +1,4 @@
-import { engineLineStatus, combineStatuses, neutralStatuses, coverageContext } from "./line-coverage.js";
+import { engineLineStatus, combineStatuses, inForceStatus, neutralStatuses, coverageContext } from "./line-coverage.js";
 import { normalizePercentageText } from "./percentage-text.js";
 import { baseTraitLevelForMemory, memoryScaledBaseStat, reduceBaseTraitMemoryStat, rolledMemoryAffixText, artificialMoonGate as artificialMoonGateFor } from "./hero-memory-rules.js";
 import { heroMemoryTierAffixesSs13 } from "./data/heroes/hero-memory-tiers-ss13.js";
@@ -157,7 +157,11 @@ function commonRevivedAffixCoverage(planner, memory) {
   // Approaching Nightfall (src/approaching-nightfall.js): the settlement decides the badge (Provisional where it runs), the duration joins its reason.
   if (name === "Approaching Nightfall") return nightfallCoverage(lines, planner);
   const model = planner?.heroMemories || { lines: [], intakeOnly: [] };
-  return { status: combineStatuses(lines.map((line) => heroMemoryLineCoverage(model, memory.id, line, true))), reason: "" };
+  // A line Inactive in this build is a row not in force beside an In calc one (inForceStatus; user decision 2026-11-30); its line is named in the title.
+  const statuses = lines.map((line) => heroMemoryLineCoverage(model, memory.id, line, true));
+  const status = inForceStatus(statuses);
+  const inactive = status === "In calc" ? lines.filter((line, index) => statuses[index] === "Inactive") : [];
+  return { status, reason: inactive.length ? `Inactive in this build: ${inactive.join("; ")}` : "" };
 }
 
 // Badge of a hero-exclusive revived affix (hero trait audit B1, Q-H11 provisional; src/hero-exclusive-revivals.js), or null
@@ -194,5 +198,10 @@ export function revivedAffixCoverage(planner, memory) {
   if (state.module) return null;
   const parts = state.lines.map((line) => ({ line: line.text, ...revivedAffixLineCoverage(planner, memory, line.text) }));
   const pending = parts.filter((part) => part.status === "Not modeled" && part.reason);
-  return { status: combineStatuses(parts.map((part) => part.status)), reason: pending.length ? pending.map((part) => `${part.line}: ${part.reason}`).join("; ") : "" };
+  // An Inactive row beside In calc rows is a row not in force (inForceStatus; user decision 2026-11-30: Nature's Party's Frost / Fire / Rock
+  // rows with no Nourished Magus of that kind); the Inactive rows keep their reasons in the title.
+  const status = inForceStatus(parts.map((part) => part.status));
+  const inactive = status === "In calc" ? parts.filter((part) => part.status === "Inactive") : [];
+  const inactiveText = inactive.length ? `Inactive in this build: ${inactive.map((part) => part.reason ? `${part.line} (${part.reason})` : part.line).join("; ")}` : "";
+  return { status, reason: [pending.length ? pending.map((part) => `${part.line}: ${part.reason}`).join("; ") : "", inactiveText].filter(Boolean).join("; ") };
 }

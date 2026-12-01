@@ -17,6 +17,8 @@
 
 import { enemyBuffSet } from "./unit-buff-set.js";
 import { isTowerSequenceLine } from "./gear-unique-modules.js";
+import { FIXED_BLUR_RATING } from "./blur-sources.js";
+import { followerGeometryBuffIds } from "./follower-model.js";
 import { allProfessionTalentCatalogueSs13 } from "./data/talents/all-profession-trees-ss13.generated.js";
 
 const names = (list, pick = (item) => item?.name) => (list || []).map(pick).filter(Boolean);
@@ -418,17 +420,6 @@ export const OPEN_QUESTIONS = Object.freeze([
     appliesWhen: (ctx) => ctx.minions.some((minion) => minion?.minionKey === "frost-magus")
   },
   {
-    id: "thunder-magus-chain-of-lightning",
-    title: "Thunder Magus: when does Thundercloud Surge's Chain of Lightning hit?",
-    question: "The game files give Thundercloud Surge (the Thunder Magus's Empower Skill) a Chain of Lightning damage row (126% of Base Damage at Lv.20, Physical converted to Lightning) that the reference data card does not show. How often does it hit a single target?",
-    evidence: "game data (partial)",
-    current: "Kept (user decision 2026-10-21): one Chain of Lightning hit per Thundercloud Surge cast, landing on cast; game row 703, tooltip line skill_des 19142, stone 1916. Chunk 10: Thundercloud Surge's Split 186574 deals nothing and buff 10540 holds only Attack Speed and the Stage 4 damage; stone 1916 (Split 421195, row 703) is cast only by affix 620716 (\"chance to trigger Combo Lightning when other skills hit the enemy while the skill lasts\", 0.1 s gate), and no buff or stone record holds that affix. Conflict C-M2 in research/minions-chunk10-2026-11-01.md.",
-    alternatives: [{ reading: "It strikes repeatedly while the 6 s Euphoria lasts (Thundercloud Surge is Persistent)", effect: "several Chain of Lightning hits per cast: a larger share of the Thunder Magus's damage" }, { reading: "Nothing casts it: the affix that fires stone 1916 sits on no record", effect: "no Chain of Lightning damage in the base cycle: ×0.964 on the Thunder Magus Lv.20" }],
-    test: "Summon one Thunder Magus on the dummy and count the chain-lightning damage numbers between two Thundercloud Surge casts.",
-    source: "src/minion-profiles.js (Thundercloud Surge); config_skill_damage group 703",
-    appliesWhen: (ctx) => ctx.minions.some((minion) => minion?.minionKey === "thunder-magus")
-  },
-  {
     id: "module-minions-same-target",
     title: "Modules: do all of a module's Minions hit the dummy at full rate?",
     question: "A module keeps up to 4 Minions out (user-supplied answer). On a single training dummy, does each of them attack at its own full rate, or do they get in each other's way?",
@@ -453,13 +444,13 @@ export const OPEN_QUESTIONS = Object.freeze([
   {
     id: "minion-hit-counts",
     title: "How many hits of a Minion's multi-part skill reach one dummy?",
-    question: "The Splits give each skill's repeats, positions and hit rules, not where the dummy stands among them. Do these counts hold (each later hit keeping the hit rule's table, client repeat multiplier, user decision 2026-11-05): Thunderfall 1.25 (6 repeats 2.5 m apart, 3 bolts of 2 m radius each, read as two positions in reach, 6 bolts each after the first keeping 5%), Spikeburst 2.44 (5 projectiles, all land close, 36% kept), Burst Hammer 1.36 (repeats 4 m apart, 3 m radius, 36% kept), and one hit each on Rootsurge (5 separate shots), Impaling Thrust (a charge bump and a strike), High Court Covenant (a bump and a shot), Lightning Surge (a shot and a chain with bHitParent 1)?",
+    question: "The Splits give each skill's repeats, positions and hit rules, not where the dummy stands among them. Do these counts hold (each later hit keeping the hit rule's table, client repeat multiplier, user decision 2026-11-05): Thunderfall 1.25 (6 repeats 2.5 m apart, 3 bolts of 2 m radius each, read as two positions in reach, 6 bolts each after the first keeping 5%), Spikeburst 2.44 (5 projectiles, all land close, 36% kept), Burst Hammer 1.36 (repeats 4 m apart, 3 m radius, 36% kept), and one hit each on Rootsurge (5 separate shots), Impaling Thrust (a charge bump and a strike), High Court Covenant (a bump and a shot)? (Lightning Surge's strikes: open question thunder-magus-surge-strikes.)",
     evidence: "game data (partial)",
     current: "Provisional (chunk 10, 2026-11-01; research/minions-chunk10-2026-11-01.md §5): src/minion-profiles.js hitsPerUse. Twinstrike's 2 hits are proven (reaction_attack2, bHitParent 1).",
     alternatives: [{ reading: "One Thunderfall position reaches the dummy", effect: "3 bolts: 2.9 hits, ×0.504" }, { reading: "All 5 Spikeburst projectiles land", effect: "3.56 hits, ×1.49 on the Aember Winged Beast" }, { reading: "Each of the separate parts lands", effect: "Rootsurge up to ×5, Impaling Thrust and High Court Covenant ×2, on those skills" }],
     test: "One Minion on the dummy, no gear: count the floating numbers per cast of each skill, standing at melee range of the dummy.",
     source: "SkillEditor Splits 163136, 960088, 734152, 720968, 897152, 372872, 424628; research/skills-chunk7-2026-11-01.md §2 (hit rule fields)",
-    appliesWhen: (ctx) => ctx.minions.some((minion) => ["goblin-priest-of-elements", "aember-winged-beast", "ratlin-stormer-captain", "ent-great-elder", "punisher", "god-of-swords", "thunder-magus"].includes(minion?.minionKey))
+    appliesWhen: (ctx) => ctx.minions.some((minion) => ["goblin-priest-of-elements", "aember-winged-beast", "ratlin-stormer-captain", "ent-great-elder", "punisher", "god-of-swords"].includes(minion?.minionKey))
   },
   {
     id: "minion-grim-cannon-cadence",
@@ -1164,17 +1155,6 @@ export const OPEN_QUESTIONS = Object.freeze([
         || ctx.texts.some((entry) => /\bFrail\b/i.test(String(entry.text))))
   },
   {
-    id: "follower-affix-catalyst",
-    title: "Catalyst (follower): whose Affliction rises?",
-    question: "Catalyst on a follower skill reads '+50 Affliction inflicted per second'. Is that the follower's own Affliction rate, or does it raise the Affliction on the dummy that your damage over time reads?",
-    evidence: "unknown",
-    current: "Not modeled: no Affliction is added.",
-    alternatives: [{ reading: "It adds to the dummy's Affliction your DoT reads", effect: "a higher Affliction average for your damage over time" }],
-    test: "Dummy run with a DoT build: the Affliction readout with the follower skill with and without Catalyst.",
-    source: FOLLOWER_AFFIX_NOTES,
-    appliesWhen: (ctx) => hasFollowerAffix(ctx, "Catalyst")
-  },
-  {
     id: "follower-echoing-warcry-timer",
     title: "Echoing Warcry: the shared timer at 4 s and the ramp",
     question: "Echoing Warcry's stacks share one 4 s timer since the 2026-10-30 patch (game recipe 16577125). Does a cast exactly 4 s after the last one keep the stacks, and do the first casts' lower stacks matter?",
@@ -1236,6 +1216,20 @@ export const OPEN_QUESTIONS = Object.freeze([
     appliesWhen: (ctx) => (ctx.planner.follower?.selection?.skills || []).some((entry) => entry.skill?.tags?.includes("Attack"))
   },
   {
+    id: "follower-disarm-cast-speed",
+    title: "The follower's Disarm affix: held Cast Speed",
+    question: "Disarm (config_modifier 773000034 -> record 1033360290: trigger 1000080 on this skill, node 306 mode 2, a 6 s buff with +50% Cast Speed, attr 60021 mod 3, and buff 290 Disarm) is recast inside its 6 s on the follower's ring. Is the follower Disarmed for the whole fight, from engagement, and does Disarm block only Attack skills?",
+    evidence: "provisional",
+    current: "Provisional, inferred (15 T Homing Frost Bolt audit G4, 2026-12-01): with no Attack skill in the follower's ring and the carrier's ring period at most 6 s, its Cast Speed skills cast at +50% for the whole fight, held from engagement (in game only after the carrier's first cast, so the windows read a little high). 'Disarm blocks Attacks only' is text-sourced (buff 290 description, hyperlink 715); its affix 102330002 is not decoded. With an Attack skill in the ring it stays Not modeled.",
+    alternatives: [
+      { reading: "The +50% only after the carrier's first cast", effect: "a slower opening of the follower-driven debuffs on the 5 s / 20 s windows; the sustained figure unchanged" },
+      { reading: "Disarm also blocks the follower's Spells", effect: "the follower would stop casting Spells while Disarmed: its debuffs lapse (not sized)" }
+    ],
+    test: "A follower with Lightning Storm (Disarm) and Lightning Beam beside a dummy: time its casts with and without the affix over 20 s.",
+    source: "record 1033360290, config_modifier 773000034, buff 290; research/build-15t-homing-frost-bolt-audit-2026-12-01.md §4 G4",
+    appliesWhen: (ctx) => (ctx.planner.follower?.selection?.skills || []).some((entry) => (entry.affixes || []).some((affix) => (affix.lines || []).some((line) => /^Disarms this unit for/i.test(String(line)))))
+  },
+  {
     id: "follower-crowd-control",
     title: "Follower Paralysis and crowd control on the dummy: duration and range",
     question: "Coercion ('Inflicts Paralysis on enemies within 10m of this unit when casting the supported skill') and Chance Paralysis put Paralysis on the dummy each cast / hit; Chance Weakness, Chance Slow, Provoke and Blind add Weaken, Slow, Taunt and Blind. Does the follower's Paralysis last the keyword's 4 s base duration, is the dummy within 10 m of the follower, and how long do the other crowd control effects last?",
@@ -1266,7 +1260,7 @@ export const OPEN_QUESTIONS = Object.freeze([
     title: "Follower debuffs and buffs (census #10): are the uptime and the readings right?",
     question: "The follower's support affixes Weakened Elements, Deep Corrosion, the Armor shreds (Armor Penetration, Tendonslicer, Bursting Pierce, Armorbreaker), Wound Ravager, Ailment Catalysis, Medium Penetration, Weakness Insight, Repeated Roars, Overload / Tenacious Warcry, Synchronized Haste, Evil Might, Potent Profane, Spell / Slash Aggression and Sentry Array Deployment are read at the follower's cadence. Does each hold for 'N s per hit or cast' of the follower's skill as modeled, and do the shreds act as the planner reads them?",
     evidence: "provisional",
-    current: "Provisional (2026-10-27; values from the affix text, which the decoded game rows match): each effect holds min(1, N s × casts per second) of the time, time-averaged. Resistance shred = an equal Resistance Penetration; Armor shred = the dummy's Armor rating × (1 − X%) through the reference data Armor formula (hits only), averaged over on / off time; Wound Ravager reads the Armor the follower's shreds remove in whole 10% steps (Juggernaut's not counted); Ailment Catalysis counts the Ailment types the planner holds on the dummy; Medium Penetration (record 1033360261: no node 301, its node 306 on the dummy writes the holder's attr 34101 mod 3 on the Infiltration tag, so it casts no Infiltration) lifts each held Infiltration's own value, its caster's Effect in it (13 × (1 + your Infiltration Effect) for yours, 13 for one only the follower keeps; reach census fourth follow-ups, 2026-11-25), summed with Weakness Infiltration in that holder's Effect; Weakness Insight scales the Frail keyword's 15% without your own Effect lines; Overload / Tenacious Warcry are a Blessing gain source (stacks held at max); Hasten / Profane / Aggression part-time are their keyword values × uptime (held all the time: 'Has Hasten' / 'Has Profane'); 'Your Main Skill is supported by Lv. 20 Multifaceted Guard' is read as an item grant. The '-5% additional Elemental Damage dealt to the target' half of Weakened Elements is read as the target's own damage (no DPS effect).",
+    current: "Provisional (2026-10-27; values from the affix text, which the decoded game rows match): each effect holds min(1, N s × casts per second) of the time, time-averaged. Resistance shred: Weakened Elements (record 1033360277: attr 57411 mod 1 on filter 101, user-approved 2026-11-30) the dummy's own Elemental Resistance lowered by 5% × the uptime, added into the 5741 sum with Ill Will's raise before the dummy's Max Resistance of 60, then your penetration (Fire through ignitedFireResistance; a fixed Fire Resistance keeps its total), which every attacker's Fire, Cold and Lightning reads; Deep Corrosion (record 1033360258: attr 54011 mod 1 on filter 101, G7 2026-11-30, user decision) the dummy's own Erosion Resistance lowered by 12% × the uptime, which every attacker reads (your Minions and the follower included); Armor shred = the dummy's Armor rating × (1 − X%) through the reference data Armor formula (hits only), averaged over on / off time; Wound Ravager reads the Armor the follower's shreds remove in whole 10% steps (Juggernaut's not counted); Ailment Catalysis counts the Ailment types the planner holds on the dummy; Medium Penetration (record 1033360261: no node 301, its node 306 on the dummy writes the holder's attr 34101 mod 3 on the Infiltration tag, so it casts no Infiltration) lifts each held Infiltration's own value, its caster's Effect in it (13 × (1 + your Infiltration Effect) for yours, 13 for one only the follower keeps; reach census fourth follow-ups, 2026-11-25), summed with Weakness Infiltration in that holder's Effect; Weakness Insight scales the Frail keyword's 15% without your own Effect lines; Overload / Tenacious Warcry are a Blessing gain source (stacks held at max); Hasten / Profane / Aggression part-time are their keyword values × uptime (held all the time: 'Has Hasten' / 'Has Profane'); 'Your Main Skill is supported by Lv. 20 Multifaceted Guard' is read as an item grant. The '-5% additional Elemental Damage dealt to the target' half of Weakened Elements is the dummy's own outgoing damage (attr 57271 mod 4 on the dummy: no DPS effect).",
     alternatives: [
       { reading: "Resistance shred below 0% resistance or Armor shred applied differently", effect: "a different factor than penetration / the Armor formula; equal at the dummy's 30% resistance" },
       { reading: "'-5% additional Elemental Damage dealt to the target' is a penalty on damage dealt to it", effect: "×0.95 on your Elemental damage while Weakened Elements holds" }
@@ -1453,6 +1447,33 @@ export const OPEN_QUESTIONS = Object.freeze([
     ],
     test: "Gemma – Ice-Fire Fusion, base trait LV.5 with the moon, Restless Ice-Fire, a 1 s Cold Spell, 40 s on the dummy: watch the Rampage icon. It never drops = held. It drops at 5 s for about 3 s = the buff ends.",
     source: "research/hero-gemma-chunk1-2026-10-31.md §5, §6",
+    appliesWhen: (ctx) => traitPicked(ctx, "gemma-ice-fire-fusion", "Ice-Fire Fusion")
+  },
+  {
+    id: "follower-catalyst-affliction",
+    title: "Catalyst (follower): how its Affliction Per Second joins the dummy's rating",
+    question: "The follower's Catalyst writes +50 to its own Affliction Per Second (record 916010006, field 2006467), summed into the dummy's one rating while it holds a DoT record. How long does it hold one, and does its rate add to yours when your own sum is negative?",
+    evidence: "game data (partial)",
+    current: "Proven: the follower is the holder; every attacker holding a DoT record adds its rate to the one rating (R1.3 / R1.9). Inferred: the follower holds a DoT record min(1, Σ casts/s × the DoT's seconds) of the time (its area DoTs and \"N per second for its T s\" skills such as Black Hole, overlaps read as one); on the 5 s / 20 s windows and the 60 s recount it joins from its first such cast and, like your rate, accrues only while one of your DoT records is held; your negative town sum stays floored at 0 and the follower's +50 is added to that (36 T Gemma: 9.68 + 50 = 59.68, not −47.6 + 9.68 + 50 = 12.1).",
+    alternatives: [
+      { reading: "Each attacker's rate is its own (no floor of your negative sum before the follower's is added)", effect: "36 T Gemma: 12.1/s instead of 59.68/s (the rating still reaches 100 there); a build whose own sum is negative and floored gains less from Catalyst" },
+      { reading: "The follower's rate accrues while its own DoT is held, whatever yours", effect: "a build whose own DoT starts after the follower's gains Affliction earlier on the windows" }
+    ],
+    test: "Dummy run with a DoT build and a follower with Catalyst on a DoT skill (Black Hole, a Terra): the Affliction readout's rise with and without Catalyst over the first 2 s.",
+    source: "research/build-36t-gemma-psionic-audit-2026-11-30.md §4 3a, §11",
+    appliesWhen: (ctx) => hasFollowerAffix(ctx, "Catalyst")
+  },
+  {
+    id: "fusion-energy-triggered-casts",
+    title: "Fusion Energy from triggered casts of a Sentry, a curse or a summon",
+    question: "Does every Activation Medium trigger of a one-Sentry skill (Ice Bond), a curse (Scorch) or a summon (a module) cast the skill and so add Fusion Energy, even while its Sentry stands or its Minions are at their cap?",
+    evidence: "game data (partial)",
+    current: "Record 688680704 rows 3 to 6 add 1 Fusion Energy on 1000074 (your use) and 1000060 (a triggered use), one row per tag (Cold 6001010, Fire 6001030): proven. Read (36 T Gemma audit G1, 2026-11-30): an Activation Medium event trigger casts the skill every max(event interval, effective cooldown) (node 2320 with checkCD), each cast a triggered use; a cast while the Sentry stands or the troops are at their cap still raises 1000060 (inferred). Flint's casts of Precise: Flame Focus (record 56398204) are not counted: the planner has no Focus Pts rate.",
+    alternatives: [
+      { reading: "A recast of a standing one-Sentry skill or a summon at its cap is refused before the use event", effect: "Ice Bond 1.49 → 0.125 and the module 0.36 → 0 energy a second: on the 36 T Gemma fixture 3.53 → 1.81 energy/s, Rampage uptime about 64% for 78%" }
+    ],
+    test: "Gemma – Ice-Fire Fusion with Ice Bond under Activation Medium: Spell Burst as the only Fire / Cold skill: count the Rampage casts in 30 s (Ice Bond's Sentry alone: about one in 45 s; every trigger: one in about 8 s).",
+    source: "research/build-36t-gemma-psionic-audit-2026-11-30.md §5 G1",
     appliesWhen: (ctx) => traitPicked(ctx, "gemma-ice-fire-fusion", "Ice-Fire Fusion")
   },
   {
@@ -1768,12 +1789,11 @@ export const OPEN_QUESTIONS = Object.freeze([
   {
     id: "iris-nourishment-extras",
     title: "Growing Breeze: Nourishment's shares, Socialite, Windrider and Full Bloom",
-    question: "Do the Empower and Origin shares multiply, how many Magi Socialite adds, which Windrider channel runs, and do stacks gained at the cap count towards Full Bloom?",
+    question: "Do the Empower and Origin shares multiply, how many Magi Socialite adds, and which Windrider channel runs?",
     evidence: "provisional",
-    current: "Game records (2026-10-31): the +30% per stack is buff 82201's own affix 192297 (× Effect), 4 stacks for 15 s are in the Trait Skill's Split, the cooldown 5 s in its header; the Empower share writes p0 × (Empower Effect − 1) on your attr 3401, the Origin share (Origin Effect − 1) × p0 on the Magus's attr 3410, and the planner multiplies the two (inferred). Gentle Zephyr keeps the bonus on the Ultimate (label 3020103). Provisional: Socialite +1 Magus per Magus skill within a map cap of one per Magus skill + 1 (both lines needed); Windrider read from Split 386669: 3 Nourishment per 5 × 0.33 s ÷ (1 + Cast Speed), the moon's 1 added per channel; Full Bloom at every 10 stacks granted, cap or not.",
+    current: "Game records (2026-10-31): the +30% per stack is buff 82201's own affix 192297 (× Effect), 4 stacks for 15 s are in the Trait Skill's Split, the cooldown 5 s in its header; the Empower share writes p0 × (Empower Effect − 1) on your attr 3401, the Origin share (Origin Effect − 1) × p0 on the Magus's attr 3410, and the planner multiplies the two (inferred). Gentle Zephyr keeps the bonus on the Ultimate (label 3020103). Provisional: Socialite +1 Magus per Magus skill within a map cap of one per Magus skill + 1 (both lines needed); Windrider read from Split 386669: 3 Nourishment per 5 × 0.33 s ÷ (1 + Cast Speed), the moon's 1 added per channel; Full Bloom at every 10 stacks granted, cap or not. Settled 2026-11-30 (C1, research/iris-22t-hero-traits-check-2026-11-30.md): stacks gained at the cap count toward Full Bloom: buff 82201 is subtype 2, stack mode 1, so at the cap the add replaces the oldest layer and returns true (research/oq-aeterna-stack-modes-2026-11-04.md R7), and the events routine raises 1000110 once per layer (client 0x141f71170, research/oq-blessing-refresh-2026-11-04.md), so record 16673's counter gains every layer, as the planner reads it.",
     alternatives: [
       { reading: "The Empower and Origin shares add in one pool", effect: "lower Nourishment Effect with both" },
-      { reading: "Stacks gained at the cap do not count (Gentle Zephyr holds 10 stacks)", effect: "Full Bloom only after Ultimates free stacks, possibly once per fight" },
       { reading: "Windrider runs Split 508374 (0.2 s, the moving channel)", effect: "×1.67 on the channel rate" },
       { reading: "The moon's extra stack fires on each channel tick, or not at all on Windrider", effect: "more or fewer stacks with the moon" }
     ],
@@ -2932,7 +2952,7 @@ export const OPEN_QUESTIONS = Object.freeze([
     title: "Comradeship: which belt bonuses do Minions gain?",
     question: "\"Minions gain the Belt's bonuses\": do the Minions get every affix of the belt (base, crafted, corrosion and the blend lines), each as its Minion version, and do your own player-only lines (e.g. Max Life) do anything for them?",
     evidence: "provisional",
-    current: "Provisional, by analogy with Isomorphic Arms (user-supplied 2026-10-19): every belt line except Comradeship's own reaches the Minions. Since 2026-10-25 (research/recipe-interpreter-step1-2026-10-25.md §16) a line with a game template is read from its own recipe with the Minion as the bearer (its writes on you become the Minions'; a Spell- or Attack-scoped line stays scoped); a line without one is read in its Minion wording where the Minion model has one (\"+X% Fire Damage\" → \"… for Minions\", \"+X% additional damage\" → \"+X% additional Minion Damage\"); the rest are listed unread.",
+    current: "Provisional, by analogy with Isomorphic Arms (user-supplied 2026-10-19): every belt line except Comradeship's own reaches the Minions. Since 2026-10-25 (research/recipe-interpreter-step1-2026-10-25.md §16) a line with a game template is read from its own recipe with the Minion as the bearer (its writes on you become the Minions'; a Spell- or Attack-scoped line stays scoped); a line without one is read in its Minion wording where the Minion model has one (\"+X% Fire Damage\" → \"… for Minions\", \"+X% additional damage\" → \"+X% additional Minion Damage\"); the rest are listed unread. User decision 2026-11-30 (\"yes apply comradeship\"; 22 T Iris audit): applied on every build carrying the line, provisional (the Isomorphic Arms analogy: inferred link). A record the bearer reading leaves without a Minion fact is read in its Minion wording where the Minion model has a reader: Assassin's Dirge (record 13428144: Numbed Effect ×(p0 ÷ 5) on the holder) makes the Numbed a Minion inflicts p0% per stack (Nature's Party's Thunder Magus: +8%). Belt lines with no Minion damage reader (movement, skill cost, attributes, defences, a Dirge's name, a Precise Aura's added effect, the troop Triple Damage line your own copy already reaches) are listed neutral, and the badge reads In calc where a belt line moves a Minion figure, No DPS effect where none does.",
     alternatives: [
       { reading: "Only the belt's damage affixes are copied", effect: "same figures for damage lines; defence lines stay unread either way" },
       { reading: "The blend lines are not copied", effect: "a blend with a Minion reading would stop adding to the Minions" }
@@ -3217,6 +3237,21 @@ export const OPEN_QUESTIONS = Object.freeze([
     appliesWhen: (ctx) => Boolean(ctx.planner.aura?.insatiableGreedSeal || ctx.planner.aura?.endlessManaSeal || ctx.planner.aura?.activationMediumTerraSeal || ctx.planner.aura?.lunarEclipseSeal || [...(ctx.supports || [])].some((name) => /Moon Strike: Lunar Eclipse/.test(name)))
   },
   {
+    id: "damage-limit-window",
+    title: "The 3 T per 0.2 s damage limit: how the damage rows' hover reads it",
+    question: "The game cuts the damage one attacker root owner deals one target to 3 T per 6 logic frames (config_c 614 / 626; research/dummy-damage-cap-2026-12-01.md). The planner's figures stay uncapped; the damage rows' hover shows what the dummy takes under the limit. Does the hover's reading match the game's?",
+    evidence: "provisional",
+    current: "User decision 2026-12-01: the four figures stay theoretical (uncapped); the hover shows the capped companions (src/damage-limit.js). The window chain is the note's §5 'every frame from the first damage' reading: one window state per build, the first window at the first frame of the engine's 30 Hz timeline with any damage of yours, then one every 6 frames whether or not a frame has damage; each frame's expected damage is clipped against the open window's remaining budget and the excess is lost. The sustained figure is theoretical × (capped ÷ uncapped over the loop's 20 s to 60 s), at most 15 T per second. Four readings are not proven: (1) the timeline carries expected damage per frame, and min of the mean ≥ the mean of the min, so a run whose frames vary (crits, Double Damage, the held stores) loses more than the hover shows: the capped figures are upper bounds; (2) the every-frame chain assumes something of yours lands on the dummy every frame (the game's fixed 0.2 s grid in the 15 T Homing Frost Bolt video); with gaps the game's windows wait for the next record; (3) your Minions and follower share your budget (their owner chain ends at you: inferred, client 0x141ed25c0); (4) the limit reads the amount after the 'damage applied to Life' term (inferred placement, record +0x140 field 2006468 after it).",
+    alternatives: [
+      { reading: "Windows open only on frames where the planner places damage", effect: "lower capped figures on lockstep-burst builds (15 T Homing Frost Bolt 12.1 T/s for 15.0)" },
+      { reading: "Each frame's damage varies around its mean", effect: "more damage lost on builds near 15 T per second" },
+      { reading: "Your Minions and follower each have their own budget", effect: "higher capped figures on builds with a large Minion or follower share" }
+    ],
+    test: "On a build above 15 T per second, read the dummy's floating numbers: windows of 3.0 T then '0' every 0.2 s. On a hit-only build with gaps of 7+ frames, check whether the windows start at the hits.",
+    source: "research/dummy-damage-cap-2026-12-01.md (config_c 614 / 626, client 0x141d4d560); the 15 T Homing Frost Bolt video note",
+    appliesWhen: (ctx) => Boolean(ctx.planner?.dummyRecount?.damageLimit?.anyLoss)
+  },
+  {
     id: "indifference-get-cost-value",
     title: "Indifference: which GetCostValue index is the board's Energy?",
     question: "Lich core Indifference (record 759880384) writes GetMaxMin(0, (GetCostValue(1) − GetCostValue(0)) ÷ 5 × 1, 50) as additional damage (and Minion Damage). The planner reads GetCostValue(1) as the skill board's Max Energy and GetCostValue(0) as the Energy the board's setups take, so the value is the remaining Energy ÷ 5, up to +50%. Is that the mapping the client uses?",
@@ -3432,18 +3467,47 @@ export const OPEN_QUESTIONS = Object.freeze([
     appliesWhen: (ctx) => ctx.hasText(/Resistance for enemies within \d+ ?m$/i)
   },
   {
+    id: "follower-ally-buff-geometry",
+    title: "Where the follower stands, and which follower buffs reach you at a distance",
+    question: "While you stand about 6 m from the dummy (the Distant alternative), does a follower buff that names \"nearby allies\" or an area still reach you? Which ones are areas on the dummy, which are areas around the follower, and which have no range at all?",
+    evidence: "provisional",
+    current: "Applied 2026-12-01 (user-approved, from the records and Splits): the follower is read as standing beside you (as for Coercion). Ally carriers with no range gate 189 (filter target 20 or 9 under condition 324) hold at every distance (positionInferred): Tactical Synergy (9555221), Thunder Slash (14163733), Ferocity (1033360331), Leap Attack (1593589), Frost Spike's Shadow (1033360306), Origin Frost Spike's Shadow per hit (7483005), Origin Ice Shot (1033360312), Elemental Intensification (1033360264), Momentum Sweep (1033360266), Evil Might (1033360283), Slash Aggression (1033360299). The five Warcry areas (Splits 287909 / 704917 / 582365 / 790981 / 912661) sit around the follower, about 12 m (600 units × 200%), and Repeated Roars (Split 300581) searches allies in about 20 m and marks enemies in about 12 m: positionInferred. Star Stalker's Euphoria is an area on the dummy of about 8.04 m (Split 963141: 600 units × 134%) and Tidewell's Water Area one of about 7 m (Split 204541: 1000 units × 70%, at the skill's own position, read as the dummy): both hold at 6 m, not at the 10 m alternative. Curl-Tailed Sentinel places its Rat Guard only with an enemy within 8 m of you (record 624010432, node 189 range 800, proven). Power Alliance (1033360279) writes on the follower only and sits in no skill pool. Still inferred: (1) target classes 20 and 9 carry no range of their own (the client's filter-1 selector, 0x141a75e60, not traced; across the catalog every record that gives an ally effect a range adds node 189); (2) basePos 0 (skill +0xb0) is the cast's target point (Tidewell); (3) a circle and its scale bind to the search or buff area before them by the Split's file order (the Warcries' 12 m, Repeated Roars' 20 m, Star Stalker's 8.04 m, Tidewell's 7 m); (4) the Rat Guard's buff area (ghost 5040050 is not in the export); (5) state 4015390 is Origin Raging Warcry's mark.",
+    alternatives: [
+      { reading: "Star Stalker's area is the shot's own 6 m (scale not applied)", effect: "none at 6 m (the boundary reads inside); off at the 10 m alternative" },
+      { reading: "The follower stays by the dummy, not by you", effect: "the Warcry areas (about 12 m around the follower) still reach you at 6 m and 10 m; at their 6 m unscaled circle they would not reach you at 10 m (build-6t-corrosive-throw's Shockwave Warcry: ×1 for ×1.137)" },
+      { reading: "Target classes 20 and 9 carry a default range (the filter-1 selector)", effect: "the ten no-range ally carriers fall back to that range at the Distant alternative" },
+      { reading: "Tidewell's buff area is Split 204541's 350-unit circle (3.5 m on the dummy)", effect: "Tidewell off at 6 m; gemma-chromatic-shot stays Close (×1 for ×1.040)" }
+    ],
+    test: "Stand about 6 m from the dummy with a Warcry follower (Shockwave or Fearless) and look for the Warcry buff on your character; with Tidewell, stand 6 m and then 9 m away and look for the Water Area buff (Spell Double Damage); with Curl-Tailed Sentinel stand 9 to 10 m away (by the record no Rat Guard is placed); with Origin Thunder Slash or Double Thrusts' Ferocity stand 6 m away while the follower attacks the dummy and look for the buff.",
+    source: "research/follower-needsnear-geometry-2026-12-01.md; research/build-12t-review-2026-11-30.md (Star Stalker, Tactical Synergy); src/follower-model.js followerBuffInside",
+    appliesWhen: (ctx) => { const ids = followerGeometryBuffIds(); return (ctx.planner.follower?.lines || []).some((line) => ids.has(line.toggle)); }
+  },
+  {
+    id: "defile-buff-fixed-value",
+    title: "Shackles of Malice: Defile: the rolled Curse Effect or the buff's fixed 50%",
+    question: "Does Defile's rolled \"+X% additional Curse Effect for the target\" reach the dummy, or does every Defile give the buff record's +50%?",
+    evidence: "provisional",
+    current: "Provisional: the roll (+42% on the 12 T Thea Mind Control build) as one additional Curse Effect term on every curse on the dummy. Record 218176832 adds buff 11180 with effect [0, 0] (p0 not referenced); the buff's own affix row 523789152 holds [50] (attr 3410 mod 4 on the Curse tag): how the roll would reach the buff is not traced. The 5 s / 20 s windows and the 60 s recount also hold the term from t = 0, though the buff comes only from a Shackles hit on the dummy (about ×0.986 / ×0.997 / ×0.999 on the 12 T build if built from the first hit).",
+    alternatives: [
+      { reading: "Every Defile gives +50% (the buff record's value)", effect: "×1.0445 on the 12 T Thea Mind Control build at a 42% roll" }
+    ],
+    test: "Compare two Defile rolls on the same build and read the curse's value on the dummy (or the damage with a curse-scaled line).",
+    source: "research/build-12t-review-2026-11-30.md (row 4, Open questions)",
+    appliesWhen: (ctx) => ctx.supports.has("Shackles of Malice: Defile (Magnificent)")
+  },
+  {
     id: "legendary-fixed-blur-rating",
-    title: "Pantheon's Elegy: Goddess of Deception's Dirge \"Has 120 points of fixed Blur Rating\"",
+    title: "A fixed Blur Rating (Pantheon's Elegy: Goddess of Deception's Dirge, Ethereal Prism: Phantasmagoria): \"Has 120 point(s) of fixed Blur Rating\"",
     question: "Does the fixed Rating give Blur on its own, held at 120 (past the usual 100) for every \"per Blur Rating\" line?",
     evidence: "provisional",
-    current: "Provisional: a Blur source; Blur is held at Rating 120 (the highest fixed value), like a fixed Fervor Rating past its cap (user-confirmed for Fervor).",
+    current: "Provisional: a Blur source; Blur is held at Rating 120 (the highest fixed value), like a fixed Fervor Rating past its cap (user-confirmed for Fervor). The prism's copy (record 473158944: node 639 sets fight resource 2 to p0, active with 2 Legendary Medium Talents in its area) is read from the active prism lines since 2026-11-30: on the 12 T Thea Mind Control build the Vorax ring's per-Blur-Rating Damage Over Time reads 133.2% for 111% (×1.105 on every figure).",
     alternatives: [
       { reading: "The fixed Rating needs another Blur source to have Blur", effect: "no Blur on builds without one" },
       { reading: "The Rating stays capped at 100", effect: "a smaller \"per Blur Rating\" bonus" }
     ],
-    test: "Equip the Dirge with Folklore of Locking Fingers and read the Blur Rating and the Damage Over Time bonus on the panel.",
-    source: "research/legendary-items-audit-2026-10-22.md §5; src/blur-sources.js FIXED_BLUR_RATING",
-    appliesWhen: (ctx) => ctx.hasText(/^Has \d+ points? (?:\(s\) )?of fixed Blur Rating$/i)
+    test: "Equip the Dirge (or the Phantasmagoria prism with 2 Legendary Medium Talents in its area) with Folklore of Locking Fingers and read the Blur Rating and the Damage Over Time bonus on the panel.",
+    source: "research/legendary-items-audit-2026-10-22.md §5; research/build-12t-review-2026-11-30.md F1; src/blur-sources.js FIXED_BLUR_RATING",
+    appliesWhen: (ctx) => ctx.hasText(FIXED_BLUR_RATING)
   },
   {
     id: "legendary-crit-no-extra-damage",
@@ -4926,24 +4990,25 @@ export const OPEN_QUESTIONS = Object.freeze([
     title: "Ice Lances: Rebound: how much each return to the dummy deals",
     question: "With Ice Lances: Rebound a lance comes back to the dummy: 1 + floor(Jumps ÷ 2) hits per lance (a ground Jump and a Jump back each; 5 Jumps: 3 hits). Does each return deal 20% of the first hit (and, with Ice Lances: Bounce, × 1.06² and × 1.06⁴ for its Jumps so far)?",
     evidence: "game data (partial)",
-    current: "The hit count is proven in the SS14 client (labels 3001065 / 3001069 from Rebound, affix 506851424; the jump step 0x142255ca0 clears the already-hit set after a ground Jump; 3001066 \"ground Jumps are free\" is not granted). The 20% is the hit rule's table (Split 225028: group −1, table [(1, 20)], bCalcPercentOnSameEntity 1; the tooltip's \"Shotgun Effect falloff coefficient is 80%\" is the share lost) kept by the repeat multiplier 0x1423e3d40, and Rebound's text says the Shotgun Effect takes effect on the same enemy (inferred: the jump's clear acts on another object). Bounce's +6% per Jump (record 103560002, attr 5722) is read at the lance's Jump count when it hits (inferred). Per lance 1 + 0.2 × 1.06² + 0.2 × 1.06⁴ = ×1.4772 (src/ice-lances-rebound.js; user-approved 2026-11-10).",
+    current: "The hit count is proven in the SS14 client (labels 3001065 / 3001069 from Rebound, affix 506851424; the jump step 0x142255ca0 clears the already-hit set after a ground Jump; 3001066 \"ground Jumps are free\" is not granted). The 20% is the hit rule's table (Split 225028: group −1, table [(1, 20)], bCalcPercentOnSameEntity 1; the tooltip's \"Shotgun Effect falloff coefficient is 80%\" is the share lost) kept by the repeat multiplier 0x1423e3d40, and Rebound's text says the Shotgun Effect takes effect on the same enemy (inferred: the jump's clear acts on another object). Bounce's +6% per Jump (record 103560002, attr 5722) is read at the lance's Jump count when it hits (inferred). Per lance 1 + 0.2 × 1.06² + 0.2 × 1.06⁴ = ×1.4772 (src/ice-lances-rebound.js; user-approved 2026-11-10). The Jumps: the skill's own +1 (record 200000294), the build's \"+N Jumps\" lines and, since 2026-12-01 (user-approved; research/ice-lances-jump-support-2026-12-01.md), an enabled support's \"+N Jumps for the supported skill\" (Jump, record 200000341: field 2006204 on [this skill 5000002, Horizontal 6001111], the own +1's field and tags). The projectile init reads 2006204 once (proven, FUN_14224a610); that this read admits a support's \"this skill\" write is inferred (Rebound's own labels, written on [5000002] by a support, reach the same function; the getter FUN_1423fd5a0's tag query and node 108's 5000002 substitution not read).",
     alternatives: [
       { reading: "only target Jumps count for Bounce (1 and 2 at the returns)", effect: "×1.4367 per lance for ×1.4772" },
       { reading: "the clear also resets the repeat count: every return at 100%", effect: "×3.386 per lance" },
-      { reading: "the hit filter's hitCountLimit 1 / hitTimeLimit 0.25 s refuses the return", effect: "×1 (one hit per lance)" }
+      { reading: "the hit filter's hitCountLimit 1 / hitTimeLimit 0.25 s refuses the return", effect: "×1 (one hit per lance)" },
+      { reading: "the field read does not admit a support's \"this skill\" write: Jump's +2 adds no Jumps", effect: "×1 for Jump on a Rebound lance (×1.2 on a no-gear Lv20 probe, ×1.192 on build-15t-claim-2026-11-10 with Jump for Wind Projectiles)" }
     ],
-    test: "Ice Lances Lv16 with Ice Lances: Rebound and +N Jumps on the dummy, standing close, one cast at a time: the floating numbers of one cast. Expected 1 + floor(Jumps ÷ 2) numbers, the 2nd and 3rd about 1/5 of the 1st (with Bounce × 1.06² and × 1.06⁴ of that).",
+    test: "Ice Lances Lv16 with Ice Lances: Rebound and +N Jumps on the dummy, standing close, one cast at a time: the floating numbers of one cast. Expected 1 + floor(Jumps ÷ 2) numbers, the 2nd and 3rd about 1/5 of the 1st (with Bounce × 1.06² and × 1.06⁴ of that). For the support link: no gear, Rebound alone gives one number per cast; with Jump added a second, smaller one.",
     source: "research/build-15t-claim-audit-2026-11-10.md §4.2 (G2); checklist §6 test 117",
     appliesWhen: (ctx) => (ctx.planner?.skillHits || []).some((hit) => hit.modeled && hit.rebound)
   },
   {
     id: "hit-count-batch5-shotgun",
     title: "Census batch 5: Shotgun Effect gained and coefficients (Split Shot: Volley, Sparkle: Magnetic Field, Rain of Arrows: Tracking, Corrosion Focus: Splash, Chain Lightning: Merge, Frost Spike: Glaciate, Hound's Fangs: Volley)",
-    question: "Do these single-target counts match the game (the share each later hit keeps is settled by the client's repeat multiplier, user decision 2026-11-05: the hit rule's table + field 2006262, a text's falloff coefficient being the share lost; the counts stay open): (1) Split Shot: Volley: the 1 + 2 projectiles (+ Projectile Quantity) all reach the dummy standing close, each after the first keeping 23%; (2) Sparkle: Magnetic Field: extra projectiles from Projectile Quantity form a fan whose every projectile reaches the dummy standing close, each at 100% (its moving projectiles' hit rule, Split 564131, is in brother group −1, so no falloff and Magnetic Field's −20% never applies: client 2026-11-08); (3) Rain of Arrows: Tracking: all 15 arrows reach the dummy keeping 30% − 20% = 10% (was half at 30%); (4) Corrosion Focus: Splash: 1 Orb projectile per +2 Projectile Quantity (up to 2), all on the dummy, each later one keeping 100% − the clause's coefficient; (5) Chain Lightning: Merge with Web of Lightning: 1 + 2 chains (2 base Jumps) on the dummy, each later one keeping 100% − the clause's coefficient; (6) Frost Spike: Glaciate: both Icy Blades hit the Thrust's target, the first at 100% and the second at 30% (Split 173720: the blades share brother group 2, table 30, the Thrust's group −1 is not counted: client 2026-11-08; the Shadows' own Icy Blades, group 3, are not modeled); (7) Hound's Fangs: Volley: the 10 Small Fangs per 10 casts all hit the dummy at 100% each (Split 679413: 10 repeats that do not shrink to the targets found, a group −1 rule with an empty table: client 2026-11-08)?",
+    question: "Do these single-target counts match the game (the share each later hit keeps is settled by the client's repeat multiplier, user decision 2026-11-05: the hit rule's table + field 2006262, a text's falloff coefficient being the share lost; the counts stay open): (1) Split Shot: Volley: the 1 + 2 projectiles (+ Projectile Quantity) all reach the dummy standing close, each after the first keeping 23%; (2) Sparkle: Magnetic Field: extra projectiles from Projectile Quantity form a fan whose every projectile reaches the dummy standing close, each at 100% (its moving projectiles' hit rule, Split 564131, is in brother group −1, so no falloff and Magnetic Field's −20% never applies: client 2026-11-08); (3) Rain of Arrows: Tracking: all 15 arrows reach the dummy keeping 30% − 20% = 10% (was half at 30%); (4) Corrosion Focus: Splash: 1 Orb projectile per +2 Projectile Quantity (up to 2), all on the dummy, each later one keeping 100% − the clause's coefficient; (5) Chain Lightning: Merge with Web of Lightning: 1 + J chains on the dummy (J the skill's Jumps: its own 2 + every added Jump, Jump's \"+2 Jumps for the supported skill\", plain \"+N Jumps\", \"+N Jump(s) when Blur is active\" at Blur's held share; user-approved 2026-12-01), each later one keeping 100% − the clause's coefficient: the chain count (1 + field 2006111, Split 503430) and Merge's per-target cap 999 against Web alone's 1 are read in the client (research/chain-lightning-jumps-2026-12-01.md links 10, 11b); still inferred: that each chain's first target on a lone dummy is the dummy (the release's finder, radius 5 m), and that a Chain Lightning Jump never comes back to a lone dummy (where the client fills the chain's recent-target ring, useOldTargetUntilNum 2, was not traced: link 8), so the plain skill stays one hit per cast; (6) Frost Spike: Glaciate: both Icy Blades hit the Thrust's target, the first at 100% and the second at 30% (Split 173720: the blades share brother group 2, table 30, the Thrust's group −1 is not counted: client 2026-11-08; the Shadows' own Icy Blades, group 3, are not modeled); (7) Hound's Fangs: Volley: the 10 Small Fangs per 10 casts all hit the dummy at 100% each (Split 679413: 10 repeats that do not shrink to the targets found, a group −1 rule with an empty table: client 2026-11-08)?",
     evidence: "provisional",
     current: "Provisional (2026-10-28; shares kept since 2026-11-05): src/support-hit-count-batch5.js (shotgunGained, coefficientAdd, aimAll, splashProjectiles / coefficientSet, chainMerge, glaciate, fangVolley).",
-    alternatives: [{ reading: "Glaciate's Icy Blades take full damage (each in its own group)", effect: "+2 Icy Blade hits per use instead of +1.3" }, { reading: "Glaciate's Icy Blades both keep 30% (each a repeat of the Thrust; the planner before 2026-11-08)", effect: "+0.6 Icy Blade hits per use instead of +1.3" }, { reading: "Hound's Fangs: Volley's Small Fangs keep the default 30% (the planner before 2026-11-08)", effect: "+0.37 Small Fang per cast instead of +1" }],
-    test: "Floating numbers on the dummy with each support (standing close), one cast at a time; count the hits and their size.",
+    alternatives: [{ reading: "Chain Lightning's Jumps come back to a lone dummy (the recent-target ring never filled; Thunder Core's 0 / 2 switch would then do nothing)", effect: "the plain skill 1 + J hits per cast at 100% (brother group −1, no table): ×3 on a bare Chain Lightning" }, { reading: "Glaciate's Icy Blades take full damage (each in its own group)", effect: "+2 Icy Blade hits per use instead of +1.3" }, { reading: "Glaciate's Icy Blades both keep 30% (each a repeat of the Thrust; the planner before 2026-11-08)", effect: "+0.6 Icy Blade hits per use instead of +1.3" }, { reading: "Hound's Fangs: Volley's Small Fangs keep the default 30% (the planner before 2026-11-08)", effect: "+0.37 Small Fang per cast instead of +1" }],
+    test: "Floating numbers on the dummy with each support (standing close), one cast at a time; count the hits and their size. Chain Lightning, no gear: bare one number per cast; Web of Lightning + Merge three (two at 20%); add Jump five (four at 20%); Web of Lightning without Merge one.",
     source: "game recipes 483352160 / 770714432 / 858241472 / 917935744 / 156132704 / 493240160 / 240150160; reference data skill and support texts",
     appliesWhen: (ctx) => [...ctx.supports].some((name) => /Split Shot: Volley|Sparkle: Magnetic Field|Rain of Arrows: Tracking|Corrosion Focus: Splash|Chain Lightning: (?:Merge|Web of Lightning)|Frost Spike: Glaciate|Hound's Fangs: Volley/.test(name))
   },
@@ -5047,9 +5112,76 @@ export const OPEN_QUESTIONS = Object.freeze([
     appliesWhen: (ctx) => ctx.setupNames.has("Mind Control") || ctx.setupNames.has("Machine Army")
   },
   {
+    id: "wicked-per-minion-origin-scale",
+    title: "Wicked: does the summon's own Origin effect scale its per-Minion Erosion line?",
+    question: "Wicked's \"+X% additional Erosion Damage for all Spirit Magi for each Minion you have\" (raw record 600390592, injected into the Origin of Erosion buff 10650 by 955961792) is p0 × GetEffectScale per Minion. The build's \"+X% Origin of Spirit Magus effect\" lines reach that scale. Do the Erosion Magus summon's own supports' Origin effect writes (Precise: Superpower, Friend of Spirit Magi: attr 3401 on [this skill, Origin]) reach it too?",
+    evidence: "game data (partial)",
+    current: "Provisional (G3 2026-11-30, user decision; research/build-22t-iris-thunder-magus-audit-2026-11-30.md G3; src/minion-sentry-batch6.js): proven floor only: value × the build's Origin effect factor (src/origin-of-spirit-magus.js originEffectFactor: ×2.782 on the 22 T Iris build) × the Minions you have (the extra Spirit Magi counted). The summon's own writes need the injected affix to carry the summon's skill id (node 629's buffTags [5000002]): inferred, not applied. Verdant Steps' \"Origin of X gains an additional effect: +Y% additional <Type> Damage for you and your Minions\" (records 699819904 / 57252724 / 25727104 / 208319344 / 114078184, node 629 into the Origin buff; M2 2026-11-30) is read the same way: Y × the build's Origin effect factor, for you and your Minions.",
+    alternatives: [{ reading: "The summon's own Origin effect writes reach the scale", effect: "×4.272 Origin effect for ×2.782 on the 22 T Iris build: the line 91.8% → 141.0%, ×1.26 on the Spirit Magi" }],
+    test: "With Wicked on Summon Erosion Magus, read Wicked's per-Minion line on the Origin of Erosion buff tooltip with and without Precise: Superpower.",
+    source: "raw records 600390592, 955961792 (tools/inspect-tli-affix-effect.mjs); supports' records 134160, 641987392",
+    appliesWhen: (ctx) => ctx.setups.some((setup) => setup.name === "Summon Erosion Magus" && (setup.supports || []).some((support) => support && support.enabled !== false && /Wicked/.test(String(support.name))))
+      || ctx.texts.some((entry) => /^Origin of (?:Rock|Thunder|Fire|Ice|Erosion) gains an additional effect: \+?[\d.]+\s*% additional \w+ Damage for you and your Minions$/i.test(String(entry.text).trim()))
+  },
+  {
+    id: "thunder-magus-wicked-lightning-mask",
+    title: "Thunder Magus under Wicked: which share keeps Lightning, and how many Numbed stacks does Nature's Party hold?",
+    question: "With Wicked on an Erosion Magus, the Thunder Magus's Physical is converted 100% to Lightning (its summon) and 100% to Erosion (Wicked's Origin), and the Lightning share again to Erosion. Does half its hit keep the Lightning mask, so Numbed's Lightning Damage taken and Nature's Party's per-stack Lightning line reach it? And how many Numbed stacks does Nature's Party's infliction hold on the dummy when no hit of yours deals Lightning?",
+    evidence: "game data (partial)",
+    current: "Provisional (G4 2026-11-30, user decision; research/build-22t-iris-thunder-magus-audit-2026-11-30.md G4; src/minion-sentry-batch6.js applyBatch6SkillMechanics, src/minion-damage-model.js): the client's conversion pass (0x141fc3a80, proven) weights the two Physical shares to sum 100% (50 / 50) and keeps every type in a chain, so the half converted through Lightning carries Lightning (lightningShare 0.5 on every Thunder Magus skill). Inferred: the summon's conversion is a conversion attribute on the Magi; Numbed's Lightning taken (buff 170 has no affix: client code) reads the record's Lightning mask. Stacks (F7, user decision 2026-11-30): one per infliction (one per 0.2 s, 2 s each), up to 10, as the planner reads your own Lightning hits filling the store (client 0x141ef1180), the Magus's Lightning-masked hits being far larger than a player's (inferred: the dummy's Life is not in the tables, and whether the store counts the Lightning mask or the final type is not traced). G4 had read the follower's store rule (1 stack with no Lightning hit of yours).",
+    alternatives: [
+      { reading: "A Numbed dummy takes no stack from the Magus's store (the follower's rule: 1 stack with no Lightning hit of yours)", effect: "×1/1.374 on the 22 T Iris build (8% per stack with Assassin's Dirge)" },
+      { reading: "Wicked's conversion removes the Lightning mask (it replaces the summon's)", effect: "×1/1.1226 on the 22 T Iris build" }
+    ],
+    test: "With Wicked on, check whether the Thunder Magus's numbers rise while the dummy is Numbed, and count the Numbed stacks on the dummy's buff bar with only the Magi attacking.",
+    source: "research/core-formulas-chunk0-2026-10-31.md §1 (the conversion pass); record 1953125 rows 3 and 4 (Nature's Party's Thunder Numbed, node 347); src/combat-states.js (the Minion-only Numbed store rule)",
+    appliesWhen: (ctx) => ctx.minions.some((minion) => minion?.minionKey === "thunder-magus" && (minion.skills || []).some((skill) => skill.lightningShare > 0 && skill.lightningShare < 1))
+  },
+  {
+    id: "iris-zephyr-cooldown-stacks",
+    title: "Gentle Zephyr: at which Nourishment stacks does the Ultimate's cooldown speed read?",
+    question: "Gentle Zephyr's \"+X% additional Ultimate Cooldown Recovery Speed per Nourishment stack\" (record 430463584) is a live attribute on GetBuffStack(82201). The Ultimate's own cast rolls a Nourishment loss. Does the cooldown it starts recover at the stacks before that roll, after it, or at the stacks held frame by frame until it is ready?",
+    evidence: "provisional",
+    current: "Provisional (F5, user decision 2026-11-30; research/iris-22t-hero-traits-check-2026-11-30.md F5; src/minion-damage-model.js): read once at the cast, at the expected stacks left after the cast's loss roll. Not traced: the order of the loss roll against the cooldown start (cooldown routine 0x141e2eae0: (cd + field 2006030) ÷ max(0.1, attr 6007)), and whether the speed is read at the cast or each frame.",
+    alternatives: [{ reading: "The stacks before the cast's loss roll", effect: "about ×1.07 on the 22 T Iris build (the reading before 2026-11-30)" }],
+    test: "With Gentle Zephyr, time the Ultimate's casts in Full Bloom against the Nourishment stacks shown before and after each cast.",
+    source: "record 430463584; buff 82201 (subtype 2, cap 10); client 0x141e2eae0",
+    appliesWhen: (ctx) => ctx.minions.some((minion) => minion?.heroTraits?.ultimate?.mode === "fullBloom")
+  },
+  {
+    id: "bond-no-expiry",
+    title: "Bond: do the stacks last as long as a Minion is alive, and build from 0 at the fight's start?",
+    question: "Bond's buff (500) has a default duration of 10 s in its header, and the keyword prints none (\"You lose all Bond stacks when minions are defeated\"). The planner reads the stacks as never expiring while a Minion is alive (user-stated 2026-11-30) and building from 0 when the first Minion is out, one per 6 s ÷ (1 + Bond Gaining Speed), to the max. Is that what the game does?",
+    evidence: "user-supplied",
+    current: "User-stated 2026-11-30 (no expiry while a Minion is alive; overrides buff 500's 10 s default) and user decision 2026-11-30 (from 0 in the 5 s / 20 s windows and the 60 s recount whatever prebuiltSelfBuffs says; the sustained figure keeps the max stacks): src/minion-cores.js bondState, src/minion-damage-model.js (bondRamp, calculateMinion's full-stack run). Each Minion's clock starts at its own summon cast, not at the first Minion's (inferred; 0.17 s on the 22 T Iris build's Lean Phantoms).",
+    alternatives: [
+      { reading: "Each stack lives buff 500's 10 s default", effect: "22 T Iris: 3.15 stacks held on average (about ×0.84 on every figure on the line sweep's base, research/build-22t-iris-line-sweep-2026-11-30.md B)" },
+      { reading: "Bond is built before engaging (a Minion is out before the fight)", effect: "22 T Iris: 5 s ×2.41, 20 s ×1.26, 60 s ×1.06 against today" }
+    ],
+    test: "A Bond build with one Minion out and no target: watch the Bond buff icon for 30 s. Does the count stop at the max and stay, or drop every 10 s?",
+    source: "config_char_buff 500 (header default duration 10 s); keyword hyperlink 771; record 8090973 (Can obtain Bond)",
+    appliesWhen: (ctx) => Boolean(ctx.planner.minionCores?.bond?.canObtain) && ctx.minions.some((minion) => minion?.modeled)
+  },
+  {
+    id: "thunder-magus-surge-strikes",
+    title: "Lightning Surge: how many Chain of Lightning strikes per cast reach the dummy?",
+    question: "The Thunder Magus's Ultimate fires a bolt (Split 424628) that casts a Chain of Lightning every 0.25 s while it lives (2 s). Agility (Noble) shortens that interval by 0.1 s, and Continuation's \"+50% Projectile Flight Duration\" is read as lengthening the bolt's life. How many strikes does one cast deal to a lone dummy, and when?",
+    evidence: "game data (partial)",
+    current: "Provisional (G1 2026-11-30, user decision after a user-approved Google AI Mode answer, not an in-game test; research/build-22t-iris-thunder-magus-audit-2026-11-30.md G1; src/minion-profiles.js strikes, src/minion-sentry-batch6.js minionStrikeTiming, src/minion-damage-model.js): proven by the Split: the bolt's overrideAliveTime 2 s, the listener every 0.25 s + field 2600172 (Agility's record 243537712 writes −0.1 there), row 704 (301% at Lv20), the chain's hit rule (bHitParent 1, no falloff table: each strike at 100%). Read: floor(life ÷ interval) strikes, life = 2 s × (1 + Σ Projectile Flight Duration: Continuation's record 927610112, field 2006128, which the Split does not name: inferred), the first one interval after the cast's end, each strike one hit (a chain returns to an enemy it hit only after two jumps to others, so Jump's +2 adds none on the lone dummy; user-approved answer); the bolt stays within the chain's 12 m of the dummy (best case); the timer is read on a continuous clock (carry), so 13 strikes at 0.15 s for 2 s and 20 for 3 s. Each strike reads the cast's Nourishment, Full Bloom and buffs, not its own moment's.",
+    alternatives: [
+      { reading: "The interval runs on whole 1/30 s frames (0.15 s = 5 frames)", effect: "12 strikes for 13 (2 s), 18 for 20 (3 s): ×0.923 / ×0.90 on Lightning Surge" },
+      { reading: "Continuation's Flight Duration does not reach the bolt's life", effect: "13 strikes for 20: ×0.65 on Lightning Surge" },
+      { reading: "The chain's bounces (Jump's +2) return to the lone dummy", effect: "up to ×3 strikes' hits on Lightning Surge" },
+      { reading: "The first strike lands as the bolt leaves (at 0 s)", effect: "one more strike per cast (14 / 21)" }
+    ],
+    test: "One Thunder Magus in Full Bloom on the dummy: count the chain lightning numbers per Lightning Surge cast, bare (8 expected), with Agility (Noble) (13), with Continuation as well (20), with Jump as well (no change expected).",
+    source: "SkillEditor Split 424628 (structs 930564, 441438, 726953; the listener and its field calculator 938529 on 2600172); records 243537712, 927610112; config_skill_damage row 704",
+    appliesWhen: (ctx) => ctx.minions.some((minion) => minion?.minionKey === "thunder-magus")
+  },
+  {
     id: "minion-batch6-unread",
-    title: "Census batch 6: Minion mechanics left unmodeled (Volley, Melting Explosion, Engulfing Flames' Minion Reap, Minion Spell Burst, Flicker's Blink, the Thunder Magus Ultimate's strike interval, Frost Release's Cold Penetration)",
-    question: "What do the game's own values say for: Shriek's Volley (its damage row), Melting Explosion (stone 1895), the Minion Reap on crits (whose DoTs it settles), Spirit Magus / Grim Phantom Spell Burst (charge time, which skills), the Blink distance, Lightning Surge's strikes per use, and Frost Release's \"+15% Cold Resistance Penetration while this skill lasts\" (its buff record 10520 holds only the next-use affix)? (The Frostbite a Minion hit inflicts is read since 2026-11-14: open question minion-frostbite.)",
+    title: "Census batch 6: Minion mechanics left unmodeled (Volley, Melting Explosion, Engulfing Flames' Minion Reap, Minion Spell Burst, Flicker's Blink, Frost Release's Cold Penetration)",
+    question: "What do the game's own values say for: Shriek's Volley (its damage row), Melting Explosion (stone 1895), the Minion Reap on crits (whose DoTs it settles), Spirit Magus / Grim Phantom Spell Burst (charge time, which skills), the Blink distance, and Frost Release's \"+15% Cold Resistance Penetration while this skill lasts\" (its buff record 10520 holds only the next-use affix)? (The Frostbite a Minion hit inflicts is read since 2026-11-14: open question minion-frostbite.)",
     evidence: "provisional",
     current: "Not applied (2026-10-28): each clause reads Not modeled (decided in the census allowlist) or a documented profile note; src/minion-sentry-batch6.js lists the reasons.",
     alternatives: [{ reading: "Frost Release's penetration is held while its buff lasts", effect: "Cold hits of the Frost Magus +15 points of penetration" }],
@@ -5095,7 +5227,7 @@ export const OPEN_QUESTIONS = Object.freeze([
     title: "Supports on a summon: eligibility by its Minion skills' tags, and what they do to the Minions",
     question: "User-confirmed 2026-10-28: a summon takes supports by its Minion skills' tags too (Module: Ratlin Stormer Captain, whose own stone has no Hit, takes Blind, Added Fire Damage and Multistrike because Blitz Strike / Burst Hammer carry Hit and Attack). Settled by the client's install filter (2026-11-03, encrypted-scripts full pass finding 2): include groups read the own ∪ Minion-skill ∪ added tags, exclude groups the summon's own stone tags only, so Preparation and Activation Medium: Preparation (\"Cannot support Attack Skills\") stay on the 14 summons whose Minion skills are Attacks (Machine Guard, Spider Tank, 12 modules; that the server's validity check agrees is inferred). Open: does each support then apply to the Minion skills it fits, as the planner reads it (Added X Damage as added damage at the Minion skill's effectiveness, a type the hit does not deal as its own part; Multistrike on Minion Attacks; \"+X% additional (typed / Area / Melee / Hit) damage for the supported skill\", Critical Strike Rating / crit-only damage, Attack / Cast Speed and Cooldown Recovery Speed on the Minion skills; target-state conditional lines such as Grudge vs Cursed)?",
     evidence: "provisional",
-    current: "Eligibility user-confirmed (src/support-compatibility.js supportFilterTagIds; replaces the Blind-only exception `support-blind-summon`). User-decided 2026-11-12 (10 T Iris audit G14): Quick Decision and Ailment Termination on Summon Erosion Magus apply to its Minion skills, as read here. Calculation provisional (2026-10-28, src/summon-support-minion.js summonSupportReading, read by src/minion-damage-model.js): the game recipes write those lines on the caster with the \"this skill\" tag (Added Fire Damage 200000365, Multistrike 200000350 / 526048, Spell Concentration 825739, Steamroll 101010462, Precision Strike 200000369, Control Spell 6439405), read as reaching the Minion skills that inherit the support, at the stone's values for the support's level. Earlier (manual rule 1001011821, read as \"Minions take only lines that name Minions\") these read No DPS effect. Minion ailments, damage over time, conversions, Activation Medium triggers on a summon and conditions on the user's own state (Life lost, Hasten, Blessings, Fervor) stay Not modeled.",
+    current: "Eligibility user-confirmed (src/support-compatibility.js supportFilterTagIds; replaces the Blind-only exception `support-blind-summon`). User-decided 2026-11-12 (10 T Iris audit G14): Quick Decision and Ailment Termination on Summon Erosion Magus apply to its Minion skills, as read here. Calculation provisional (2026-10-28, src/summon-support-minion.js summonSupportReading, read by src/minion-damage-model.js): the game recipes write those lines on the caster with the \"this skill\" tag (Added Fire Damage 200000365, Multistrike 200000350 / 526048, Spell Concentration 825739, Steamroll 101010462, Precision Strike 200000369, Control Spell 6439405), read as reaching the Minion skills that inherit the support, at the stone's values for the support's level. Earlier (manual rule 1001011821, read as \"Minions take only lines that name Minions\") these read No DPS effect. Minion ailments, damage over time, conversions, Activation Medium triggers on a summon and conditions on the user's own state (Life lost, Hasten, Blessings, Fervor) stay Not modeled. Weakness Infiltration's target debuff on a summon is read through the Minions' damage since 2026-12-01 (open question summon-support-target-debuff).",
     alternatives: [
       { reading: "Supports on a summon change only the summon cast; Minions take only lines that name Minions (manual rule 1001011821)", effect: "every newly offered support (Added X Damage, Multistrike, Spell Concentration, …) would read No DPS effect on the summon, as before 2026-10-28" },
       { reading: "The server rejects a support whose exclude group matches a Minion skill's tags, unlike the client filter", effect: "Preparation and Activation Medium: Preparation leave the 14 Attack summons again" }
@@ -5109,13 +5241,14 @@ export const OPEN_QUESTIONS = Object.freeze([
     title: "A summon's support that debuffs the target on hit: do the Minions' hits inflict it?",
     question: "Target Projection's \"Inflicts Enhanced Mark when the supported skill hits\" (record 281533728: buff 331 on trigger 1000033 of this skill) socketed in Module: Sand Giant: do the Sand Giants' hits put Enhanced Mark (+15% additional Projectile Damage taken, × Mark Effect) on the dummy? The creator's guide picks the module for it.",
     evidence: "provisional",
-    current: "Read so since 2026-11-29 (6.6 T Chromatic Shot audit F5; src/summon-support-minion.js censusDetail / targetTaken): a support on a summon reaches its Minion skills (open question summon-support-minion-tags), so the Minions' hits hold the debuff the record puts on the target, held from engagement as the player's own Target Projection (Provisional, the 'Dummy always Marked' switch turns it off); every Projectile hit of the build takes it, the Minions' included. Inferred: that a Minion skill's hit raises the summon's 1000033 'this skill' row. A support's \"+X% additional <Type> Damage taken\" on a summon (targetTaken) was already applied and now badges the same way. Not modeled: the debuff starts at the Minions' first hit (the Sand Giants' at about 2 s) in the windows.",
+    current: "Read so since 2026-11-29 (6.6 T Chromatic Shot audit F5; src/summon-support-minion.js censusDetail / targetTaken): a support on a summon reaches its Minion skills (open question summon-support-minion-tags), so the Minions' hits hold the debuff the record puts on the target, held from engagement as the player's own Target Projection (Provisional, the 'Dummy always Marked' switch turns it off); every Projectile hit of the build takes it, the Minions' included. Inferred: that a Minion skill's hit raises the summon's 1000033 'this skill' row. A support's \"+X% additional <Type> Damage taken\" on a summon (targetTaken) was already applied and now badges the same way. Since 2026-12-01 (15 T Homing Frost Bolt audit G5) Weakness Infiltration on a summon (record 326961760: trigger 1000031 on this skill, a buff on the target writing the holder's attr 34101 mod 3 on the Infiltration tag 5200086) is read the same way: the Minions' damage holds it, lifting each Infiltration held on the dummy (src/support-chunk8.js infiltrationTaken; inferred: a Minion skill's damage raises the summon's 1000031 row). Not modeled: the debuff starts at the Minions' first hit (the Sand Giants' at about 2 s) in the windows.",
     alternatives: [
-      { reading: "A Minion's hit is not the summon skill's hit: no Enhanced Mark from a summon", effect: "×0.87 on the 6.6 T Chromatic Shot and the Gemma Chromatic Shot builds" }
+      { reading: "A Minion's hit is not the summon skill's hit: no Enhanced Mark from a summon", effect: "×0.87 on the 6.6 T Chromatic Shot and the Gemma Chromatic Shot builds" },
+      { reading: "Nor does a Minion's damage hold Weakness Infiltration from a summon", effect: "×0.9667 on the 15 T Homing Frost Bolt build and True Flame Immolation (÷1.034513), ×0.9417 on the 10 T Barrier Burst build (÷1.061903)" }
     ],
     test: "Socket Target Projection on Module: Sand Giant and watch the dummy's debuff bar for Enhanced Mark while only the Sand Giants attack.",
     source: "research/build-6t-chromatic-shot-audit-2026-11-29.md F5; config_char_buff 331 (affix 594266176 [15]); record 281533728",
-    appliesWhen: (ctx) => ctx.setups.some((setup) => /^Module: |^Summon /.test(setup.name) && (setup.supports || []).some((support) => support?.name === "Target Projection"))
+    appliesWhen: (ctx) => ctx.setups.some((setup) => /^Module: |^Summon /.test(setup.name) && (setup.supports || []).some((support) => ["Target Projection", "Weakness Infiltration"].includes(support?.name)))
   },
   {
     id: "summon-activation-medium-trigger",
@@ -5151,13 +5284,14 @@ export const OPEN_QUESTIONS = Object.freeze([
     title: "Elemental Duo: one more Spirit Magus, within which map cap?",
     question: "Elemental Duo's \"+1 to Max Summonable Minions for the supported skill\" lets the summon keep two of its Spirit Magus. How many Spirit Magi can be in the map at once without a \"+N to Max Spirit Magi In Map\" line, and does Happiest Reunion's \"for every Spirit Magus there is\" count the Magi out or the Magus skills?",
     evidence: "provisional",
-    current: "Provisional (G3 2026-11-12, user-approved; src/planner.js): the map cap is one Magus per Magus skill + the \"Max Spirit Magi In Map\" lines (Socialite's reading); the free slots go to the Magi with the highest DPS per Magus; Happiest Reunion counts the Magi out. The 10 T Iris panel agrees with this build: Max Summonable Minions 2.0 for Summon Erosion Magus, Max Omni Spirit Magus 3.0 (two Magus skills + Happiest Reunion's +1).",
+    current: "Provisional (G3 2026-11-12, user-approved; src/planner.js): the map cap is one Magus per Magus skill + the \"Max Spirit Magi In Map\" lines (Socialite's reading); the free slots go to the Magi with the highest DPS per Magus; Happiest Reunion counts the Magi out. The 10 T Iris panel agrees with this build: Max Summonable Minions 2.0 for Summon Erosion Magus, Max Omni Spirit Magus 3.0 (two Magus skills + Happiest Reunion's +1). G2 2026-11-30 (user decision; research/build-22t-iris-thunder-magus-audit-2026-11-30.md): Wicked's \"+1 to Max Spirit Magi In Map when a Minion summoned by the supported skill exists\" (record 881771264, gated on that summon's own Minion) adds a slot, and its \"fixed at 1\" (657002432) keeps its own summon at one Magus; the 22 T panel's Max Omni Spirit Magus 4.0 = two Magus skills + Socialite + Wicked. No per-skill cap of 2 is applied: the client's per-skill cap (0x142046cb0, traced 2026-11-23) reads field 2006100 with no constant clamp, so the 2 of panel row 150041 is read as a display clamp, and the Thunder Magus skill fields 3 (Socialite + Elemental Duo; inferred that the same routine governs the Spirit Magus summons).",
     alternatives: [
+      { reading: "A Spirit Magus skill fields at most 2 (row 150041's clamp is a game rule)", effect: "×1/1.497 on the 22 T Iris Thunder Magus build (2 Thunder Magi, not 3)" },
       { reading: "The map cap has a higher base (a second Magus fits without Happiest Reunion)", effect: "a build with Elemental Duo and no \"Max Spirit Magi In Map\" line gets its second Magus: about ×2 on that Magus" },
       { reading: "Happiest Reunion counts the Magus skills", effect: "×1/1.03 on the Merged Magi of the Iris build" }
     ],
-    test: "Summon a Spirit Magus with Elemental Duo and no Happiest Reunion: count the Magi on the field; with Happiest Reunion, read its per-Magus bonus on the buff tooltip with two and three Magi out.",
-    source: "research/build-10t-iris2-erosion-magus-audit-2026-11-12.md G3; record 200000390 (field 2006100); Hero Ranking panel 2026-11-12 (tests/fixtures/panel-10t-iris2-erosion-magus-2026-11-12.json)",
+    test: "Summon a Spirit Magus with Elemental Duo and no Happiest Reunion: count the Magi on the field; with Happiest Reunion, read its per-Magus bonus on the buff tooltip with two and three Magi out. On the 22 T Iris build: count the Thunder Magi on the field (3 expected).",
+    source: "research/build-10t-iris2-erosion-magus-audit-2026-11-12.md G3; research/build-22t-iris-thunder-magus-audit-2026-11-30.md G2; records 881771264 / 657002432; record 200000390 (field 2006100); Hero Ranking panel 2026-11-12 (tests/fixtures/panel-10t-iris2-erosion-magus-2026-11-12.json)",
     appliesWhen: (ctx) => ctx.setups.some((setup) => /^Summon (?:Fire|Frost|Thunder|Rock|Erosion) Magus$/.test(setup.name) && (setup.supports || []).some((support) => support && support.enabled !== false && support.name === "Elemental Duo"))
   },
   {
@@ -5172,6 +5306,19 @@ export const OPEN_QUESTIONS = Object.freeze([
     test: "With Lion Queen's Tidewell out, note the Erosion Magus's Double Damage hits on the dummy (its floating numbers) standing inside the Water Area and with the follower's Tidewell taken off.",
     source: "research/build-10t-iris2-erosion-magus-audit-2026-11-12.md G9; Tidewell's skill text (\"allies within the Water Area\")",
     appliesWhen: (ctx) => ctx.minions.some((minion) => minion?.modeled && (minion.lines?.doubleDamage || []).some((line) => line.skillTag === "Spell" && /Tidewell/.test(String(line.source || ""))))
+  },
+  {
+    id: "follower-ally-buff-minions",
+    title: "The follower's Periodic Burst: do your Minions take its \"+20% Attack and Cast Speed for this unit and allies\"?",
+    question: "The follower affix Periodic Burst (config_modifier 773000024, record 10201693) writes +20% increased Attack and Cast Speed (attr 60011 / 60021 mod 3) for 4 s on the follower and on its allies (filter targets [9], condition 324) whenever it casts the skill. The planner gives the same time-averaged speed to your Minions as to you. Do the Minions take it wherever they stand?",
+    evidence: "game data (partial)",
+    current: "Provisional (G6 2026-11-30, user decision; src/follower-model.js AFFIX_BUFFS minionBody): every modeled Minion takes \"+X% Minion Attack and Cast Speed\" at the buff's time-averaged uptime (held from t = 0 in the windows, like your copy). The allies filter is the Blink precedent (12172341, A3); whether filter 9 reaches Minions and has a range is not traced (position best case).",
+    alternatives: [
+      { reading: "The Minions stand out of the follower's reach, or filter 9 leaves them out", effect: "22 T Iris: ×1/1.0107 sustained, ×1/1.039 on the 5 s window" }
+    ],
+    test: "With a Periodic Burst follower out, compare a Spirit Magus's cast rate on the dummy (its floating numbers per second) with and without the follower.",
+    source: "config_modifier 773000024; record 10201693 (raw affix catalog); research/build-22t-iris-thunder-magus-audit-2026-11-30.md G6",
+    appliesWhen: (ctx) => ctx.minions.some((minion) => minion?.modeled && (minion.lines?.speed || []).some((line) => /Periodic Burst/.test(String(line.source || ""))))
   },
   {
     id: "module-protocols",
@@ -5486,7 +5633,7 @@ export const OPEN_QUESTIONS = Object.freeze([
     title: "Crowd control from support clauses: on whose events, and how often?",
     question: "Support stone affixes that apply a crowd control buff (Blind 276803, Exhaustion 964132928, Sluggish 861666688, Shadow Shot: Eradicate 392468032, Ice Lances: Ice Corrosion 140140992, Tidewell: Undertow 937559104, Defense Form 296793, Precise: Protection Field 462019712) now hold their type on the dummy. Do their \"this skill\" rows fire only on the supported skill's own hits / damage, does Protection Field's Minion Taunt fire at summon time and then every cooldown, does Ice Corrosion's Frost Terra condition hold whenever a Frost Terra is on the board, and does Defense Form's chance read the summoner's held Command?",
     evidence: "game data (partial)",
-    current: "Game records (2026-11-03; src/crowd-control-recipes.js supportRecipeCrowdControl, src/combat-states.js holdRows): the clause is bound to its stone affix by game id. Rows on \"this skill\" (trigger tag 5000002) count the supported setup's own events (its hits for 1000033, its hits and its DoT's server ticks for 1000030); a row a node 111 hands to \"Minions summoned by the supported skill\" (filter target 3) counts those Minions' hits, or fires once per gate-206 cooldown while one is out (Protection Field: Taunt every 6 s within 6 m, the first at t = 0); Ice Corrosion's target state 4015180 (on a Frost Terra) holds while a Frost Terra is on the board (best case: the dummy stands on it). Two chances sit in locals the recipe table drops, read from the raw rows: Defense Form ⌊Command ÷ P1⌋ × P2 with the summoner's Command (src/minion-cores.js commandState, full Command best case), Undertow (Terra Charges a use consumes) ÷ P1 × P2. Reform's buff (313578, Weaken on gaining Barrier, trigger 1000111) is not read.",
+    current: "Game records (2026-11-03; src/crowd-control-recipes.js supportRecipeCrowdControl, src/combat-states.js holdRows): the clause is bound to its stone affix by game id. Rows on \"this skill\" (trigger tag 5000002) count the supported setup's own events (its hits for 1000033, its hits and its DoT's server ticks for 1000030); a row a node 111 hands to \"Minions summoned by the supported skill\" (filter target 3) counts those Minions' hits, or fires once per gate-206 cooldown while one is out (Protection Field: Taunt every 6 s within 6 m, the first at t = 0); Ice Corrosion's target state 4015180 (on a Frost Terra) holds while a Frost Terra is on the board (best case: the dummy stands on it). Two chances sit in locals the recipe table drops, read from the raw rows: Defense Form ⌊Command ÷ P1⌋ × P2 with the summoner's Command (src/minion-cores.js commandState, full Command best case), Undertow (Terra Charges a use consumes) ÷ P1 × P2. Reform's buff (313578, Weaken on gaining Barrier, trigger 1000111) is not read. G10 (2026-11-30, user decision; 22 T Iris audit): on a summon that deals no hit or DoT of its own, a \"this skill\" hit / damage row (1000033 / 1000030) fires on the hits of the Minions it summons, at that summon's own Minions' rate, inflicted by your Minions (src/planner.js supportCrowdControlHolders): Sluggish's Slow on the Lean Phantoms (22 T Iris ×1.06), Exhaustion's Weaken on the Fire Magus (30 T Bing ×1.129); provisional, it rests on the summon support reading (summon-support-minion-tags). Without a crowd control reader the rate is not measured and the type reads held (No DPS effect).",
     alternatives: [
       { reading: "Protection Field's first Taunt comes one cooldown after the summon", effect: "the 5 s / 20 s windows start Taunt 6 s later; the sustained figure is unchanged (4 s of every 6 s either way)" },
       { reading: "Ice Corrosion needs the dummy inside a Frost Terra the build casts at it", effect: "Slow only while the Terra is up under the dummy" }
@@ -5566,13 +5713,26 @@ export const OPEN_QUESTIONS = Object.freeze([
     title: "Do your Minions' hits put ailments on the dummy for the per-ailment-type counters and the ailment conditions?",
     question: "With \"Adds X - Y Base Ailment Damage to Minions\" and \"+X% chance for Minions to inflict Damaging Ailments\", do module and Synthetic Troop Minions' hits inflict Ignite, Trauma and Wilt on the dummy, so that \"for every type of Ailment the enemy has\" lines (Dirty Tricks, Warlock) count them and \"enemy with Trauma\" / \"against Traumatized enemies\" conditions (the follower's Armor Penetration affix) hold?",
     evidence: "game data (partial)",
-    current: "Best case, provisional (2026-11-03): each damaging ailment type you do not already keep on the dummy holds 1 − (1 − p)^(Minion hits/s × its base duration) of the time (Ignite and Trauma 4 s, Wilt 1.5 s), p the whole-percent roll of the Minion chance (82980 writes the three chance fields 2006480 / 2006510 / 2006520), and adds that share to the ailment-type count. Dirty Tricks (13332725) counts the target's states whoever inflicted them. Since 2026-11-03 these types also sit in the enemy-ailment model (src/enemy-ailments.js minionTypes), so every \"enemy with <Ailment>\" / \"<Ailment>ed enemies\" condition and state-dependent effect reads them: at their uptime where the reader settles a share (the follower's Armor shred and Physical-taken affixes, line conditions on the enemy's state, \"damage against <Ailment>ed enemies\" lines), held otherwise; \"when inflicting\" readers and your own Trauma / Wilt stack counts do not take them. No Minion ailment damage is added (open question talent-minion-ailments). Since 2026-11-03 (wiring audit gap 2) the Minion chance and base are read from the game recipes (node 108 on the Minions, to [3]; the Minion-tagged base attributes), so \"+X% Ignite chance for Minions\" (31953) counts, and \"+X% Numbed chance for Minions\" (976439744, field 2006530) holds Numbed 1 − (1 − p)^(Minion Lightning hits/s × 2 s) of the time (no base needed); a Numbed only your Minions keep holds its share of the Numbed stacks (10 with Lightning hits of yours, else 1). The per-type counts and the group-state readers (\"enemies with Elemental Ailments\", \"affected by Ailments\") read the one enemy-ailment list with these shares.",
+    current: "Best case, provisional (2026-11-03): each damaging ailment type you do not already keep on the dummy holds 1 − (1 − p)^(Minion hits/s × its base duration) of the time (Ignite and Trauma 4 s, Wilt 1.5 s), p the whole-percent roll of the Minion chance (82980 writes the three chance fields 2006480 / 2006510 / 2006520), and adds that share to the ailment-type count. Dirty Tricks (13332725) counts the target's states whoever inflicted them. Since 2026-11-03 these types also sit in the enemy-ailment model (src/enemy-ailments.js minionTypes), so every \"enemy with <Ailment>\" / \"<Ailment>ed enemies\" condition and state-dependent effect reads them: at their uptime where the reader settles a share (the follower's Armor shred and Physical-taken affixes, line conditions on the enemy's state, \"damage against <Ailment>ed enemies\" lines), held otherwise; \"when inflicting\" readers and your own Trauma / Wilt stack counts do not take them. No Minion ailment damage is added (open question talent-minion-ailments). Since 2026-11-03 (wiring audit gap 2) the Minion chance and base are read from the game recipes (node 108 on the Minions, to [3]; the Minion-tagged base attributes), so \"+X% Ignite chance for Minions\" (31953) counts, and \"+X% Numbed chance for Minions\" (976439744, field 2006530) holds Numbed 1 − (1 − p)^(Minion Lightning hits/s × 2 s) of the time (no base needed); a Numbed only your Minions keep holds its share of the Numbed stacks (10 with Lightning hits of yours, else 1). The per-type counts and the group-state readers (\"enemies with Elemental Ailments\", \"affected by Ailments\") read the one enemy-ailment list with these shares. G8 (2026-11-30, user decision): Nature's Party's Numbed (record 1953125 rows 3–4, the Thunder Magus) joins the dummy's buff set the same way, as a Minion-inflicted Numbed at min(1, inflictions/s × 2 s), so the per-Ailment-type counters count it; the Magus settles its own Lightning taken from it (src/minion-damage-model.js) and skips the keyword's derived line.",
     alternatives: [
       { reading: "Module and troop Minion hits apply no ailments", effect: "no added type and no Trauma on the dummy (Gemma Chromatic Shot: ×1/1.291 for the types, ×1/1.034 for Swift Shadow Raid's Armor Penetration)" }
     ],
     test: "With the Minion base and chance lines and only Minions hitting the dummy, watch the dummy's debuff bar for Trauma and Wilt.",
     source: "game affixes 817560, 82980, 13332725; src/minion-ailment-types.js; Google AI Mode answer 2026-11-03 (community-level, not tested in game): Minions with base ailment damage and chance inflict Ignite / Trauma / Wilt, counted whoever inflicted them (supports this reading), research/google-ai-mode-answers-2026-11-03.md",
     appliesWhen: (ctx) => Boolean(ctx.planner?.minionAilmentTypes?.active)
+  },
+  {
+    id: "summon-support-ailment-duration",
+    title: "Does a summon support's Ailment Duration shorten or lengthen the ailments its Minions inflict?",
+    question: "With Ailment Termination (−30% Ailment Duration for the supported skill) socketed in a Spirit Magus summon, do the ailments the Magus inflicts (Nature's Party's Numbed on the Thunder Magus, the Frost Magus's Frostbite) last 30% less on the dummy?",
+    evidence: "game data (partial)",
+    current: "Provisional (2026-11-30, user-approved; 22 T Iris audit): Ailment Termination (record 4974517) is node 101, attr 3601 (Ailment Duration) mod 3, −30, on \"this skill\" 5000002, and the ailment path's duration is the type's base field (Numbed 2006881, 2 s; Frostbite 2006804, 4 s) × the attacker's attr 3601 × the target's attr 3602 (chunk 0 §13.1); Numbed buff 170 carries the Ailment tag 5100001. Read: a summon support's Ailment Duration (increased summed, additional multiplied, floored at 0) scales the duration of the ailments that summon's Minions inflict wherever the Minion model holds them by duration: Nature's Party's Numbed stacks (one per infliction, each its duration, up to 10: 10 → 7 on the 22 T Iris build), the Frost Magus's Frostbite hold, and the Minion-inflicted ailment types (src/minion-ailment-types.js: each Minion's hits × its factor). Inferred links: that a summon's \"this skill\" write reaches its Magus's skills (the reading of summon-support-minion-tags), and that the held Numbed count follows the duration (one stack per infliction, each on its own timer).",
+    alternatives: [
+      { reading: "A summon's supports do not reach the ailments its Minions inflict", effect: "Numbed back to 10 stacks (22 T Iris ×1/0.9092 sustained)" }
+    ],
+    test: "With Nature's Party on Iris and a Thunder Magus summon, compare the Numbed stack count on the dummy with and without Ailment Termination on the summon (10 without, 7 with if the reading holds).",
+    source: "game records 4974517, 1953125 row 3 (node 347, ailmentType 5), field 2006881, buff 170; src/summon-support-minion.js, src/minion-damage-model.js, src/minion-ailment-types.js; research/build-22t-iris-thunder-magus-audit-2026-11-30.md",
+    appliesWhen: (ctx) => (ctx.planner?.minions || []).some((minion) => minion.ailmentDurationFactors)
   },
   {
     id: "enemy-ailment-recipe-sources",
@@ -5688,6 +5848,20 @@ export const OPEN_QUESTIONS = Object.freeze([
     test: "On the dummy, cast Ice Lances with Permafrost alone (no Frost Terra on the board): read the Frost Terra's DoT number against a Lv. 20 Frost Terra's tooltip (484 per second, Terra Charge +26% on the board's, +40% on this one's); then add a +Cold / +Spell Skill Level item and see whether it rises; watch the first seconds for a Terra at the first hit.",
     source: "research/support-revived-review-2026-11-13.md §3 G3; src/permafrost-terra.js; src/planner.js (the Permafrost DoT after the skill-hit DoTs); tests/permafrost-frost-terra.test.js",
     appliesWhen: (ctx) => ctx.supports.has("Ice Lances: Permafrost (Noble)")
+  },
+  {
+    id: "mass-effect-max-charges-sources",
+    title: "Mass Effect: do the build's \"+1 Max Charges\" lines count toward its per-charge Effect?",
+    question: "Mass Effect reads \"+X% effect for the supported skill for every +1 Charge, up to +Y%\". Does every \"+1 Max Charges\" that reaches the skill count (talents such as Lich (6,1), slate copies, gear), or only Mass Effect's own +1? And on Aim, does the count include Aim's base charge?",
+    evidence: "game data (partial)",
+    current: "Applied 2026-11-30 (G5 of research/build-22t-iris-thunder-magus-audit-2026-11-30.md; user decision after a user-approved Google AI Mode answer, not an in-game test). Record 867580 is node 114 from field 2006020 (Max Charges) into Effect on [this skill, Empower]; the untagged \"+1 Max Charges\" lines (record 139226) write that field with no tag, so they reach every skill with charges and Mass Effect counts them. On an Empower skill the count is the Max Charges bonus: the supports' +1s and the build's untagged lines (src/empower-effects.js untaggedMaxChargeLines, empowerEffectFactor); on Aim they raise Aim's Max Charges (its recharge, the stat sheet's row) and Mass Effect keeps its existing reading of Aim's charges, the base charge included (src/aim-model.js; cap 3). A scoped (\"for the supported skill\", \"for Dark Gate\") or conditional (\"when Stealth reaches max stacks\") line is not counted. Moved: build-22t-iris-thunder-magus ×1.0943, build-15t-claim-2026-11-10 ×1.0983, build-7t-claim ×1.058, youga-forking-thunder ×1.0516, build-10t-iris2-erosion-magus ×1.0367, build-2t-whirlwind ×1.035, build-10t-claim ×1.022.",
+    alternatives: [
+      { reading: "Only Mass Effect's own +1 (and the supports' Max Charges) counts, as before 2026-11-30", effect: "the moves above undone; the Youga Forking Thunder town panel's Aim row (×1.70, 2 charges' worth of Mass Effect) matches again, though with Lich (6,1) and A Corner of Divinity's +1s on that build neither record reading gives 2 (the bonus alone reads 1 without the lines, 3 with them)" },
+      { reading: "On Aim, Mass Effect counts the bonus over Aim's base charge (as on an Empower skill and in the Google example: base 1 + Mass Effect +1 + one talent +1 = 2 bonus charges)", effect: "Aim with Mass Effect alone reads 1 charge's worth for 2 (every Aim + Mass Effect build lower, the Youga panel further off); build-15t-claim-2026-11-10's Aim 2 charges' worth for 3" }
+    ],
+    test: "On the dummy, with Aim (or an Empower skill) supported by Mass Effect, read Aim's (the Empower's) Effect on its tooltip or the panel with and without a plain \"+1 Max Charges\" talent; the per-charge value moving by one step settles it.",
+    source: "research/build-22t-iris-thunder-magus-audit-2026-11-30.md G5; src/empower-effects.js untaggedMaxChargeLines; src/aim-model.js; src/line-coverage.js (the \"+N Max Charges\" badge); tests/panel-breakdown-compare.test.js (the Youga Aim row)",
+    appliesWhen: (ctx) => ctx.supports.has("Mass Effect")
   },
   {
     id: "heart-of-the-storm-gate-251",

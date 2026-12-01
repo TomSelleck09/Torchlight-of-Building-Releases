@@ -50,7 +50,7 @@ import { netherKingFixedAffixesSs13 } from "./data/nether-king-slate-affixes-ss1
 import { netherKingUltimateAffixesSs13 } from "./data/nether-king-ultimate-affixes-ss13.js";
 import { netherKingNodesSs14, retiredNetherKingNodesSs14 } from "./data/nether-king-nodes-ss14.generated.js";
 import { craftedSlateShape, legendarySlateShapes } from "./slate-judgment.js";
-import { canPlaceSlate, isOverlaySlate, netherKingFilledBrands, netherKingGrowCount, netherKingGrowthFor, slateCells, slateTransformRules } from "./slate-board.js";
+import { canPlaceSlate, netherKingFilledBrands, netherKingGrowCount, netherKingGrowthFor, slateCells, slateTransformRules } from "./slate-board.js";
 import { DEFAULT_GAME_DIRECTION, GAME_SLATE_NAME_ALIASES, LEGENDARY_SLATE_GEOMETRY, UNDRAWN_GAME_SLATES, craftedSlateGod, craftedSlateShapeForId, gameDirectionTurn, netherDirectionTurn, plannerGodKey, plannerPlacementForCells, slatePlacementCandidates, solveSlateBoard, turnKeepsFootprint } from "./slate-shape-ids.js";
 import { isValidPedigreeAffix } from "./pedigree-slots.js";
 import { etherealPrismBases, prismAffixes, prismHazeBaseAffixes, prismMutationAffix, prismMutationDownsides } from "./prism-crafting.js";
@@ -1265,7 +1265,7 @@ function legendarySlateRecord({ entry, item, id, gameName, idMap, record }) {
   const boardSlate = { ...crafted, shape };
   const missing = item.Direction == null || item.Direction === "";
   Object.assign(record, {
-    title, crafted, plannerShape: shape, calibrated: Boolean(geometry.anchor), overlay: isOverlaySlate(boardSlate), talentSuffix: affixes.length > 0 || isNether,
+    title, crafted, plannerShape: shape, calibrated: Boolean(geometry.anchor), talentSuffix: affixes.length > 0 || isNether,
     mirrorNote: `${title}: game direction ${item.Direction ?? "none"} is a quarter turn; the planner flips this slate instead of rotating it, and for its shape that turn is a mirror`,
     noMatchReason: "the planner cannot turn this slate to the logged orientation; parked beside the board"
   });
@@ -1346,13 +1346,13 @@ function resolveSlates(tree, idMap, report, state) {
     if (!record.parkReason) Object.assign(record, slateRecordCandidates(record, Number(entry.Index)));
     return record;
   });
-  const solved = solveSlateBoard(records.map((record) => ({ overlay: record.overlay, candidates: record.crafted && !record.parkReason ? record.candidates : [] })));
+  const solved = solveSlateBoard(records.map((record) => ({ candidates: record.crafted && !record.parkReason ? record.candidates : [] })));
   // Too large to search (not expected on a 24-cell board): calibrated readings in log order.
   const results = solved || (() => {
     const placed = [], taken = {};
     return records.map((record) => {
       const candidate = record.crafted && !record.parkReason ? record.candidates.find((entry) => entry.cost === 0) : null;
-      const slate = candidate && { ...record.crafted, shape: record.plannerShape, overlay: record.overlay };
+      const slate = candidate && { ...record.crafted, shape: record.plannerShape };
       if (!candidate || !canPlaceSlate(slate, candidate.placement, taken, placed)) return { status: "unplaced" };
       taken[record.id] = candidate.placement; placed.push(slate);
       return { status: "placed", candidate };

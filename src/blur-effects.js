@@ -3,7 +3,9 @@ import { normalizePercentageText } from "./percentage-text.js";
 import { FIXED_BLUR_RATING } from "./blur-sources.js";
 import { slateTalentLines } from "./nether-king-authority.js";
 
-export function calculateBlurEffects({ equipment, talents = [], slates = [], active = false, recentlyEnded = false, hasSource = false } = {}) {
+// `prismLines`: the active Ethereal Prism lines (modifierTexts origin "prism"): Phantasmagoria's "Has 120 point(s) of fixed Blur Rating"
+// (record 473158944) and any prism Blur line (build-12t review F1, 2026-11-30).
+export function calculateBlurEffects({ equipment, talents = [], slates = [], active = false, recentlyEnded = false, hasSource = false, prismLines = [] } = {}) {
   const texts = [], ratingGainSources = [];
   const add = (text, source, multiplier = 1) => texts.push({ text: normalizePercentageText(text), source, multiplier });
   for (const item of equipment?.candidateItems || []) for (const text of effectiveGearModifierTexts(item)) {
@@ -16,6 +18,7 @@ export function calculateBlurEffects({ equipment, talents = [], slates = [], act
   // too. Daze is one state (a boolean below), so a Daze slate plus the Daze core still count once (cores never stack, user rule 2026-10-21; Q7).
   for (const panel of talents) for (const core of panel.activeCores || []) for (const text of (core.description || "").split("|")) add(text.trim(), `${panel.name} core: ${core.name}`);
   for (const slate of slates) for (const text of slateTalentLines(slate)) add(text.replace(/^.*:\s*/, ""), slate.name);
+  for (const line of prismLines) for (const text of String(line.text ?? "").split("\n")) if (text.trim()) add(text.trim(), line.source, line.multiplier ?? 1);
   // Blur Effect can close a longer modifier: Valerie's Night Stroll (corroded) "Refreshes Blur upon gaining
   // Blur , Interval: 1s. +49% Blur Effect" is one line, so the clause after a sentence break counts too.
   const effectPercent = texts.reduce((sum, line) => sum + (Number(line.text.match(/(?:^|[.;]\s+)([+-]?[\d.]+)% Blur Effect$/i)?.[1]) || 0) * line.multiplier, 0);

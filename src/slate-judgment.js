@@ -121,8 +121,11 @@ function scaleClause(effect, fromPercent, toPercent, projection) {
       const base = fromPercent ? Math.round(Number(digits) / (1 + fromPercent / 100)) : Number(digits);
       return `${sign}${judgmentWholeValue(base, toPercent, { nearest: projection })}${percent}`;
     }
+    // A GetEffectScale[]*X number (form "s", and every number of a clause the table does not list) is continuous in the record: no text
+    // rounding beyond float noise (36 T Gemma audit G4, 2026-11-30: Contamination's projected "0.14% … per 1% Life sealed" at −76% is
+    // 0.0336%, the panel's Divinity Slate ×1.34; the 3-decimal text read 0.034%).
     const scaled = Number(digits) * (1 + toPercent / 100) / (1 + fromPercent / 100);
-    return `${sign}${Math.round(scaled * 1000) / 1000}${percent}`;
+    return `${sign}${Math.round(scaled * 1e9) / 1e9}${percent}`;
   });
 }
 

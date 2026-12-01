@@ -1415,6 +1415,9 @@ export function othersIgniteLayer(ctx) {
 // tick-affliction-fire-hit-live.
 export const TRUE_FLAME_HIT_SOURCE = "Core talent: True Flame (Affliction on an Ignited dummy)";
 const MAGMASKULL_HIT_SOURCE = /: Affliction's added effect$/;
+// Magmaskull's corroded "+X% additional Hit Fire Damage to enemies with Max Affliction" (record 3968477, target state 4000900; 5 T Berserking audit
+// G4, 2026-11-30): in full while the loop's rating is at Max Affliction (100), as Pain Amplification's DoT gate (src/tick-ailments.js).
+const MAX_AFFLICTION_HIT_SOURCE = /: against Max Affliction$/;
 function trueFlameApplied(planner) {
   return Object.values(planner.afflictionFireHits?.bySetup || {}).some((entries) => (entries || []).some((entry) => entry.key === "trueFlame" && entry.applied));
 }
@@ -1430,7 +1433,7 @@ export function afflictionFireLayer(ctx) {
   const followerHeld = (world) => followerAlways || (others?.buff && (world.buffs.get(others.buff)?.stacks || 0) > 0) ? 1 : 0;
   const ignited = (world) => 1 - (1 - ownHeld(world)) * (1 - followerHeld(world)) * (1 - minionShare);
   const rating = (world) => Math.max(0, Number(world.affliction?.rating) || 0);
-  const counts = { trueFlame: 0, magmaskull: 0 };
+  const counts = { trueFlame: 0, magmaskull: 0, maxAffliction: 0 };
   for (const target of ctx.targets) {
     for (const line of target.claim("afflictionFire", (item) => item.source === TRUE_FLAME_HIT_SOURCE)) {
       target.addModifier(line, { percent: line.value, amount: (world) => line.value * rating(world) / heldRating * ignited(world), steadyAmount: line.value });
@@ -1440,10 +1443,14 @@ export function afflictionFireLayer(ctx) {
       target.addModifier(line, { percent: line.value, amount: (world) => rating(world) > 0 ? line.value : 0, steadyAmount: line.value });
       counts.magmaskull += 1;
     }
+    for (const line of target.claim("afflictionFire", (item) => MAX_AFFLICTION_HIT_SOURCE.test(item.source))) {
+      target.addModifier(line, { percent: line.value, amount: (world) => rating(world) >= 100 - 1e-9 ? line.value : 0, steadyAmount: line.value });
+      counts.maxAffliction += 1;
+    }
   }
-  if (!counts.trueFlame && !counts.magmaskull) return;
+  if (!counts.trueFlame && !counts.magmaskull && !counts.maxAffliction) return;
   const ignitedBy = ["your Ignite's held probability", others?.buff ? `the follower's Ignite (${others.followerSkills.join(", ")})` : "", followerAlways ? `the follower's ${others.followerUnplaced.join(", ")} held (not on the loop)` : "", minionShare > 0 ? `your Minions' (${Math.round(minionShare * 1000) / 10}%)` : ""].filter(Boolean).join(", ");
-  ctx.reported("afflictionFire").events = [counts.trueFlame ? `True Flame: its value × the rating now ÷ ${Math.round(heldRating * 1000) / 1000} × the dummy Ignited by anyone (${ignitedBy})` : "", counts.magmaskull ? "Magmaskull: in full while the dummy has Affliction" : ""].filter(Boolean).join("; ") + "; from a clean dummy (open question tick-affliction-fire-hit-live)";
+  ctx.reported("afflictionFire").events = [counts.trueFlame ? `True Flame: its value × the rating now ÷ ${Math.round(heldRating * 1000) / 1000} × the dummy Ignited by anyone (${ignitedBy})` : "", counts.magmaskull ? "Magmaskull: in full while the dummy has Affliction" : "", counts.maxAffliction ? "the Max Affliction line: in full while the rating is at 100" : ""].filter(Boolean).join("; ") + "; from a clean dummy (open question tick-affliction-fire-hit-live)";
 }
 
 // "+X% Fire Penetration against Ignited enemies" (records 101010706 / 391400: attr 5104 mod 1, `mine` empty, the target in state Ignited 4000130) on

@@ -162,7 +162,17 @@ const SHARED_STAR_MAP = (() => {
   for (const stone of Object.values(SUPPORT_STONES)) for (const [id, args] of stone.star ?? []) if (id === 825739 && isLevelMap(args[0])) return args[0];
   return null;
 })();
+/** Whether a support's stone carries the star damage line (affix 825739, or 101010475 on the summons' Minions): true / false, null when the
+ * stone is unknown. 312 of the 313 Magnificent / Noble stones carry it; the one other's star map is its own affix 101010466 and it has no
+ * star damage bonus (2026-11-30, research/noble-magnificent-audit-2026-11-30.md). */
+export function supportHasStarDamage(name) {
+  const stone = name ? supportStone(name) : null;
+  if (!stone) return null;
+  return (stone.star ?? []).some(([id]) => id === 825739 || id === 101010475);
+}
 export function gameStarBonus(stars, name = null) {
+  // A known stone without the star damage line has no star damage bonus (no fallback to the shared map).
+  if (supportHasStarDamage(name) === false) return 0;
   const own = name ? (supportStone(name)?.star ?? []).find(([id]) => id === 825739 || id === 101010475) : null;
   const map = own ? own[1][0] : SHARED_STAR_MAP;
   const value = map ? gameLevelValue(map, Math.max(1, Math.min(5, Number(stars) || 1))) : null;

@@ -6,6 +6,30 @@ import { recipeDataVersion } from "./recipe-interpreter.js";
 import { talentNodeClauses } from "./inverse-image-values.js";
 import { normalizePercentageText } from "./percentage-text.js";
 import { statAt } from "./stat-pool.js";
+import { skillGameTagsSs13 } from "./data/skills/support-eligibility-ss13.generated.js";
+import { minionSkillOwnersSs13 } from "./data/skills/minion-skill-owners-ss13.generated.js";
+
+// "+N Minion Skill Level" (record 101080039: field 2006400 on the Minions tag 6000340) raises the skills whose stone carries 6000340: the
+// skills that summon a Minion (Spirit Magus and Synthetic Troop summons, modules). The catalog's reference data tags carry no Minion tag, so a skill
+// takes "Minion" here from its stone's own tags (skillGameTagsSs13: the linked catalog skills; minionSkillOwnersSs13: every summon that owns
+// Minion skills, modules included). A Summon-tagged skill without it (Dazzling Bloom 2420, Dark Gate, Radical Order, the Empower summons) and
+// every support (support stones carry Summon 6000180 and Non-Minions 6000170, never 6000340) take none (user decision 2026-11-30, superseding
+// the 2026-10-22 "every Summon skill" reading).
+const MINIONS_TAG_ID = 6000340;
+const MINION_STONE_SKILLS = new Set([
+  ...Object.entries(skillGameTagsSs13).filter(([, entry]) => (entry.tags || []).includes(MINIONS_TAG_ID)).map(([name]) => name),
+  ...minionSkillOwnersSs13.filter((owner) => (owner.gameTagIds || []).includes(MINIONS_TAG_ID)).map((owner) => owner.owner)
+]);
+const OWNER_STONE_TAGS = new Map(minionSkillOwnersSs13.map((owner) => [owner.owner, owner.gameTagIds || []]));
+/** A skill's own stone tag ids, by name (the linked catalog skills and the Minion owners, modules included); [] when neither lists it. */
+export const stoneTagIdsFor = (name) => [...new Set([...(skillGameTagsSs13[name]?.tags || []), ...(OWNER_STONE_TAGS.get(name) || [])])];
+/** Does this skill's stone carry the Minions tag 6000340? (By its game stone; a support never does.) */
+export const stoneCarriesMinionTag = (skill) => skill?.role !== "support" && MINION_STONE_SKILLS.has(skill?.name);
+/** The skill with "Minion" in its level tags when its stone carries 6000340 (the level readers' tag set; the same object otherwise). */
+export function withStoneLevelTags(skill) {
+  if (!skill || (skill.tags || []).includes("Minion") || !stoneCarriesMinionTag(skill)) return skill;
+  return { ...skill, tags: [...(skill.tags || []), "Minion"] };
+}
 
 const levelPattern = /([+-]\d+)\s+(?:to\s+)?([A-Za-z]+(?:\s+[A-Za-z]+){0,2})\s+(?:Skill Levels?\b|Skills['’]? Levels?\b)/gi;
 
@@ -32,9 +56,8 @@ function matchingBonusDetail(text, skill) {
     // Level": Spell and Projectile skills); a multi-word tag ("Spirit Magus", "Synthetic Troop") matches whole first.
     // Before 2026-10-18 a compound category matched no skill (On the Sublime's line read Inactive on Homing Frost Bolt).
     const words = category.split(/\s+/);
-    // "+N Minion Skill Level" raises Summon skills (user decision 2026-10-22: Spirit Magus and Synthetic Troop summons, modules and
-    // every other Summon skill); no catalog skill carries a Minion tag, so the word reads as the Summon tag.
-    const hasTag = (word) => tags.has(word) || (word === "minion" && tags.has("summon"));
+    // "+N Minion Skill Level": the skill's "Minion" tag comes from its stone (withStoneLevelTags; tag 6000340, user decision 2026-11-30).
+    const hasTag = (word) => tags.has(word);
     const tagged = hasTag(category) || (words.length > 1 && words.every(hasTag));
     // "+N <tag> Active Skill Level": the Active part is the role, the other words are tags the skill needs. Each match counts
     // once, so a line is never added twice through two categories.
@@ -51,7 +74,7 @@ const matchingBonus = (text, skill) => matchingBonusDetail(text, skill).total;
 
 /** Does a skill-level line ("+2 Fire Skill Level", "+1 to All Skills' Levels") raise this skill? (coverage badges) */
 export function skillLevelLineApplies(text, skill) {
-  return matchingBonus(text, skill) !== 0;
+  return matchingBonus(text, withStoneLevelTags(skill)) !== 0;
 }
 
 // "+1 Main Skill Level for each empty Passive Skill Slot" / "+1 Passive Skill Level for each empty Active Skill Slot" (Necklace of
@@ -170,6 +193,7 @@ export function skillLevelCandidates(sources) {
 /** One skill's levels from the walk's candidates (skillLevelBonus's reduction; the per-line Math.trunc kept). `sources` gives the empty skill
  * slots and the level facts, read at the call. */
 export function skillLevelFromCandidates(skill, candidates, sources) {
+  skill = withStoneLevelTags(skill);
   const contributions = [];
   const keyParts = levelKeyParts(skill);
   const add = (text, name, multiplier = 1, origin = "gear") => {

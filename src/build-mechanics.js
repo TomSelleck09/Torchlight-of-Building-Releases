@@ -162,7 +162,7 @@ function intelligenceFromSheetReading(line, intelligence, mark) {
   if (read) { intelligence.sources.push({ source: line.source, text: line.text }); mark(line, "Intelligence (main-stat damage; the stat sheet's reading)"); }
 }
 
-export function collectBuildMechanics({ main, setups = [], activeNames = new Set(), modifierTexts = [], specialSupportConfigs = {}, castsPerSecond = 0, curseLimitMaximum = 1, skillCurses = [], heroMemories = { lines: [] }, targetLife = true, auraAilmentChance = null, minionsDealDamage = false, twoHandedWeapon = false, grantedSupportLevelBonus = () => 0, triggeredSkillLevel = null, minionAilmentTypes = [], eventSources = null, tenacityGain = null, dealtTypesBySetup = null, statReader = null } = {}) {
+export function collectBuildMechanics({ main, setups = [], activeNames = new Set(), modifierTexts = [], specialSupportConfigs = {}, castsPerSecond = 0, curseLimitMaximum = 1, skillCurses = [], heroMemories = { lines: [] }, targetLife = true, auraAilmentChance = null, minionsDealDamage = false, twoHandedWeapon = false, grantedSupportLevelBonus = () => 0, triggeredSkillLevel = null, minionAilmentTypes = [], eventSources = null, tenacityGain = null, dealtTypesBySetup = null, statReader = null, otherCurse = false } = {}) {
   const recognized = new Map();
   // A curse an item or a talent casts (node 2320 at the level parameter: "Triggers Lv. N X Curse …", Fiery Oath, Dual Kismet: Spindle, the Minion
   // and Nearby Sentries triggers) takes the build's skill level lines from its printed level (user decision 2026-11-16; src/planner.js
@@ -173,6 +173,8 @@ export function collectBuildMechanics({ main, setups = [], activeNames = new Set
     return { name, level: levels.effectiveLevel, ...(levels.addedLevels ? { baseLevel: levels.baseLevel, addedLevels: levels.addedLevels } : {}), source: line.source, text, origin: line.origin, slot: line.slot, cast: true, ...(levels.fixedLevel ? { fixedLevel: true } : {}), ...extra };
   };
   const mark = (line, note) => recognized.set(normalizePercentageText(line.text), note);
+  // "+X% damage against Cursed enemies" entries (per-path badge check F2, below): kept in place, removed when the dummy holds no curse.
+  const versusCursed = [];
   // A gear-triggered curse's own event (wiring audit W2 gap 3, 2026-11-03): its record's trigger rows (src/trigger-rows.js) against
   // the build's sources `eventSources` ({ hit: your hits, dot: your DoT, minion: your Minions' damage }; null: not known, held as before).
   // Without a recipe the wording decides ("on hit" your hits, "upon dealing / inflicting damage" your hits or DoT, "you or your Minions"
@@ -304,18 +306,22 @@ export function collectBuildMechanics({ main, setups = [], activeNames = new Set
         const immolate = mainSupports.some((item) => item.name === "Scorching Beam: Immolate (Noble)");
         const explosionsPerSecond = immolate ? 0 : Math.max(0, castsPerSecond) / Math.max(1, maxStacks);
         const stacks = roll ? Math.min(Number(roll[3]), explosionsPerSecond * Number(roll[2])) : 0;
-        const value = Math.round((stars + (roll ? Number(roll[1]) * stacks : 0)) * 10000) / 10000;
+        const explosionValue = Math.round((roll ? Number(roll[1]) * stacks : 0) * 10000) / 10000;
         notes.push(`${support.name}: +${stars}% star bonus${roll ? `; +${roll[1]}% per explosion within ${roll[2]} s × ${Math.round(stacks * 1000) / 1000} (${immolate ? "Immolate: the beam never explodes" : `${Math.round(castsPerSecond * 1000) / 1000} casts/s ÷ ${maxStacks} Max Channeled Stacks = ${Math.round(explosionsPerSecond * 1000) / 1000} explosions/s`}, up to ${roll[3]}; provisional)` : ""}.`);
-        if (value) pushAll({ source: `Support: ${support.name}`, text: `+${value}% additional damage for the supported skill (Shockwave: star bonus${roll ? ` + ${roll[1]}% × ${Math.round(stacks * 1000) / 1000} explosions within ${roll[2]} s` : ""})`, value, category: "Additional damage" }, { hitBucket: "additional", igniteBucket: "additional" });
+        // The star bonus and the per-explosion roll are separate additional factors (they multiply; 2026-11-30, see below).
+        if (stars) pushAll({ source: `Support: ${support.name}`, text: `+${stars}% additional damage for the supported skill`, value: stars, category: "Additional damage" }, { hitBucket: "additional", igniteBucket: "additional" });
+        if (explosionValue) pushAll({ source: `Support: ${support.name}`, text: `+${explosionValue}% additional damage for the supported skill (Shockwave: ${roll[1]}% × ${Math.round(stacks * 1000) / 1000} explosions within ${roll[2]} s)`, value: explosionValue, category: "Additional damage" }, { hitBucket: "additional", igniteBucket: "additional" });
         continue;
       }
-      // Star bonus plus a rolled "+X% additional damage for the supported skill", combined into one line on this path
-      // (unchanged from the calibrated Immolate reading; skill hits and skill DoTs keep the two as separate lines).
+      // Star bonus and a rolled "+X% additional damage for the supported skill": two additional factors that multiply (2026-11-30,
+      // user-approved; research/noble-magnificent-audit-2026-11-30.md): the star bonus and the tier roll are both affix 825739, one
+      // attr 57191 mod 4 write each, and the SS14 hovers read their product (30 T Emission: 0.80 / 1.32 rows, Skill ×6.2326 against
+      // ×6.23; 8 T Sacrifice 1.33 = 1.2 × 1.11). Skill hits and skill DoTs already kept them as separate lines; this path summed them.
       // Feud's roll (damage taken by the selected enemy) keeps its earlier main-skill reading as additional damage (provisional).
       const roll = sumOf(clauses.filter((clause) => clause.origin === "roll" && clause.family === "additional" && !clause.typed))
         + (/Feud \(Magnificent\)$/.test(support.name) ? sumOf(clauses.filter((clause) => clause.origin === "roll" && clause.family === "target")) : 0);
-      const value = stars + roll;
-      if (value) pushAll({ source: `Support: ${support.name}`, text: `+${value}% additional damage for the supported skill`, value, category: "Additional damage" }, { hitBucket: "additional", igniteBucket: "additional" });
+      if (stars) pushAll({ source: `Support: ${support.name}`, text: `+${stars}% additional damage for the supported skill`, value: stars, category: "Additional damage" }, { hitBucket: "additional", igniteBucket: "additional" });
+      if (roll) pushAll({ source: `Support: ${support.name}`, text: `${roll >= 0 ? "+" : ""}${roll}% additional damage for the supported skill`, value: roll, category: "Additional damage" }, { hitBucket: "additional", igniteBucket: "additional" });
       for (const clause of clauses.filter((item) => item.origin !== "star")) scopedMainLine(support, clause);
       continue;
     }
@@ -327,10 +333,9 @@ export function collectBuildMechanics({ main, setups = [], activeNames = new Set
       else scopedMainLine(support, clause);
     }
   }
-  if (perStackSupercharge || superchargeFlat) {
-    const value = superchargeFlat + perStackSupercharge * maxStacks;
-    pushAll({ source: "Support: Supercharge (full channel)", text: `+${superchargeFlat}% and +${perStackSupercharge}% per channeled stack × ${maxStacks}`, value, category: "Additional damage" }, { hitBucket: "additional", igniteBucket: "additional" });
-  }
+  // Supercharge's star bonus and its per-stack roll are separate additional factors (they multiply; 2026-11-30, as above).
+  if (superchargeFlat) pushAll({ source: "Support: Supercharge (full channel)", text: `+${superchargeFlat}% (star bonus)`, value: superchargeFlat, category: "Additional damage" }, { hitBucket: "additional", igniteBucket: "additional" });
+  if (perStackSupercharge) pushAll({ source: "Support: Supercharge (full channel)", text: `+${perStackSupercharge}% per channeled stack × ${maxStacks}`, value: perStackSupercharge * maxStacks, category: "Additional damage" }, { hitBucket: "additional", igniteBucket: "additional" });
 
   // Skill-scoped ailment base and chance: the main skill's own text and the supports on it.
   const allScopedAilmentLines = beamActive ? collectSkillScopedAilmentLines(main) : [];
@@ -460,7 +465,7 @@ export function collectBuildMechanics({ main, setups = [], activeNames = new Set
     match = text.match(/^\+(\d+(?:\.\d+)?)% additional damage for every \+(\d+) additional Max Channeled Stack\(s\)$/i);
     if (match && beamActive) { const value = round(number(match[1]) * scale * additionalMaxStacks / number(match[2])); pushAll({ source: line.source, text: `${text} (${additionalMaxStacks} additional)`, value, category: "Additional damage" }, { hitBucket: "additional", igniteBucket: "additional" }); mark(line, `Additional damage per additional max channeled stack (${additionalMaxStacks})`); continue; }
     match = text.match(/^\+(\d+(?:\.\d+)?)% damage against Cursed enemies$/i);
-    if (match) { pushAll({ source: line.source, text, value: number(match[1]) * scale, category: "Increased damage", condition: "cursed target" }, { hitBucket: "increased", igniteBucket: "increased" }); mark(line, "Increased damage vs Cursed (target cursed)"); continue; }
+    if (match) { const hitLength = hit.length, entry = { source: line.source, text, value: number(match[1]) * scale, category: "Increased damage", condition: "cursed target" }; pushAll(entry, { hitBucket: "increased", igniteBucket: "increased" }); versusCursed.push({ line, entry, hitEntry: hit[hitLength] }); mark(line, "Increased damage vs Cursed (target cursed)"); continue; }
     match = text.match(/^([+-]?\d+(?:\.\d+)?)% Curse Effect$/i);
     if (match) { curseEffectEntries.push({ source: line.source, text, value: number(match[1]) * scale }); mark(line, "Curse Effect"); continue; }
     // Item-granted supports: game node 244 installs support stone P1-level on skillPos 1 (the Main Skill),
@@ -704,6 +709,18 @@ export function collectBuildMechanics({ main, setups = [], activeNames = new Set
   });
   const duplicateGearCurses = notAppliedCurses;
   // Two items can carry the same trigger text; the applied copy keeps its label.
+  // "+X% damage against Cursed enemies" (Warlock (2,0) and its slate / Nether King copies, the pacts' copies: an increased damage write with the
+  // Cursed state 4000560 on the record's target side) holds only while a curse is on the dummy (per-path badge check F2, user decision 2026-11-30;
+  // research/per-path-badge-check-2026-11-30.md §3.5). The generic skill hits already gate it (src/skill-hit-lines.js targetCursed); here the
+  // beam hit, Ignite, DoT, Trauma and Wilt ledgers and the Reaps that settle them read the same reading: the planner's targetCursed (skill bar
+  // curses, the gear curses that apply, a "Curse upon dealing damage" / "are cursed by" line, Dance of the Deep's Crimson Tide), so a build with
+  // no curse loses the line everywhere. Kept in place when cursed (the entries' order is unchanged).
+  const dummyCursed = skillCurses.length > 0 || activeGearCurses.length > 0 || modifierTexts.some((line) => /Curse upon dealing damage|are cursed by/i.test(line.text)) || Boolean(otherCurse);
+  if (!dummyCursed && versusCursed.length) {
+    const drop = new Set(versusCursed.flatMap(({ entry, hitEntry }) => [entry, hitEntry].filter(Boolean)));
+    for (const list of [hit, igniteIncreased]) { const kept = list.filter((item) => !drop.has(item)); list.splice(0, list.length, ...kept); }
+    for (const { line } of versusCursed) mark(line, "Inactive: no curse on the dummy");
+  }
   for (const curse of activeGearCurses) recognized.set(normalizePercentageText(curse.text), `${curse.name} curse`);
   for (const curse of notAppliedCurses) { const key = normalizePercentageText(curse.text); if (!activeGearCurses.some((item) => normalizePercentageText(item.text) === key)) recognized.set(key, `Inactive: ${curse.reason}`); }
   if (overLimitCurses.length) notes.push(`Curse limit ${curseLimitMaximum}: ${overLimitCurses.map((curse) => `${curse.name} (${curse.source})`).join(", ")} past the limit, applied anyway (${overLimitWarning}).`);
@@ -911,7 +928,8 @@ export function collectBuildMechanics({ main, setups = [], activeNames = new Set
   for (const entry of Object.values(allTypes)) entry.percent = round(entry.sources.reduce((sum, line) => sum + line.value, 0));
   const penetration = { firePercent: round(penetrationSources.reduce((sum, line) => sum + line.value, 0)), sources: penetrationSources, byType: penetrationByType, dealtTypes: [...dealtTypes], allTypes };
 
-  const superchargeFactorAt = (stacks) => 1 + (superchargeFlat + perStackSupercharge * stacks) / 100;
+  // The star bonus is its own factor, so it cancels in the ramp's ratio to the full channel (2026-11-30).
+  const superchargeFactorAt = (stacks) => (1 + superchargeFlat / 100) * (1 + perStackSupercharge * stacks / 100);
   // Average over a window that starts at the minimum stack count, relative to the full-channel value used in the ledgers.
   const channelRamp = (seconds, rate = castsPerSecond) => {
     if (!(seconds > 0) || !(perStackSupercharge > 0)) return 1;

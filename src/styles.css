@@ -93,8 +93,6 @@ footer { padding:26px 20px; border-top:1px solid var(--line); text-align:center;
 .slate-piece{pointer-events:none}
 .slate-piece i{pointer-events:auto}
 .slate-piece span,.slate-piece strong,.slate-piece em{pointer-events:none}
-.slate-piece.overlay-slate{z-index:6}
-.slate-piece.overlay-slate.dragging{z-index:20}
 .slate-quick-tools{position:absolute;z-index:30;left:clamp(8px,var(--tool-x),calc(100% - 265px));top:clamp(8px,var(--tool-y),calc(100% - 82px));min-width:230px;padding:10px;border:1px solid #394454;border-radius:8px;color:#d9e0e8;background:#171e29;box-shadow:0 10px 28px rgba(0,0,0,.48)}.slate-quick-tools>strong{display:block;margin-bottom:8px;font-size:.72rem}.slate-quick-tools>div{display:flex;gap:5px}.slate-quick-tools button{display:grid;place-items:center;width:31px;height:31px;padding:0;border:0;border-radius:4px;color:#b8c3cf;background:#202938;cursor:pointer}.slate-quick-tools button:hover{color:#fff;background:#2d394a}.slate-quick-tools button.danger{margin-left:auto;color:#fff;background:#d8323b}
 .slate-capture { position:relative; width:100%; aspect-ratio:740/720; overflow:hidden; border:1px solid #30475a; border-radius:7px; background:#102231; }
 .slate-capture img { position:absolute; width:259.46%; max-width:none; height:auto; left:-102.7%; top:-17.6%; pointer-events:none; user-select:none; }
@@ -1207,12 +1205,20 @@ body.unified-planner .granted-support-entry .lane-support-art{flex:0 0 16px!impo
 .planner-tooltip .granted-support-entry .art-frame{display:block}
 /* Curse past the curse limit (skill bar order, user-confirmed 2026-10-19): red outline in the energy-overused red, no fill. */
 /* Curse left out by the curse limit: a 3px red ring with a dark hairline (1px gap) and a red glow, plus a CURSE OFF badge. */
-.catalogue-skill-row.curse-limit-row,#equipment-grid .equipment-item.curse-limit-item{outline:3px solid #e33349!important;outline-offset:1px!important;box-shadow:0 0 0 1px rgba(0,0,0,.6),0 0 12px 2px rgba(227,51,73,.75)!important}
+.catalogue-skill-row.curse-limit-row,#equipment-grid .equipment-item.curse-limit-item,#overview-gear .equipment-item.curse-limit-item,#equipment-inventory .inventory-item.curse-limit-item,.overview-skill.curse-limit-item,.slate-piece.curse-limit-item:not(.ov-item){outline:3px solid #e33349!important;outline-offset:1px!important;box-shadow:0 0 0 1px rgba(0,0,0,.6),0 0 12px 2px rgba(227,51,73,.75)!important}
 .catalogue-skill-row.curse-limit-row .skill-primary-socket{box-shadow:0 0 0 2px #e33349}
+.slate-piece.curse-limit-item:not(.ov-item){z-index:3}
 em.curse-off-badge{padding:3px 5px;border:1px solid #e33349;border-radius:3px;color:#fff;background:#e33349;box-shadow:0 1px 4px rgba(0,0,0,.65);font-size:.52rem;font-style:normal;font-weight:800;letter-spacing:.04em;line-height:1;text-transform:none;white-space:nowrap}
 body.unified-planner #equipment-view #equipment-grid .equipment-item>.curse-off-badge{position:absolute!important;z-index:4!important;top:5px;right:auto;bottom:auto;left:5px;pointer-events:auto}
 body.unified-planner #equipment-view #equipment-grid .equipment-item>.curse-off-badge{top:auto;bottom:6px;left:50%;transform:translateX(-50%)}
 .skill-row-name>.curse-off-badge{display:inline-block;margin-bottom:4px}
+/* The same OVER LIMIT badge on the Overview gear tile and the equipped copy in the Gear inventory (user request 2026-12-01). */
+body.unified-planner #overview-gear .equipment-item.curse-limit-item{position:relative}
+body.unified-planner #overview-gear .equipment-item>.curse-off-badge{position:absolute;z-index:4;top:auto;bottom:6px;left:50%;transform:translateX(-50%);pointer-events:auto}
+/* In the inventory the name fills the tile's foot, so the badge sits on the icon's lower edge. */
+#equipment-inventory .inventory-item.curse-limit-item .inventory-item-icon{position:relative}
+#equipment-inventory .inventory-item-icon>.curse-off-badge{position:absolute;z-index:4;bottom:0;left:50%;transform:translateX(-50%);pointer-events:auto}
+.overview-skill.curse-limit-item{border-radius:50%}
 .curse-limit-note{margin:0 0 6px;padding:5px 10px;color:#ff7d7d;font-size:.74rem;line-height:1.35}
 .planner-tooltip .trait-grant-note{margin:8px 0 0;padding:5px 8px;border-left:2px solid #75d8f6;color:#d8eaf0;background:#12232b;font-size:.68rem;line-height:1.4}
 /* A skill or support with no icon (Clockwork Core has no catalog art): no broken-image frame. */
@@ -5033,3 +5039,28 @@ body.layout-tabs .site-header .header-menu>button.language-option.current{color:
 html[lang="zh-CN"] body.unified-planner .hero-identity:before{content:"英雄特性";letter-spacing:.08em}
 html[lang="zh-CN"] body.unified-planner .follower-identity:before{content:"追随者"}
 html[lang="zh-CN"] .talent-board-tabs:before{content:"天赋面板"}
+/* The stats sidebar's damage rows open one damage-limit tooltip (user decision 2026-12-01; src/damage-limit-tooltip.js). It is a skill tooltip
+   (the slate look above); these rules only lay out its title without an icon, its table and its lines. Lost figures take the negative
+   red (#ff777b), "within the limit" the level-value green (#9fec65). */
+body.layout-tabs .planner-tooltip.damage-limit-tooltip{width:min(340px,calc(calc(100vw / var(--page-zoom)) - 24px))}
+body.layout-tabs .planner-tooltip.damage-limit-tooltip .skill-tooltip-head{grid-template-columns:minmax(0,1fr);padding:10px 12px 8px}
+body.layout-tabs .planner-tooltip.damage-limit-tooltip .damage-limit-intro{padding:8px 12px 2px}
+body.layout-tabs .planner-tooltip.damage-limit-tooltip .damage-limit-intro p{margin:0 0 6px;color:#e6eaf0;font-size:.76rem;line-height:1.42}
+body.layout-tabs .planner-tooltip.damage-limit-tooltip .damage-limit-intro p.damage-limit-scope{color:#a7b8c9;font-size:.7rem}
+body.layout-tabs .planner-tooltip.damage-limit-tooltip .damage-limit-table-wrap{padding:2px 12px 6px}
+body.layout-tabs .planner-tooltip.damage-limit-tooltip .damage-limit-table{width:100%;border-collapse:collapse;font-size:.74rem;font-variant-numeric:tabular-nums}
+body.layout-tabs .planner-tooltip.damage-limit-tooltip .damage-limit-table th,body.layout-tabs .planner-tooltip.damage-limit-tooltip .damage-limit-table td{padding:4px 0 4px 8px;border-top:1px solid #35404d;text-align:right;white-space:nowrap}
+body.layout-tabs .planner-tooltip.damage-limit-tooltip .damage-limit-table thead th{border-top:0;color:#a7b8c9;font-size:.63rem;font-weight:400;text-transform:uppercase;letter-spacing:.05em}
+body.layout-tabs .planner-tooltip.damage-limit-tooltip .damage-limit-table tbody th{padding-left:0;color:#a7b8c9;font-weight:400;text-align:left}
+body.layout-tabs .planner-tooltip.damage-limit-tooltip .damage-limit-table td{color:#f1f4f6}
+body.layout-tabs .planner-tooltip.damage-limit-tooltip .damage-limit-table b{font-weight:800}
+body.layout-tabs .planner-tooltip.damage-limit-tooltip .damage-limit-table .damage-limit-lost{color:#ff777b}
+body.layout-tabs .planner-tooltip.damage-limit-tooltip .damage-limit-table .damage-limit-same{color:#f1f4f6}
+body.layout-tabs .planner-tooltip.damage-limit-tooltip .skill-tooltip-effect-list{margin:2px 12px 8px}
+body.layout-tabs .planner-tooltip.damage-limit-tooltip .damage-limit-summary p{margin:0;color:#e6eaf0;font-size:.76rem;line-height:1.42;white-space:normal}
+body.layout-tabs .planner-tooltip.damage-limit-tooltip .damage-limit-summary p.damage-limit-within{color:#9fec65!important}
+body.layout-tabs .planner-tooltip.damage-limit-tooltip .damage-limit-notes p{white-space:normal}
+body.layout-tabs .planner-tooltip.damage-limit-tooltip .damage-limit-footer{display:block;padding:8px 12px 10px;color:#a7b8c9;font-size:.66rem;line-height:1.4}
+body.layout-tabs .stats-sidebar [data-damage-limit]{cursor:help}
+body.layout-tabs .stats-sidebar [data-damage-limit]:focus-visible{outline:1px solid #f9ca65;outline-offset:1px}
+body.layout-tabs .planner-tooltip.damage-limit-tooltip :is(.damage-limit-table tbody th,.damage-limit-footer,.damage-limit-intro p,.damage-limit-summary p,.damage-limit-notes p){text-transform:none;letter-spacing:0}

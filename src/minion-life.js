@@ -12,7 +12,8 @@
 //   support's level, from its stone's level map): each its own factor. A support's "this skill" Minion Life write reaches that skill's
 //   Minions' Max Life wherever this is read (user decision 2026-11-23, 6 T Trog audit G5; Heroic Sacrifice reads it, record 996398784).
 // Not read here: Peril of Synthetic Troops (a share of your own Max Life on Self-Destruct troops, added by Moto's Heroic Sacrifice
-// reader in src/minion-damage-model.js, which also passes the Aura ally Life buffs), Minion Energy Shield. Banishment: Tangle's reader
+// reader in src/minion-damage-model.js, which also passes the Aura ally Life buffs), Minion Energy Shield (minionLifeAsShieldLines below,
+// read there too). Banishment: Tangle's reader
 // (src/planner.js) runs before the Auras resolve, so it still leaves out their ally Life buffs.
 import { minionBaseDamage } from "./minion-base-damage.js";
 import { supportDataMode, supportGameLine } from "./game-skill-data.js";
@@ -54,4 +55,12 @@ export function minionMaxLife({ family, level = 20, supports = [], modifierTexts
   const value = base * Math.max(0, 1 + increasedPercent / 100) * additional.reduce((product, item) => product * Math.max(0, 1 + item.value / 100), 1);
   const text = `${perBaseDamage} × Base Damage ${baseDamage} (Lv${Math.min(20, Math.max(1, Math.floor(level || 20)))}${level > 20 ? `, frozen past Lv20` : ""}) = ${base}${increasedPercent ? ` × (1 + ${round(increasedPercent)}% Minion Max Life)` : ""}${additional.map((item) => ` × ${round(1 + item.value / 100)} (${item.source})`).join("")} = ${round(value)}`;
   return { value: round(value), base, baseDamage, perBaseDamage, increasedPercent: round(increasedPercent), increased, additional, text };
+}
+
+// "Adds X% of Max Life to Minion Energy Shield" (records 11628 / 996368: node 111 sends row 2 to every Minion of yours, no tag; row 2 is node
+// 114 from the Minion's own final Max Life, 10011 fromMod 5, into its Max Energy Shield 16011 flat at P1 / 100; M1 2026-11-30).
+const LIFE_AS_SHIELD = /^Adds ([+-]?\d+(?:\.\d+)?)% of Max Life to Minion Energy Shield$/i;
+/** The build's "Adds X% of Max Life to Minion Energy Shield" lines: [{ source, text, value }] (value in percent of the Minion's Max Life). */
+export function minionLifeAsShieldLines(modifierTexts = []) {
+  return modifierTexts.flatMap((line) => { const match = clean(line.text).match(LIFE_AS_SHIELD); return match ? [{ source: line.source, text: clean(line.text), value: Number(match[1]) * (line.multiplier ?? 1) }] : []; });
 }

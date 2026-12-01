@@ -38,6 +38,9 @@ const round = (value) => Math.round(value * 10000) / 10000;
 
 /** Fusion Energy per use of a skill: one per Fire or Cold tag (688680704 rows 3 to 6, keyword 600). */
 export const fusionEnergyPerUse = (tags = []) => tags.filter((tag) => tag === "Fire" || tag === "Cold").length;
+/** The same by the use's game tag ids (rows 3 to 6 test `mine` [6001010] and [6001030], the Cold and Fire skill tags). */
+export const FUSION_ENERGY_TAG_IDS = Object.freeze([6001010, 6001030]);
+export const fusionEnergyPerUseIds = (ids = new Set()) => FUSION_ENERGY_TAG_IDS.filter((id) => ids.has(id)).length;
 
 /** A cooldown's speed factor: (1 + Σ increased) × Π(1 + additional), at least 0.1 (client: cd = base ÷ max(0.1, speed factor)). */
 export const cooldownSpeedFactor = (increasedPercent = 0, additionalPercents = []) => Math.max(0.1, (1 + increasedPercent / 100) * additionalPercents.reduce((product, value) => product * (1 + value / 100), 1));

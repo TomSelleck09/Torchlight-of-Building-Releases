@@ -1,6 +1,6 @@
 import { specialSupportProgressionSs13 } from "./special-support-progression-ss13.generated.js";
 import { activationMediumProgressionSs13 } from "./activation-medium-progression-ss13.generated.js";
-import { gameStarBonus, supportDataMode } from "../../game-skill-data.js";
+import { gameStarBonus, supportDataMode, supportHasStarDamage } from "../../game-skill-data.js";
 
 const tier = (tier, min, max, step, effect) => ({ tier, min, max, step, effect });
 
@@ -261,6 +261,10 @@ export function defaultConfigurableSupportConfig(name, effects = []) {
 // (default): every special support's skill stone carries the star map {1★ 0, 3★ 8, 5★ 20} (affixes 825739 / 101010475, keyed by the
 // item Level = stars), linear between the listed stars: 2★ 4, 4★ 14 (research/recipe-interpreter-step1-2026-10-25.md §17). With
 // TLI_SUPPORT_PATH=text the earlier rule (stars − 1) × 5 (user-confirmed only at 5★ = +20%, which both agree on).
+/** The star damage bonus of one named Magnificent / Noble support: 0 when its stone has no star damage line (by record, 2026-11-30). */
+export function specialSupportStarBonusFor(name, stars) {
+  return supportHasStarDamage(name) === false ? 0 : specialSupportStarBonus(stars);
+}
 export function specialSupportStarBonus(stars) {
   if (supportDataMode() === "game") { const value = gameStarBonus(stars); if (Number.isFinite(value)) return value; }
   return Math.max(0, Math.min(5, stars) - 1) * 5;

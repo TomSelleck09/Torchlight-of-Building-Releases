@@ -971,7 +971,7 @@ export function spellCritListing(main = {}, result = {}, { list = [], heroMemori
     if (support.name === "Critical Strike Rating Increase") entries.push({ source: `Support: ${support.name}`, text: "Critical Strike Rating", value: criticalStrikeRatingIncreasePercent(support.effectiveLevel || support.level || 20), mod: 3, model: true, support: true });
     if (support.name === "Control Spell") entries.push({ source: `Support: ${support.name}`, text: "Critical Strike Rating", value: controlSpellCriticalRatingPercent(), mod: 3, model: true, support: true });
   }
-  for (const line of (main?.supportEffects?.crit || []).filter((item) => item.census)) entries.push({ source: line.source || "Support (census crit)", text: line.text ?? "", value: line.value, mod: 3, model: true, support: true });
+  for (const line of (main?.supportEffects?.crit || []).filter((item) => item.census)) entries.push({ source: line.source || "Support (census crit)", text: line.text ?? "", value: line.value, mod: line.kind === "ratingFlat" ? 1 : 3, model: true, support: true });
   const totals = { excludeTimeShare: true, flat: result.flatRating, increased: result.increasedRatingPercent, additionalFactor: num(result.lineCrit?.additionalFactor ?? 1) * recipeAdditional };
   return { entries, totals };
 }

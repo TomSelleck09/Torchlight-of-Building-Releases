@@ -279,7 +279,13 @@ export function skillUptime(planner) {
       const entry = defensiveModel ? { ...defensiveModelEntry(defensiveModel), reason: `${defensiveModelEntry(defensiveModel).reason}; ${aegisState().requested ? "Effective HP and the block readers take it as up when a hit lands (best case, listed in the assumptions)" : ehp.reason}` } : ehp;
       entry.reason += energyNote; out[key] = entry; return;
     }
-    if (hasTag(setup, "Defensive") && !hitBySetup.has(key)) { const entry = defensiveModel ? defensiveModelEntry(defensiveModel) : defensiveEntry(setup, pressInputs.get(key)); entry.reason += energyNote; out[key] = entry; return; }
+    // A Defensive skill with its own hit (Frost Shield) shows its buff uptime when modeled; its hit cadence goes in the reason.
+    if (hasTag(setup, "Defensive") && (defensiveModel || !hitBySetup.has(key))) {
+      const entry = defensiveModel ? defensiveModelEntry(defensiveModel) : defensiveEntry(setup, pressInputs.get(key));
+      const hitUses = Number(hitBySetup.get(key)?.rate?.usesPerSecond) || 0;
+      if (hitUses > 0) entry.reason += `; its hit: ${round(hitUses, 3)} casts/s`;
+      entry.reason += energyNote; out[key] = entry; return;
+    }
     // Scorching Beam: the channel's share of your time (the beam cast rate's press share, src/scorching-beam-cast-rate.js).
     if (setup.name === "Scorching Beam" && isActiveName(planner, setup.name) && Number(planner?.beamCastRate?.castsPerSecond) > 0) {
       const share = clamp01(Number(planner.beamCastRate.pressShare) || 1);

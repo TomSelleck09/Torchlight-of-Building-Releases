@@ -432,6 +432,9 @@ const LINE_RULES = [
   // user decision 2026-10-15): the same "Hit or blocked recently" best case.
   [/^(.+?) if you have (?:taken damage|been damaged) (?:in|within) the last \d+(?:\.\d+)? ?(?:s|seconds?)$/, (m) => ({ body: m[1], key: "hitByEnemy" })],
   [/^(\+\d+ to Max \w+ Blessing Stacks) if you have used a Mobility Skill in the last \d+(?:\.\d+)? ?s$/, (m) => ({ body: m[1], key: "mobility" })],
+  // "… if you have used a Mobility Skill recently" (Blade-dancer's Steps' "+47% Movement Speed"; record 931424: trigger 1000074 on the
+  // Mobility tag, a 4 s buff, attr 41 mod 3): the Mobility best case (user rule 2026-10-14), its 4 s a Mobility window ("recently").
+  [/^(.+?) if you have used a Mobility Skill recently$/, (m) => ({ body: m[1], key: "mobility" })],
   [/^(\+\d+ to Max \w+ Blessing Stacks) if you have landed a Critical Strike or Reaped in the last \d+(?:\.\d+)? ?s$/, (m) => ({ body: m[1], key: "critOrReapRecently" })],
   // Regain events (src/regain-model.js, 2026-10-14): on while the build Regains; the per-Regain stacks count min(M, Regains in N s).
   [/^(.+?) if you have Regained in the last (\d+(?:\.\d+)?) ?s$/, (m) => ({ body: m[1], key: "regained", params: { seconds: num(m[2]) } })],

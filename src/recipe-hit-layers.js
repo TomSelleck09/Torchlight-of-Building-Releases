@@ -407,8 +407,9 @@ export function skillLevelFromFacts(facts, skill) {
     const rest = wanted.filter((tag) => tag !== "Active" && tag !== "Main Skill");
     if (role.includes("Active") && !takesActive) continue;
     if (role.includes("Main Skill") && !(skill.isMainSkill ?? skill.role === "main")) continue;
-    // "+N Minion Skill Level" raises Summon skills (user decision 2026-10-22).
-    if (!rest.every((tag) => tags.has(tag) || (tag === "Minion" && tags.has("Summon")))) continue;
+    // "+N Minion Skill Level" (6000340) raises only the skills whose stone carries it: the caller's tags hold "Minion" then
+    // (src/skill-level-bonuses.js withStoneLevelTags; user decision 2026-11-30, no longer every Summon skill).
+    if (!rest.every((tag) => tags.has(tag))) continue;
     total += fact.value;
     if (role.includes("Active") && !rest.length && skill.role === "aura") activeSlot += fact.value;
   }

@@ -23,7 +23,7 @@
 //
 // A shape with no confirmed pivot (anchor null) gets every cell as a candidate pivot; the board solver below keeps a
 // candidate only when it is the single position that fits beside the other slates, and parks the slate otherwise.
-import { SLATE_BOARD_CELLS, isOverlaySlate, slateOffsets, slateTransformRules } from "./slate-board.js";
+import { SLATE_BOARD_CELLS, slateOffsets, slateTransformRules } from "./slate-board.js";
 
 export const CRAFTED_SLATE_SHAPES = {
   1011: { code: "Z1", plannerIndex: 0, cells: [[0,0],[0,1],[1,1],[1,2]], anchor: [0,1] },
@@ -192,5 +192,3 @@ export function solveSlateBoard(slates, { maxSolutions = 64, maxNodes = 200000 }
     return keys.size === 1 ? { status: "placed", candidate: picks[0] } : { status: "ambiguous", options: [...keys].filter(Boolean).length };
   });
 }
-
-export { isOverlaySlate };

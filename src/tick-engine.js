@@ -436,7 +436,9 @@ function newChain(spec) {
 const newAilmentRun = (spec) => ({ chain: spec.stacking === "independent" || (spec.store && !spec.keepChain) ? null : newChain(spec), store: spec.store ? spec.store.create() : null, total: 0, lapses: 0, ended: 0 });
 // `initial`: Magmaskull's "Changes the initially inflicted Affliction to N" (src/initial-affliction.js), the first infliction's amount; `inflictedFrame`
 // the tick it landed on (0 before).
-const newAffliction = ({ perSecond = 0, removers = [], removalStage = "beforeDot", accrual = "whileDot", initial, clears = [] } = {}) => ({ rating: 0, perTick: perSecond / TICKS_PER_SECOND, removalStage, accrual, removers: removers.map((item) => ({ spec: item, gate: newGate(), fires: 0, firedFrame: 0 })), clears: clears.filter((item) => item.amount > 0 && item.eventSeconds > 0).map((item) => ({ spec: item, next: item.firstSeconds || 0, gateUntil: -Infinity, cleared: 0 })), settleRating: undefined, lastRead: 0, readSum: 0, ticksAtMax: 0, ...(Number.isFinite(initial) ? { initial, inflictedFrame: 0 } : {}) });
+// `late`: another attacker's share of the rate that starts at its own first DoT record ([{ perSecond, fromSeconds }]: the follower's Catalyst,
+// src/follower-catalyst.js): before that frame the tick's gain leaves it out.
+const newAffliction = ({ perSecond = 0, removers = [], removalStage = "beforeDot", accrual = "whileDot", initial, clears = [], late = [] } = {}) => ({ rating: 0, perTick: perSecond / TICKS_PER_SECOND, late: late.filter((item) => item.perSecond > 0).map((item) => ({ perTick: item.perSecond / TICKS_PER_SECOND, fromFrame: Math.max(0, Math.ceil((Number(item.fromSeconds) || 0) * TICKS_PER_SECOND - 1e-9)) })), removalStage, accrual, removers: removers.map((item) => ({ spec: item, gate: newGate(), fires: 0, firedFrame: 0 })), clears: clears.filter((item) => item.amount > 0 && item.eventSeconds > 0).map((item) => ({ spec: item, next: item.firstSeconds || 0, gateUntil: -Infinity, cleared: 0 })), settleRating: undefined, lastRead: 0, readSum: 0, ticksAtMax: 0, ...(Number.isFinite(initial) ? { initial, inflictedFrame: 0 } : {}) });
 // `pendingBy`: a Reap the trigger bus fires from several ailments (W10 step 4b, `spec.ailments`) keeps each one's fired share and base.
 const newReap = (item) => ({ spec: item, gate: newGate(), fires: 0, ready: 1, recovering: [], head: 0, pendingMass: 0, pendingBase: 0, pendingBy: new Map(), uses: item.startUses ?? 0 });
 // The ailments whose successes fire a "success" Reap: `spec.ailments` when the trigger bus hears every application of yours that fits the Reap's
@@ -1442,7 +1444,8 @@ const STAGES = {
       // (src/initial-affliction.js, R1.3). A removal changes the rating only, so it never re-fires. Without the line the gain is the tick's share.
       const first = affliction.initial !== undefined && affliction.inflictedFrame === 0;
       if (first) { affliction.inflictedFrame = world.frame; note(world, "initialAffliction", { rating: Math.min(AFFLICTION_MAX, affliction.rating + affliction.initial) }); }
-      affliction.rating = Math.max(0, Math.min(AFFLICTION_MAX, affliction.rating + (first ? affliction.initial : affliction.perTick)));
+      const perTick = affliction.perTick - affliction.late.reduce((sum, item) => sum + (world.frame < item.fromFrame ? item.perTick : 0), 0);
+      affliction.rating = Math.max(0, Math.min(AFFLICTION_MAX, affliction.rating + (first ? affliction.initial : perTick)));
     }
     // Sources the loop does not model yet: the planner's average, spread over the ticks (named in the result as averaged).
     for (const item of world.averaged) {

@@ -94,7 +94,7 @@ export function hitSpeedTerms(inputs, { lineParts = false } = {}) {
   const { aggregates = {}, layerOf = () => HIT_LEVEL_UNMARKED } = inputs;
   const terms = [], layers = [];
   const add = (layer, entry) => { terms.push(entry); layers.push(layer); };
-  for (const operand of ["weaponIncreased", "weaponAttacksPerSecond", "weaponFactor", "castFactor"]) add("base", { term: `base:${operand}`, group: "base", operand, value: inputs[operand] });
+  for (const operand of ["weaponIncreased", "weaponAttacksPerSecond", "weaponFactor", "castFactor", "castIncreased"]) add("base", { term: `base:${operand}`, group: "base", operand, value: inputs[operand] });
   if (!lineParts) for (const [operand] of HIT_SPEED_OPERANDS) add(operand.startsWith("multistrike") ? "line" : "support", { term: `speed:${operand}`, group: "speed", operand, rule: "value", value: aggregates[operand] });
   else {
     for (const line of inputs.supportLines || []) add(layerOf(line), { term: "speed:support", group: "speed", operand: line.additional ? "supportAdditional" : "supportIncreased", rule: line.additional ? "factor" : "sum", value: line.value, item: line });
@@ -114,14 +114,19 @@ const speedOperands = (collected) => ({
  */
 export function reduceHitSpeedTerms(terms, { speedType = "cast-speed", hasAttackSpeed = false } = {}) {
   const collected = collect(terms);
-  const weaponIncreased = collected.base.get("weaponIncreased"), weaponAttacksPerSecond = collected.base.get("weaponAttacksPerSecond"), weaponFactor = collected.base.get("weaponFactor"), castFactor = collected.base.get("castFactor");
+  const weaponIncreased = collected.base.get("weaponIncreased"), weaponAttacksPerSecond = collected.base.get("weaponAttacksPerSecond"), weaponFactor = collected.base.get("weaponFactor"), castFactor = collected.base.get("castFactor"), castIncreased = collected.base.get("castIncreased");
   const { supportIncreased, multistrikeIncreased, supportAdditional, multistrikeAdditional } = speedOperands(collected);
   const supportIncreasedSpeed = supportIncreased + multistrikeIncreased;
   const supportAdditionalSpeed = supportAdditional * multistrikeAdditional;
   const pooledAttackSpeed = speedType === "attack-speed" && Boolean(hasAttackSpeed) && Number.isFinite(weaponIncreased) && Number.isFinite(weaponAttacksPerSecond) && (weaponFactor || 0) > 0;
+  // A cast skill's support increased Cast Speed joins the cast-rate ledger's increased pool (summed, one 1 + Σ factor) the same way: the
+  // panel's Cast Speed Bonus is the sum (36 T Gemma audit G3, 2026-11-30: 157 + Psychic Burst's 16 = 173), not × (1 + 16%).
+  const pooledCastSpeed = speedType !== "attack-speed" && Number.isFinite(castIncreased) && (castFactor || 0) > 0;
   const supportSpeedFactor = pooledAttackSpeed
     ? Math.max(0, 1 + (weaponIncreased + supportIncreasedSpeed) / 100) / Math.max(1e-9, 1 + weaponIncreased / 100) * supportAdditionalSpeed
-    : Math.max(0, 1 + supportIncreasedSpeed / 100) * supportAdditionalSpeed;
+    : pooledCastSpeed
+      ? Math.max(0, 1 + (castIncreased + supportIncreasedSpeed) / 100) / Math.max(1e-9, 1 + castIncreased / 100) * supportAdditionalSpeed
+      : Math.max(0, 1 + supportIncreasedSpeed / 100) * supportAdditionalSpeed;
   const own = collected.own;
   const speedFactor = speedType === "attack-speed" ? Math.max(0.0001, weaponFactor ?? 1) * supportSpeedFactor * (own ? 1 + own.value / 100 : 1) : Math.max(0.0001, castFactor || 1) * supportSpeedFactor;
   return { supportIncreased, multistrikeIncreased, supportAdditional, multistrikeAdditional, supportIncreasedSpeed, supportAdditionalSpeed, pooledAttackSpeed, supportSpeedFactor, speedFactor };

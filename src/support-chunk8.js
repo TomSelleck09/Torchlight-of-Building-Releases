@@ -11,6 +11,7 @@
 import { DISTANT_STANDING_METERS } from "./dummy-target.js";
 import { resolveMark } from "./mark-effect.js";
 import { enemyBuffSet, ownCombatHeld } from "./unit-buff-set.js";
+import { summonMinionRows } from "./summon-support-minion.js";
 
 const N = "([+-]?\\d+(?:\\.\\d+)?)";
 const num = (value) => Number(String(value).replace("−", "-"));
@@ -273,6 +274,10 @@ export function resolveChunk8Condition(clause, full, siblings = [], setupKey = n
       // Read on the debuff in src/planner.js (chunk8EnemyLines). The row's trigger is 1000031 on "this skill" (5000002) alone, which fires on
       // the skill's hits and when its damage over time's value is set (research/core-formulas-chunk0-2026-10-31.md §14), so a skill that
       // deals only damage over time holds it too (30 T claim audit, 2026-11-09).
+      // On a summon the Minion skills inherit the supported skill, so their damage raises its "this skill" trigger, as Target Projection's Enhanced
+      // Mark is held through the Minions' hits (inferred: open questions summon-support-target-debuff, summon-support-minion-tags; 15 T Homing
+      // Frost Bolt audit G5, 2026-12-01).
+      if (full.engine === "minion") return summonMinionRows(full).length ? on(`read on the debuff the build holds on the dummy, raised by the summon's Minion skills' damage (${recipe}: trigger 1000031 on this skill, which the Minion skills inherit; src/planner.js; provisional, open question summon-support-target-debuff)`, { provisional: true }) : off("the summon's Minion has no modeled damage row");
       return hits || full.engine === "skill-dot" ? on(`read on the debuff the build holds on the dummy (${recipe}: trigger 1000031 on this skill, its hits and its damage over time; src/planner.js)`, { provisional: true }) : off("the supported skill deals no modeled damage (hit or damage over time)");
     default:
       return off("condition not read");

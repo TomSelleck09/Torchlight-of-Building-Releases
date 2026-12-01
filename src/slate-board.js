@@ -21,11 +21,12 @@ export function slateArtTransform(slate, rotation = 0, flipX = 1, flipY = 1) {
   if(name==="Pedigree of Gods")return {rotation:0,flipX:fx*fy,flipY:1};
   return {rotation:Number(rotation)||0,flipX:fx,flipY:fy};
 }
-// Nether King's Divinity: Judgment marks three cells that other slates sit on (its own cells do not block them): the
-// 2026-10-19 board holds 22 cells of other slates plus Judgment's three on a 24-cell board, and its only legal tiling puts
-// a crafted slate on a Judgment cell. The default build's captured Judgment carries overlay: true for the same reason.
-export const OVERLAY_SLATE_TEMPLATES = ["Nether King's Divinity: Judgment"];
-export const isOverlaySlate = (slate) => Boolean(slate?.overlay) || OVERLAY_SLATE_TEMPLATES.includes(slate?.template || slate?.name);
+// Every slate blocks the cells it occupies, a Nether King's Divinity: Judgment too (2026-11-30, user report: slates added from the
+// inventory landed on a Judgment). Its grown cells block like any other Nether King's Divinity's (the client occupies GrownCells,
+// src/data/slates/nether-king-growth-ss14.js). This replaces the 2026-10-19 reading that a Judgment's cells never block: that board
+// left exactly 2,2 and 5,2 free for a Judgment whose third cell 5,5 held a crafted slate, which is a Judgment grown from 2,2 with two
+// Brands (its 5,5 not grown yet; the log's growCount for that board is not kept: inferred). Every Hero Ranking board in tests/fixtures
+// with a fully grown Judgment leaves its three cells free. The default build's captured Judgment still carries `overlay: true`; nothing reads it.
 export function slateOffsets(slate, rotation = 0, flipX = 1, flipY = 1) {
   let cells=(slate.shape || Array.from({length:slate.size?.[1]||1},(_,row)=>Array.from({length:slate.size?.[0]||1},(_,column)=>[column,row])).flat()).map(([column,row])=>[column,row]);
   const turns=(((rotation%360)+360)%360)/90;
@@ -161,11 +162,51 @@ export function canPlaceSlate(slate, placement, placements, slates) {
   if (!placement) return false;
   const footprint=slateFootprint(slate,placement);
   if (!footprint.length||footprint.some((cell)=>!SLATE_BOARD_CELLS.has(key(cell.column,cell.row)))) return false;
-  if (isOverlaySlate(slate)) return true;
-  const cells=slateCells(slate,placement);
+  const occupied=occupiedSlateCells(placements,slates,slate.id);
+  return slateCells(slate,placement).every((cell)=>!occupied.has(key(cell.column,cell.row)));
+}
+/**
+ * The board's occupied cells ("column,row"), the one set every placement path checks against (canPlaceSlate): each placed slate's
+ * cells, a Nether King's Divinity's grown cells only (slateCells). `exceptId` leaves one slate out (the slate being placed or moved).
+ */
+export function occupiedSlateCells(placements, slates, exceptId = null) {
   const occupied=new Set();
-  for (const other of slates) if (other.id!==slate.id&&!isOverlaySlate(other)&&placements[other.id]) for (const cell of slateCells(other,placements[other.id])) occupied.add(key(cell.column,cell.row));
-  return cells.every((cell)=>!occupied.has(key(cell.column,cell.row)));
+  for (const other of slates) if (other.id!==exceptId&&placements?.[other.id]) for (const cell of slateCells(other,placements[other.id])) occupied.add(key(cell.column,cell.row));
+  return occupied;
+}
+const slatePoses = (slate, placement) => {
+  const rules=slateTransformRules(slate), own={rotation:placement?.rotation||0,flipX:placement?.flipX||1,flipY:placement?.flipY||1};
+  const rotations=rules.rotate?[0,90,180,270]:[own.rotation], flips=rules.flip?[[1,1],[-1,1],[1,-1],[-1,-1]]:[[own.flipX,own.flipY]];
+  const others=rotations.flatMap((rotation)=>flips.map(([flipX,flipY])=>({rotation,flipX,flipY}))).filter((pose)=>pose.rotation!==own.rotation||pose.flipX!==own.flipX||pose.flipY!==own.flipY);
+  return [own,...others];
+};
+/**
+ * Repairs saved placements in which slates overlap (2026-11-30): boards saved while a Judgment's cells did not block can hold a slate
+ * on a Judgment's grown cell. Nether King's Divinity slates are kept first (the game fixes them by their Source cell), then every other
+ * equipped slate in `slates` order; a slate that still fits beside the ones kept stays as saved, one that overlaps moves to the first
+ * cell (row by row) where it fits, in its own pose first and then the other turns and flips its rules allow, else it is taken off the
+ * board. Placements of slates that are not equipped are kept as they are. Returns null when an equipped slate has no placement or leaves
+ * the statue board (not an overlap: the caller keeps its own fallback); else { placements, moved, removed } (slate ids), `placements`
+ * the same object when nothing overlaps.
+ */
+export function repairSlatePlacements(placements, slates, equippedIds) {
+  if (!placements || typeof placements !== "object") return null;
+  const equippedSet=new Set(equippedIds), equipped=slates.filter((slate)=>equippedSet.has(slate.id));
+  if (equipped.some((slate)=>{ const footprint=slateFootprint(slate,placements[slate.id]); return !footprint.length||footprint.some((cell)=>!SLATE_BOARD_CELLS.has(key(cell.column,cell.row))); })) return null;
+  const kept=Object.fromEntries(Object.entries(placements).filter(([id])=>!equipped.some((slate)=>slate.id===id)));
+  const moved=[], removed=[];
+  for (const slate of [...equipped.filter((item)=>netherKingGrowthFor(item)),...equipped.filter((item)=>!netherKingGrowthFor(item))]) {
+    const saved=placements[slate.id];
+    if (canPlaceSlate(slate,saved,kept,slates)) { kept[slate.id]=saved; continue; }
+    let found=null;
+    for (const pose of slatePoses(slate,saved)) {
+      for (let row=1;row<=6&&!found;row+=1) for (let column=1;column<=6&&!found;column+=1) { const candidate={...saved,column,row,...pose}; if (canPlaceSlate(slate,candidate,kept,slates)) found=candidate; }
+      if (found) break;
+    }
+    if (found) { kept[slate.id]=found; moved.push(slate.id); } else removed.push(slate.id);
+  }
+  if (!moved.length&&!removed.length) return { placements, moved, removed };
+  return { placements: kept, moved, removed };
 }
 export function adjacentSlateIds(slate, placements, slates) {
   const own=slateCells(slate,placements[slate.id]); if (!own.length) return [];

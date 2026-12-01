@@ -14,7 +14,7 @@ import { allHeroTraitsSs13 } from "./data/heroes/all-hero-traits-ss13.generated.
 import { baseTraitDescriptionForLevel, endsArtificialMoonSection } from "./hero-memory-rules.js";
 import { artificialMoonGate } from "./hero-memory-rules.js";
 import { heroTraitSlotLevel } from "./character-stats.js";
-import { heldStatLineStatus, refineCoverage, engineLineStatus, neutralStatuses, routeStatus, coverageContext, combineStatuses, dazeStatus, heroModuleLineStatus, skillLevelLineStatus, intelligenceLineStatus, mainStatLineStatus, nameReadCoreStatus, CURSE_LIMIT_LINE, CURSE_LIMIT_LINE_REASON } from "./line-coverage.js";
+import { heldStatLineStatus, refineCoverage, engineLineStatus, neutralStatuses, routeStatus, coverageContext, combineStatuses, inForceStatus, dazeStatus, heroModuleLineStatus, skillLevelLineStatus, intelligenceLineStatus, mainStatLineStatus, nameReadCoreStatus, CURSE_LIMIT_LINE, CURSE_LIMIT_LINE_REASON } from "./line-coverage.js";
 import { isNameReadCoreClause, nameReadCoreGrant, slateCoreName, talentGrantLines } from "./granted-core-lines.js";
 import { matchTalentTextClause, talentKeyRoute } from "./talent-text-effects.js";
 import { prismMutationDownside, signedPrismEffect } from "./prism-crafting.js";
@@ -143,6 +143,12 @@ export function talentEffectCoverage(key, value, rank) {
   return "Not verified";
 }
 
+// Whether the build deals hits of its own (the beam or a modeled skill hit); without a planner context, true (the old reading).
+function playerHitsModeled(planner) {
+  if (!planner?.activation) return true;
+  return Boolean(planner.activation.activeNames?.has("Scorching Beam")) || (planner.skillHits || []).some((hit) => hit.modeled);
+}
+
 function baseSlateLineCoverage(text, active) {
   if (!active) return "Not equipped";
   if (/Barrier of Radiance/i.test(text)) return "Quality of life";
@@ -152,7 +158,11 @@ function baseSlateLineCoverage(text, active) {
   const statuses = clauses.map((clause) => {
     const separator = clause.lastIndexOf(": ");
     const status = parsedClauseStatus(separator < 0 ? clause : clause.slice(separator + 2), "slate");
-    // Slate-only keys (Dexterity, Attack Speed, Skill Cost, Max Blessing Stacks) keep the old reading: In calc.
+    // Slate-only keys (Dexterity, Attack Speed, Skill Cost, Max Blessing Stacks) keep the old reading: In calc. An untagged Attack / Cast
+    // Speed line is your own (record 512314: no Minion tag), so on a build with no modeled hit of yours it is refined like the same line on a
+    // talent (Counted in stats; badge fix 2026-11-30, 22 T Iris line sweep: Fallen Starlight's "+4.2% Attack Speed" read In calc on a Minion build).
+    const body = (separator < 0 ? clause : clause.slice(separator + 2)).trim();
+    if (status === "utility" && /^[+-]?[\d.]+% (?:additional )?(?:Attack and Cast|Attack|Cast) Speed$/i.test(body) && !playerHitsModeled(coverageContext())) return null;
     if (status) return status === "utility" ? "In calc" : status;
     return parseBlockModifier(clause) || parseBlessingModifier(clause) ? "In calc" : null;
   });
@@ -248,13 +258,14 @@ export function prismAffixCoverage(prism, kind, clause = null) {
   // In calc, not Partly modeled (2026-11-11); a row with no clause in force stays Inactive.
   if (kind === "base" && prism?.type === "ethereal" && prism.base === "Haze" && prism.baseAffix) {
     const statuses = String(prism.baseAffix).split(/;\s*/).map((line) => refineCoverage("Not modeled", line));
-    return statuses.includes("In calc") && statuses.every((status) => status === "In calc" || status === "Inactive" || neutralStatuses.has(status)) ? "In calc" : combineStatuses(statuses);
+    return inForceStatus(statuses);
   }
   // Every other base's text reaches the readers as "[Base] clause" lines (src/modifier-texts.js; core audit batch B1): the
   // base affix combines the statuses of those clauses.
   if (kind === "base" && prism?.type === "ethereal") {
     const coreLines = (coverageContext()?.modifierTexts || []).filter((line) => line.grantedCore === prism.base && line.origin === "core");
-    if (coreLines.length) return combineStatuses(coreLines.map((line) => refineCoverage("Not modeled", line.text)));
+    // A clause Inactive in this build beside In calc ones is not in force (inForceStatus; user decision 2026-11-30, as on a core talent).
+    if (coreLines.length) return inForceStatus(coreLines.map((line) => refineCoverage("Not modeled", line.text)));
   }
   if (kind === "base") return "Not independently modeled";
   if (kind === "rareAffix" && /Block Ratio/.test(prism?.rareAffix || "")) return "In calc";
@@ -281,6 +292,11 @@ function prismPlacedClause(clause) {
 
 // Badge tooltip for prism affixes whose status needs a reason.
 export function prismAffixCoverageReason(prism, kind) {
+  // A core prism base whose clause is Inactive beside In calc ones (inForceStatus in prismAffixCoverage): the Inactive clauses named.
+  if (kind === "base" && prism?.type === "ethereal" && prism.base !== "Haze" && prismAffixCoverage(prism, "base") === "In calc") {
+    const inactive = (coverageContext()?.modifierTexts || []).filter((line) => line.grantedCore === prism.base && line.origin === "core" && refineCoverage("Not modeled", line.text) === "Inactive").map((line) => line.text);
+    return inactive.length ? `Inactive in this build: ${[...new Set(inactive)].join("; ")}` : "";
+  }
   if (kind !== "legendaryAffix") return "";
   const downside = prismMutationDownside(prism);
   if (downside === "-30 to All Stats") return "Core kept and added: in calc. -30 to All Stats: the Intelligence part lowers main-stat damage in calc; Strength and Dexterity are not modeled.";
@@ -565,9 +581,7 @@ export function heroTraitCoverage(heroId, traitName, lines, selected) {
   // neutral; the trait is In calc when every other line is, Inactive when no line applies (badge batch 2026-10-13).
   // The same rule reads Idyll of the Tide (its "switch to Bard" line has no DPS effect).
   if ((heroId === DANCE_OF_THE_DEEP_ID || LEVELLED_GENERIC_HEROES.has(heroId) || heroId === "selena-sing-with-the-tide") && statuses.every((status) => status === "In calc" || status === "Inactive" || neutralStatuses.has(status))) {
-    if (statuses.includes("In calc")) return "In calc";
-    if (statuses.includes("Inactive")) return "Inactive";
-    return combineStatuses(statuses);
+    return inForceStatus(statuses);
   }
   return statuses.some((status) => status === "In calc" || status === "Partly modeled") ? "Partly modeled" : "Not modeled";
 }
@@ -631,7 +645,7 @@ export const slateLineCoverageReason = (text, slateId = null) => duplicateCoreRe
 // and every part is In calc, Inactive or neutral (as Haze's base affix rows in prismAffixCoverage); otherwise the usual combine (an
 // In calc part beside a Not modeled one stays Partly modeled).
 function joinedLineStatus(statuses) {
-  return statuses.includes("In calc") && statuses.every((status) => status === "In calc" || status === "Inactive" || neutralStatuses.has(status)) ? "In calc" : combineStatuses(statuses);
+  return inForceStatus(statuses);
 }
 
 /**
@@ -652,8 +666,52 @@ export function gearJoinedLineParts(item, text, active, block, lowResources, blu
   });
 }
 
+// Isomorphic Arms (God of Machines core; game affix 103580002: node 358 copies the main-hand item, equip slot 2, to the Minions;
+// src/minion-cores.js isomorphicArmsState): on a Minion build the player may never swing the weapon, so its lines read Inactive by the
+// player's readers while the Minions take them (22 T Iris audit, 2026-11-30: the Sleeping Sage's Cane's damage lines read Inactive, line
+// off ×0.58 to ×0.87). A main-hand line the copy carries onto a modeled Minion that deals damage reads In calc, its reason naming the
+// copy: the weapon's own damage lines (base damage and local damage affixes, summed into the "Adds … to Minions" line) and each affix
+// the copy reads (isomorphicArms.read, found on a Minion's lines by its own text). A line the copy lists unread is a gap where the
+// player's readers leave it Inactive (Not modeled); the base Attack Speed and Critical Strike Rating lines are not passed on (the
+// user-supplied reading of 2026-10-19), so they keep their own badge, as does every other slot.
+function isomorphicArmsCopy(item, text) {
+  const planner = coverageContext();
+  const arms = planner?.minionCores?.isomorphicArms;
+  if (!arms?.weapon || item?.slot !== "mainHand" || item.name !== arms.weapon.name) return null;
+  const line = String(text || "").trim();
+  if (!line) return null;
+  // A line the item stores joined ("+89% Gear Physical Damage\nAdds 53 - 67 Physical Damage to the gear"): In calc when every part is.
+  if (line.includes("\n")) {
+    const parts = line.split(/\r?\n/).map((part) => part.trim()).filter(Boolean).map((part) => isomorphicArmsCopy(item, part));
+    return parts.length && parts.every((part) => part?.status === "In calc") ? { status: "In calc", reason: parts[0].reason } : null;
+  }
+  const minions = (planner.minions || []).filter((minion) => minion.modeled && minion.combat?.dps > 0);
+  const took = (pred) => minions.some((minion) => Object.entries(minion.lines || {}).some(([kind, list]) => kind !== "unread" && kind !== "inactive" && Array.isArray(list) && list.some((entry) => /^Isomorphic Arms/.test(String(entry?.source || "")) && pred(kind, entry))));
+  const label = `Isomorphic Arms copies the main-hand ${arms.weapon.name} onto the Minions`;
+  if (weaponLocalLineKind(line)) {
+    if (/Attack Speed$|Critical Strike Rating/i.test(line)) return null;
+    const damage = arms.weapon.damage || {};
+    if (/Gear Physical Damage$/i.test(line) && !damage.Physical) return null;
+    if (/Gear Elemental Damage$/i.test(line) && !["Fire", "Cold", "Lightning"].some((type) => damage[type])) return null;
+    return took((kind, entry) => kind === "added" && !entry.twoHandedBase && entry.max > 0) ? { status: "In calc", reason: `${label}: the weapon's own damage (base and local affixes) is added to the Minions' hits` } : null;
+  }
+  if ((arms.read || []).includes(line)) return took((kind, entry) => String(entry.text || "").startsWith(`${line} on the Minions`) || String(entry.text || "").includes(`"${line}"`)) ? { status: "In calc", reason: `${label}: read on the Minions' hits` } : null;
+  if ((arms.unread || []).includes(line) && minions.length) return { status: "Not modeled", unread: true, reason: `${label}, but the Minion model has no reading for this line` };
+  return null;
+}
+/** The badge title for a main-hand line Isomorphic Arms carries onto the Minions, else "". */
+export const gearCopyReason = (item, text) => {
+  const copy = isomorphicArmsCopy(item, text);
+  if (!copy) return "";
+  if (!copy.unread) return copy.reason;
+  return gearLineCoverage(item, text, true) === "Not modeled" ? copy.reason : "";
+};
+
 export function gearLineCoverage(item, text, active, block, lowResources, blurEffects) {
   if (active && duplicateGearCoreCopy(item, text)) return "Inactive";
+  // Isomorphic Arms' copy of the main-hand weapon on the Minions (isomorphicArmsCopy above).
+  const copy = active ? isomorphicArmsCopy(item, text) : null;
+  if (copy && !copy.unread) return copy.status;
   // A two-sentence stat line ("+74% Gear Attack Speed. -10% additional Attack Damage") is judged per sentence, as the engine reads
   // it (src/engine.js splitStatSentences; gear affix audit 2026-10-22).
   const sentences = /\n/.test(String(text || "")) ? [] : splitStatSentences(String(text || "").trim());
@@ -672,7 +730,8 @@ export function gearLineCoverage(item, text, active, block, lowResources, blurEf
   // A legendary affix reference data prints joined (src/legendary-joined-lines.js): judged per line, as the engine reads it.
   const split = splitJoinedLegendaryLines(String(text || ""));
   if (split !== String(text || "")) return joinedLineStatus(split.split("\n").map((part) => gearLineCoverage(item, part, active, block, lowResources, blurEffects)));
-  return refineCoverage(baseGearLineCoverage(item, text, active, block, lowResources, blurEffects), text, undefined, (clause) => baseGearLineCoverage(item, clause, active, block, lowResources, blurEffects));
+  const status = refineCoverage(baseGearLineCoverage(item, text, active, block, lowResources, blurEffects), text, undefined, (clause) => baseGearLineCoverage(item, clause, active, block, lowResources, blurEffects));
+  return copy?.unread && status === "Inactive" ? "Not modeled" : status;
 }
 
 export function talentLineCoverage(text, active) {
@@ -705,7 +764,8 @@ export function slateLineCoverage(text, active, slateId = null) {
     const clauses = body.split(/\s+\|\s+|\s+·\s+/).map((part) => part.trim()).filter(Boolean);
     if (coreName === "Daze") return dazeStatus(coverageContext());
     const statuses = clauses.map((clause) => isNameReadCoreClause(coreName, clause) ? nameReadCoreStatus(coreName) : refineCoverage("Not independently modeled", clause));
-    return statuses.length === 1 ? statuses[0] : combineStatuses(statuses);
+    // An Inactive clause beside In calc ones is not in force, as on the panel core (src/line-coverage.js coreLinesCoverage; 2026-11-30).
+    return statuses.length === 1 ? statuses[0] : inForceStatus(statuses);
   }
   // Movement Speed, ±% Armor (Banishment's per-slate "+X% additional Armor (multiplies)" included) and two-stat lines: summed by the
   // stat sheet, In calc where the build has a reader, as on gear (src/line-coverage.js heldStatLineStatus; 2026-11-09).

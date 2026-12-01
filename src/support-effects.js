@@ -5,11 +5,11 @@ import { dummyTarget, explicitRadiusHolds, DISTANT_STANDING_METERS, distantMeter
 import { residualNonDamageStatus } from "./line-families.js";
 import { resolveLineCondition } from "./line-conditions.js";
 import { allSkillEffectsSs13 } from "./data/skills/all-skill-effects-ss13.generated.js";
-import { specialSupportTierData, progressionSupportTierData, progressionSupportText, specialSupportStarBonus, isActivationMedium } from "./data/skills/special-support-tiers-ss13.js";
+import { specialSupportTierData, progressionSupportTierData, progressionSupportText, specialSupportStarBonusFor, isActivationMedium } from "./data/skills/special-support-tiers-ss13.js";
 import { EMPOWER_MODELED_SKILLS, EMPOWER_BUFF_SKILLS } from "./empower-effects.js";
 import { WARCRY_BUFF_NAMES } from "./empower-buffs.js";
 import { readsFocusBuffRecord } from "./focus-buffs.js";
-import { supportDataMode, supportGameLine, supportLineAffix, supportStoneAffixes, skillBuffValue } from "./game-skill-data.js";
+import { supportDataMode, supportGameLine, supportLineAffix, supportStoneAffixes, skillBuffValue, supportHasStarDamage } from "./game-skill-data.js";
 // Movement rate for per-metre support lines (Hunting Tempo, 2026-10-15 patch update): the player's movement speed, src/dummy-target.js
 // playerMoveSpeed (6.5 m/s base × the build's Movement Speed; user decision 2026-11-10), passed in the support state as `playerMoveSpeed`.
 import { BASE_PLAYER_MOVE_SPEED } from "./dummy-target.js";
@@ -316,6 +316,12 @@ const CENSUS_SUPPORT_RULES = [
   // Defense Layers (recipe 895779: Energy Shield Charge Speed, attr 1602, while the supported skill lasts) and Fire Burst: Prairie Fire's
   // Skill Area for the Spell Burst casts: no damage on the one dummy.
   { family: "nonDamage", pattern: /^[+-]?[\d.]+% Energy Shield Charge Speed while the supported skill lasts$/i, build: () => ({ reason: "Energy Shield Charge Speed (recovery only)" }) },
+  // Defensive-skill supports whose clauses are your own defence (build-12t review B2, 2026-11-30): Mighty Bulwark (record 935163520: attr 5720
+  // mod 4, the damage you take) and Iron Fortification (34792: attr 4001 flat; 221472832: fields 2006243-2006245, the Armor effective rate).
+  // Iron Fortification's Armor reaches the combat Armor only on Aegis of Fire (src/combat-armor.js; its badges in src/skill-coverage.js
+  // aegisClauseStatus); elsewhere src/skill-coverage.js keeps it Not modeled while a per-Armor line is on the build.
+  { family: "nonDamage", pattern: /^-[\d.]+% additional damage taken while the supported skill lasts if there are Elites within [\d.]+ ?m$/i, build: () => ({ reason: "damage you take (a defence: the dummy never attacks)" }) },
+  { family: "nonDamage", pattern: /^\+?[\d.]+ Armor while the supported skill lasts$|^\+?[\d.]+% Armor Effective Rate against non-Physical Damage while the supported skill lasts$/i, build: () => ({ reason: "your Armor (a defence: the dummy never attacks)" }) },
   { family: "nonDamage", pattern: /^[+-]?[\d.]+% additional Skill Area for skills cast by Spell Burst when Spell Burst is activated by the supported skill\. Stacks up to \d+ time\(s\)$/i, build: () => ({ reason: "Skill Area only: one dummy is inside the area either way" }) },
   // Howling Gale: Rapid Sweep (Magnificent; recipe 781151744: while the Gale (buff 10850) lasts, one stack of buff 10853 every 1 s (Wait 1),
   // up to P2; 2 lost per channeled stack lost, all when the channel ends; 5719 additional × stacks). The channel is held on the dummy, so
@@ -431,6 +437,7 @@ export const SUPPORT_CLAUSE_RULES = [
   { family: "rebound", pattern: /^The supported skill's Projectiles can Jump off the ground$/i, build: () => ({ kind: "ground" }) },
   { family: "rebound", pattern: /^After Jumping off the ground, they can Jump toward enemies they have hit before$/i, build: () => ({ kind: "back" }) },
   { family: "rebound", pattern: /^The Shotgun Effect takes effect when dealing damage to the same enemy more than once$/i, build: () => ({ kind: "shotgun" }) },
+  { family: "supportJumps", pattern: /^\+\d+ Jumps for the supported skill$/i, build: () => ({}) },
   { family: "perJump", pattern: new RegExp(`^\\+?${N}% additional Hit Damage \\(multiplies\\) for the supported skill for every Jump$`, "i"), build: (m) => ({ value: num(m[1]) }) },
   // Conditional additional damage resolved from planner state (chunk 2; research/support-batch-2026-10-12.md §5.7).
   { family: "conditionalAdditional", pattern: new RegExp(`^The supported skill deals ${N}% additional damage to Cursed enemies$`, "i"), build: (m) => ({ value: num(m[1]), condition: "cursed" }) },
@@ -667,6 +674,9 @@ export const SUPPORT_CLAUSE_RULES = [
   // Kill-driven lines (Feud's "+5% ... for every enemy defeated by the supported skill"; Spectral Slash: Detonation's Explosion "when the
   // supported skill's Clones defeat an enemy", damage row 983 in Split 626480's kill branch): the dummy is never defeated.
   { family: "notOnDummy", pattern: /for every enemy defeated|on kill|when (?:the supported skill(?:'s Clones)? )?defeats? an enemy/i, build: () => ({}) },
+  // A whole clause gained only "upon defeating an enemy" (Flame Focus: Kindling's Focus Pts; 2026-11-30): the dummy is never defeated. One
+  // sentence only (an optional Interval), so a joined line with an on-hit part keeps its own reading.
+  { family: "notOnDummy", pattern: /^[^.]*\bupon defeating an enemy(?:\. Interval: [\d.]+\s*s)?$/i, build: () => ({}) },
   // Blind (user decision 2026-10-25): Blind only lowers the enemy's accuracy and the dummy never attacks. Refractions (user decision
   // 2026-10-25): a refracted beam never hits the same enemy, so on the one training dummy extra refractions deal nothing.
   { family: "blind", pattern: /^\+?[\d.]+% chance to Blind the target when the supported skill hits$|^[+-]?[\d.]+% Blinding Duration caused by the supported skill$|^[+-]?[\d.]+% Blind(?:ing)? Effect (?:caused by|for) the supported skill$/i, build: () => ({}) },
@@ -675,7 +685,7 @@ export const SUPPORT_CLAUSE_RULES = [
 ];
 
 // Clause families that never deal damage to the one dummy (the damage flag of the clause lists).
-const NON_DAMAGE_FAMILIES = new Set(["nonDamage", "blind", "refractions"]);
+const NON_DAMAGE_FAMILIES = new Set(["nonDamage", "blind", "refractions", "supportJumps"]);
 
 function scopeFor(word) {
   const type = String(word);
@@ -734,7 +744,9 @@ function supportClauses(setup, support, ctx) {
   const level = supportLevel(support);
   const special = isSpecial(name);
   const config = configFor(setup, support, ctx.specialSupportConfigs);
-  const starValue = Number.isFinite(support.starAdditionalDamagePercent) ? support.starAdditionalDamagePercent : special ? specialSupportStarBonus(config.stars ?? 1) : 0;
+  // The star damage bonus comes only from a stone that has the star damage line (affix 825739 / 101010475; by record, not by name:
+  // Thin Ice's star map is +Duration and it has none, 2026-11-30); an unknown stone keeps the shared map.
+  const starValue = special && supportHasStarDamage(name) === false ? 0 : Number.isFinite(support.starAdditionalDamagePercent) ? support.starAdditionalDamagePercent : special ? specialSupportStarBonusFor(name, config.stars ?? 1) : 0;
   const stars = support.stars ?? config.stars ?? (special ? 1 : null);
   const clauses = [];
   let starDone = false;
@@ -833,20 +845,23 @@ function originEffectStatus(clause, ctx, s) {
     const types = new Set(summons.map((item) => item.name)).size;
     if (types < clause.minTypes) return s("Inactive", `needs at least ${clause.minTypes} Spirit Magus types out at once (${types} on the board)`);
   }
+  // Wicked's per-Minion line rides the Origin of Erosion (raw record 600390592: p0 × GetEffectScale, G3 2026-11-30); the summon's own Origin
+  // effect writes on [this skill, Origin] reaching that query is inferred, not applied (open question wicked-per-minion-origin-scale).
+  if (magus === "Erosion" && [...(ctx.setupSupportNames || [])].some((name) => /Wicked/.test(String(name)))) return s("No DPS effect", "Origin of Erosion is defensive; Wicked's per-Minion Erosion line scales with the Origin's effect (record 600390592), read at the build's Origin effect lines only: whether this support's write on [this skill, Origin] reaches it is open (open question wicked-per-minion-origin-scale, ×1.26 on the 22 T Iris build if it does)");
   if (!["Thunder", "Fire"].includes(magus)) return s("No DPS effect", `Origin of ${magus} is defensive (src/origin-of-spirit-magus.js)`);
   return s("In calc", `increased Origin effect of Origin of ${magus} (attr 3401 mod 3 on [this skill, Origin]), summed with the build's Origin effect lines (src/origin-of-spirit-magus.js summonOriginEffect)${clause.minTypes ? `; while at least ${clause.minTypes} Spirit Magus types are out (the town panel has none)` : ""}`, ["origin"]);
 }
 
-// A Magnificent / Noble clause no rule reads whose wording the census classifier calls neutral on one dummy (src/mechanic-classifier.js:
-// radius, size, direction, defence, on-kill, several targets, spread) reads No DPS effect / Not on dummy instead of Not modeled (2026-11-13,
-// review §4 B1). Kept out: the supports whose neutral-looking clause is a real damage gap (review §3: Groundshaker: Frequent Quake swaps the
+// A support clause no rule reads whose wording the census classifier calls neutral on one dummy (src/mechanic-classifier.js: radius,
+// size, direction, defence, on-kill, several targets, spread) reads No DPS effect / Not on dummy instead of Not modeled (2026-11-13, review §4
+// B1: Magnificent / Noble clauses; every support since the build-12t review B2, 2026-11-30: Jump's "+2 Jumps" Not on dummy). Kept out: the supports whose neutral-looking clause is a real damage gap (review §3: Groundshaker: Frequent Quake swaps the
 // Split for a lingering fissure, Ice Lances: Permafrost triggers a Frost Terra (read since 2026-11-14 by its own rules, src/support-chunk8.js);
 // Gale Slash: Dominance, kept here, is read by its own rule since 2026-11-14), and a typed
 // Penetration line (the classifier's "Penetrat" means a projectile passing through).
 const NEUTRAL_CLASSIFIER_EXCLUDED = new Set(["Groundshaker: Frequent Quake (Magnificent)", "Ice Lances: Permafrost (Noble)", "Gale Slash: Dominance (Magnificent)"]);
 const NEUTRAL_FAMILY_REASON = { onKill: "needs an enemy to be defeated; the dummy never dies", spread: "spreading reaches other enemies; the dummy is the only one", selfDefense: "a defence: the dummy never attacks", multiTarget: "reaches other enemies or targets; the dummy is the only one", noDamage: "movement, area, size, direction, Mana or a control effect: no effect on damage to one dummy" };
-function neutralSpecialClause(clause, supportName) {
-  if (!isSpecial(supportName) || NEUTRAL_CLASSIFIER_EXCLUDED.has(supportName)) return null;
+function neutralUnreadClause(clause, supportName) {
+  if (NEUTRAL_CLASSIFIER_EXCLUDED.has(supportName)) return null;
   const text = String(clause.text ?? "");
   if (/\b(?:Fire|Cold|Lightning|Erosion|Elemental|Physical|Armor|Resistance) Penetration\b/i.test(text)) return null;
   const { family, dummy } = classifyMechanic(text);
@@ -855,6 +870,9 @@ function neutralSpecialClause(clause, supportName) {
   // (a radius line that also inflicts Numbed, a Chain Lightning that hits the farthest enemy, a skill that "can no longer be triggered"), and no
   // return, Recall or "on the spot" (a returning or re-jumping projectile can hit the dummy again: not settled).
   if (FAMILY_RULES.some((rule) => rule.dummy === "dps" && rule.re.test(text)) || /\bhit(?:s|ting)?\b|\bfissures?\b|\bChain Lightning\b|\bis now cast\b|\breturn|\bRecall|\bon the spot\b/i.test(text)) return null;
+  // On the other supports also no cost, seal or restoration line: Cost Conversion's Life cost feeds the Life-consumed readers and Seal
+  // Conversion's Sealed Life the per-Life-sealed lines and thresholds (src/resource-consumption.js, src/planner.js), so neither is neutral.
+  if (!isSpecial(supportName) && /\bcosts?\b|\bSealed\b|\bRestoration\b/i.test(text)) return null;
   return { status: dummy === "no-dps" ? "No DPS effect" : "Not on dummy", reason: `${NEUTRAL_FAMILY_REASON[family] || "no effect on damage to one dummy"} (wording class "${family}", src/mechanic-classifier.js)` };
 }
 
@@ -917,9 +935,25 @@ function clauseStatus(clause, support, ctx) {
   const tags = ctx.tags || new Set();
   const s = (status, reason, consumers = []) => ({ status, reason, consumers });
   // Chunk 8: the families with a reader of their own (src/support-chunk8.js).
-  if (clause.chunk8Own) return chunk8OwnStatus(clause, ctx);
+  // A summon's Ailment Duration reaches the ailments its Minions inflict (src/summon-support-minion.js), read on the minion branch below.
+  if (clause.chunk8Own && !(engine === "minion" && clause.family === "chunk8Duration")) return chunk8OwnStatus(clause, ctx);
   // The Spirit Magus supports' Origin effect (G1, 2026-11-10): the summon's own Origin buff on you, whatever the Magus's damage engine.
   if (clause.family === "originEffect") return originEffectStatus(clause, ctx, s);
+  // Jump's "+N Jumps for the supported skill" (record 200000341: field 2006204 on [this skill, Horizontal 6001111]; build-12t review B2,
+  // 2026-11-30): a Jump goes to another enemy, Not on dummy, except on Ice Lances with Rebound, whose returns count Jumps: src/ice-lances-rebound.js
+  // sums this clause with the skill's own +1 and the build's "+N Jumps" lines (user-approved 2026-12-01; research/ice-lances-jump-support-2026-12-01.md),
+  // and +N Jumps always raises 1 + floor(J ÷ 2) when N ≥ 2. On Youga's Clockwork Core skill the planner re-reads it after the Youga model
+  // resolves (I Will Hunt You Down's Max Recall Count; src/planner.js).
+  if (clause.family === "supportJumps" && engine !== "minion") {
+    const rebound = ctx.skillName === "Ice Lances" && (!ctx.setupSupportNames || ctx.setupSupportNames.has("Ice Lances: Rebound (Magnificent)"));
+    const jumps = Number(String(clause.text).match(/^\+(\d+)/)?.[1]) || 0;
+    // Chain Lightning with Web of Lightning + Merge (user-approved 2026-12-01; research/chain-lightning-jumps-2026-12-01.md): Web releases
+    // 1 + Jumps chains (field 2006111, read live) and Merge lets each hit the dummy at 20%: src/support-hit-count-batch5.js chainLightningJumps.
+    const webMerge = ctx.skillName === "Chain Lightning" && ctx.setupSupportNames?.has("Chain Lightning: Web of Lightning (Magnificent)") && ctx.setupSupportNames?.has("Chain Lightning: Merge (Noble)");
+    if (webMerge && jumps > 0) return s("In calc", `Chain Lightning: +${jumps} Jumps: Web of Lightning releases 1 + Jumps Chain Lightnings and Merge lets each hit the dummy, each after the first keeping 20% (1 + 0.2 × Jumps hits; research/chain-lightning-jumps-2026-12-01.md, the ring fill inferred: open question hit-count-batch5-shotgun)`, ["skill-hit"]);
+    if (rebound && jumps >= 2) return s("In calc", `Ice Lances: Rebound: +${jumps} Jumps, 1 + floor(Jumps ÷ 2) hits per lance on the dummy (src/ice-lances-rebound.js; the field read admitting a support's "this skill" write is inferred, open question ice-lances-rebound-repeat-share)`, ["skill-hit"]);
+    return s("Not on dummy", rebound ? `+${jumps} Jump: whether it adds a return depends on the total Jumps' parity (a ground Jump and a Jump back per return); read only for +2 or more` : "a Jump goes to another enemy (game manual: Jumps); the dummy is the only enemy");
+  }
   // Ice Lances: Rebound / Bounce (G2): the lance's returns to the dummy (src/ice-lances-rebound.js), on Ice Lances' own hits.
   if (clause.family === "rebound" || clause.family === "perJump") {
     const rebound = ctx.skillName === "Ice Lances" && (!ctx.setupSupportNames || ctx.setupSupportNames.has("Ice Lances: Rebound (Magnificent)"));
@@ -1018,6 +1052,9 @@ function clauseStatus(clause, support, ctx) {
     if (clause.family === "fervorScaled") return s("Provisional", `${clause.value}% Critical Strike Rating × ${clause.steps} (every ${clause.every} of ${clause.ratingSource}) = +${clause.appliedValue}% on Vendetta's own crit, which Feline Fury rolls (record 401776160; the held Rating provisional)`, ["trigger-main"]);
     return s("In calc", "Vendetta's own crit: Feline Fury's extra Main Skill triggers and Excess roll it (record 401776160, GetCurSkillCritValue on Vendetta's use; src/vendetta-model.js vendettaCritChances)", ["trigger-main"]);
   }
+  // A kill- or chain-only clause is never met on the one dummy, whatever reads the setup's damage (a Focus skill's own setup has no engine
+  // here: Flame Focus: Kindling's Focus Pts on defeating an enemy read Not modeled; 2026-11-30).
+  if (clause.family === "notOnDummy" && !["scorching-beam", "skill-hit", "skill-dot", "minion"].includes(engine)) return s("Not on dummy", clause.reason || "needs an enemy to be defeated; the dummy never dies");
   if (!["scorching-beam", "skill-hit", "skill-dot", "minion"].includes(engine)) return s("Not modeled", "the setup's own damage has no engine that reads support clauses");
   // "+X% Command Return Speed per second" (Modularization: Resonance; record 645344: attr 3621 mod 3 with no Minion routing, on you): joins
   // the Command return every Command reader takes (src/planner.js commandSupportLines; 6 T Trog audit G6, 2026-11-23).
@@ -1387,7 +1424,7 @@ function clauseStatus(clause, support, ctx) {
     default:
       break;
   }
-  const neutral = neutralSpecialClause(clause, name);
+  const neutral = neutralUnreadClause(clause, name);
   if (neutral) return s(neutral.status, neutral.reason);
   return s("Not modeled", "no rule reads this clause");
 }
@@ -1635,6 +1672,9 @@ function resolveCensusCondition(clause, full, siblings, setupKey) {
       if (full.engine !== "skill-hit") return off("read on skill hits only");
       if (!types.includes("Lightning")) return off("the supported skill deals no Lightning Damage");
       const facts = state.critHitsBySetup?.get?.(setupKey) || null;
+      // Measured (the second pass) but no damaging hit of the supported skill: the hit pass lists every modeled hit and every skill that
+      // never fires, so a missing setup deals no damage (Thunder Spike under Extreme Coldness: its Lightning removed, 10 T Frost Spike).
+      if (!facts && state.critHitsBySetup?.get && setupKey) return off("the measured hit pass has no damaging hit of the supported skill (every damage type removed, e.g. by Extreme Coldness), so there is no Lightning Damage for the debuff to raise");
       const rate = facts && Number.isFinite(facts.usesPerSecond) ? facts.usesPerSecond : null;
       const uptime = rate == null ? 1 : Math.min(1, rate * clause.seconds);
       const value = r(clause.value * uptime);
@@ -1980,6 +2020,8 @@ export function resolveSupportEffects(setup, ctx = {}) {
       const ccStatus = clause.game?.id ? (full.conditions?.supportCrowdControl || []).find((item) => item.setupKey === effectsSetupKey && item.gameId === clause.game.id) : null;
       if (ccStatus) Object.assign(clause, { status: ccStatus.status, reason: ccStatus.reason, consumers: ccStatus.status === "In calc" ? ["crowd-control"] : [], crowdControl: ccStatus.types });
       clause.damage = clause.family !== "other" ? !NON_DAMAGE_FAMILIES.has(clause.family) : damageWords.test(clause.text);
+      // A Jump clause deals damage only where a reader counts it (Rebound's returns, Youga's Recall): its damage flag follows its status.
+      if (clause.family === "supportJumps") clause.damage = ["In calc", "Provisional", "Not modeled"].includes(clause.status);
       const entry = { support: support.name, source, text: clause.text, origin: clause.origin, status: clause.status, level: clause.level, tier: clause.tier, stars: clause.stars };
       switch (clause.family) {
         case "additional": effects.additional.push({ ...entry, value: clause.value, typed: clause.typed || null, scope: clause.scope }); break;
@@ -2064,6 +2106,11 @@ export function resolveSupportEffects(setup, ctx = {}) {
         case "chunk8Penetration": effects.penetration.push({ ...entry, value: clause.value, kind: clause.kind }); break;
         default: break;
       }
+      // A supported skill that never fires (src/skill-hit-model.js inactiveReason, measured at rate 0 by the hit pass: Thunder Spike on a
+      // Wand) gets nothing from any of its supports' clauses: badge only, after the effect lists are built (2026-11-30, Thunder Spike: Numb's
+      // roll read In calc on the 15 T Chain Lightning build; research/noble-magnificent-audit-2026-11-30.md).
+      const neverFires = full.conditions?.critHitsBySetup?.get?.(full.statusSetupKey)?.inactive;
+      if (neverFires && ["In calc", "Provisional"].includes(clause.status)) Object.assign(clause, { status: "Inactive", reason: `${full.skillName || "the supported skill"} never fires (${neverFires}), so this clause moves nothing`, consumers: [] });
       effects.clauses.push(clause);
     }
   }

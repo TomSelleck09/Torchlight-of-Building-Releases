@@ -15,8 +15,9 @@ import { itemTriggerEvent, parseItemTrigger } from "./item-triggered-skills.js";
 //   bonuses." Read as value × (1 + Σ increased Empower Effect / 100) × Π(1 + additional / 100), the reducer the planner uses
 //   for every other "Effect" pool (Aura Effect, Focus Buff Effect).
 // - Mass Effect (reference data): "+1 Max Charges for the supported skill" and "X% effect for the supported skill for every +1 Charge,
-//   up to Y%": X for every +1 Max Charges the skill's supports grant (its own +1, Magic Dash's +1), up to Y. Provisional: the
-//   text does not say whether "Charge" counts the Max Charges bonus or the charges held.
+//   up to Y%": X for every +1 Max Charges the skill's supports grant (its own +1, Magic Dash's +1) and every untagged "+N Max
+//   Charges" line of the build (G5, user decision 2026-11-30: record 139226 writes field 2006020 with no tag), up to Y. Provisional
+//   (open question mass-effect-max-charges-sources): records and a user-approved Google AI Mode answer, not an in-game test.
 // - Well-Fought Battle (reference data): "The supported skill X% Effect every time it is cast, stacking up to N time(s)": N stacks with
 //   own buffs built before engaging (combat condition prebuiltSelfBuffs, CLAUDE.md), else 1 (the first cast). The stack
 //   duration is not published (provisional).
@@ -107,13 +108,26 @@ export function iceBondEuphoriaPercent(level) {
   return Number(text.match(ICE_BOND_EUPHORIA)?.[1]) || 0;
 }
 
+// The build's untagged "+N Max Charges" lines (G5 2026-11-30; research/build-22t-iris-thunder-magus-audit-2026-11-30.md): record 139226 writes
+// field 2006020 (Max Charges) with no tag, so every skill with charges takes them, and Mass Effect's "X% effect for every +1 Charge" (record
+// 867580: node 114 from field 2006020's bonus part into Effect on [this skill, Empower]) reads them with its own +1. A scoped line ("for the
+// supported skill", "for Dark Gate", "Aim", …) and a conditional one ("when Stealth reaches max stacks") are not one of them; a line
+// joined with another ("+8% Cooldown Recovery Speed | +1 Max Charges") is read clause by clause.
+const UNTAGGED_MAX_CHARGES = /^\+?(\d+) Max Charges$/i;
+export function untaggedMaxChargeLines(modifierTexts = []) {
+  return modifierTexts.filter((line) => line.origin !== "derived").flatMap((line) => String(line.text ?? "").split(/\s*\|\s*|\n/).flatMap((clause) => {
+    const match = normalizePercentageText(clause).replace(/\s+/g, " ").trim().match(UNTAGGED_MAX_CHARGES);
+    return match ? [{ source: line.source, text: line.text, value: Number(match[1]) * (line.multiplier ?? 1) }] : [];
+  }));
+}
+
 /**
  * Empower Effect of one setup from its support clauses (src/support-effects.js family "empower") and the character's lines.
  * @returns {{ factor, increasedPercent, additionalFactor, sources }}
  */
 // `globalAdditional`: the character's "+X% additional Empower Skill (and Defensive Skill) Effect" lines (Storm's Command's -99%,
 // game affix 12665181 attr 3401 additional on Empower-tagged effects; core audit B8): { factor, sources }.
-export function empowerEffectFactor(clauses = [], { globalIncreasedPercent = 0, globalSources = [], prebuiltSelfBuffs = true, globalAdditional = null } = {}) {
+export function empowerEffectFactor(clauses = [], { globalIncreasedPercent = 0, globalSources = [], prebuiltSelfBuffs = true, globalAdditional = null, globalCharges = [] } = {}) {
   const empower = clauses.filter((clause) => clause.family === "empower");
   const sources = [...globalSources];
   let increasedPercent = globalIncreasedPercent, additionalFactor = 1;
@@ -121,12 +135,15 @@ export function empowerEffectFactor(clauses = [], { globalIncreasedPercent = 0, 
     additionalFactor *= Math.max(0, 1 + item.value / 100);
     sources.push({ source: item.source, text: item.text, value: item.value, reading: "additional (multiplies; core audit B8)" });
   }
-  const chargeBonus = empower.filter((clause) => clause.kind === "charges").reduce((sum, clause) => sum + (clause.value || 0), 0);
+  const chargeBonus = empower.filter((clause) => clause.kind === "charges").reduce((sum, clause) => sum + (clause.value || 0), 0) + globalCharges.reduce((sum, line) => sum + (line.value || 0), 0);
+  const chargeText = globalCharges.length ? ` (the supports' own + ${globalCharges.map((line) => `${line.source} +${line.value}`).join(", ")}: untagged field 2006020, record 139226)` : "";
   for (const clause of empower) {
     if (clause.kind === "perCharge") {
       const value = Math.min(clause.cap ?? Infinity, clause.value * chargeBonus / (clause.per || 1));
       increasedPercent += value;
-      sources.push({ source: clause.source, text: clause.text, value: round(value), reading: `${clause.value}% × ${chargeBonus} Max Charges bonus (provisional)` });
+      // `chargeLines`: the build's lines this per-charge clause reads where they raise it (below its cap), for their badges.
+      const moved = globalCharges.length && clause.value * (chargeBonus - globalCharges.reduce((sum, line) => sum + (line.value || 0), 0)) / (clause.per || 1) < (clause.cap ?? Infinity);
+      sources.push({ source: clause.source, text: clause.text, value: round(value), reading: `${clause.value}% × ${chargeBonus} Max Charges bonus${chargeText} (provisional)`, ...(moved ? { chargeLines: globalCharges.map(({ source, text, value: lineValue }) => ({ source, text, value: lineValue })) } : {}) });
     } else if (clause.kind === "perCast") {
       const stacks = prebuiltSelfBuffs ? clause.cap : 1;
       increasedPercent += clause.value * stacks;
@@ -214,12 +231,13 @@ export function resolveEmpowerEffects({ setups = [], activeNames = new Set(), da
   }
   const namedGlobal = (name) => { const own = namedSources.get(name) || []; return { globalIncreasedPercent: globalIncreasedPercent + own.reduce((sum, item) => sum + item.value, 0), globalSources: own.length ? [...globalSources, ...own] : globalSources }; };
   const globalAdditional = empowerAdditionalLines(modifierTexts);
+  const globalCharges = untaggedMaxChargeLines(modifierTexts);
   const frostbitten = buffs ? buffs.holds("Frostbite") || buffs.holds("Frozen") : enemyAilments.some((name) => FROSTBITTEN.has(name));
   for (const setup of setups) {
     if (setup.enabled === false || !activeNames.has(setup.name)) continue;
     const clauses = setup.supportEffects?.clauses || [];
     const empowerTag = (setup.tags || []).includes("Empower") || clauses.some((clause) => clause.family === "empower" && clause.kind === "becomes");
-    const effect = empowerEffectFactor(clauses, { ...namedGlobal(setup.name), prebuiltSelfBuffs, globalAdditional });
+    const effect = empowerEffectFactor(clauses, { ...namedGlobal(setup.name), prebuiltSelfBuffs, globalAdditional, globalCharges });
     const factorText = `Empower Effect ×${round(effect.factor)} = (1 + ${effect.increasedPercent}%) × ${effect.additionalFactor}`;
     if (setup.name === "Ice Bond") {
       const base = iceBondEuphoriaPercent(setup.effectiveLevel);

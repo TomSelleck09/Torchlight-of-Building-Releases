@@ -90,6 +90,9 @@ export function resolveMinionAilmentTypes({ modifierTexts = [], playerTypes = []
   const sum = (part, name) => read.reduce((total, item) => total + (Number(item[part][name]) || 0), 0);
   const allHits = Array.isArray(minionHits) ? minionHits.reduce((total, item) => total + (Number(item.hitsPerSecond) || 0), 0) : null;
   const lightningHits = Array.isArray(minionHits) ? minionHits.reduce((total, item) => total + (Number(item.lightningHitsPerSecond) || 0), 0) : null;
+  // A summon support's Ailment Duration (src/summon-support-minion.js) lengthens the ailments its own Minions inflict: each Minion's hits count
+  // × its duration factor for the type (independent rolls, so 1 − (1 − p)^(Σ hits × D × factor)); 1 with no such line.
+  const weighted = (name, field) => Array.isArray(minionHits) ? minionHits.reduce((total, item) => total + (Number(item[field]) || 0) * (item.durationFactors?.[name] ?? 1), 0) : null;
   const held = new Set(playerTypes);
   const types = Object.entries(DURATIONS).map(([name, durationSeconds]) => {
     // Numbed: a Minion Lightning hit (no base); the damaging three: any Minion hit, with a base.
@@ -100,7 +103,8 @@ export function resolveMinionAilmentTypes({ modifierTexts = [], playerTypes = []
     const chancePercent = wholePercentRoll(Math.min(100, rawChance));
     const blocked = buildWideAilmentBlock(modifierTexts, name);
     const already = held.has(name);
-    const uptime = !(base > 0) || !(chancePercent > 0) || blocked || already || !(hitsPerSecond > 0) ? 0 : 1 - (1 - chancePercent / 100) ** (hitsPerSecond * durationSeconds);
+    const scaledHits = weighted(name, name === "Numbed" ? "lightningHitsPerSecond" : "hitsPerSecond");
+    const uptime = !(base > 0) || !(chancePercent > 0) || blocked || already || !(hitsPerSecond > 0) ? 0 : 1 - (1 - chancePercent / 100) ** (scaledHits * durationSeconds);
     const reason = already ? "already on the dummy from your own hits" : blocked ? "a build-wide Cannot inflict line blocks it" : !(base > 0) ? "no Minion base" : !(chancePercent > 0) ? "no Minion chance" : hitsPerSecond === null ? "Minion hit rate not measured yet" : !(hitsPerSecond > 0) ? `no modeled ${what}`
       : `${chancePercent}% per ${what} at ${round(hitsPerSecond)} hits/s, ${durationSeconds} s each: ${round(uptime * 100)}% of the time`;
     return { name, damaging: !NON_DAMAGING.has(name), base: round(base), chancePercent, durationSeconds, uptime: round(uptime), reason };

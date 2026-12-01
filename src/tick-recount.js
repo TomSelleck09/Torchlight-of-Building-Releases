@@ -16,6 +16,7 @@ import { compileTriggerBus } from "./trigger-bus.js";
 import { runTickEngine } from "./tick-engine.js";
 import { calculateDummyRecount, summarizeRecount, windowTotals } from "./dummy-recount.js";
 import { engineBuffUptime } from "./skill-uptime.js";
+import { damageLimitSummary } from "./damage-limit.js";
 
 /**
  * The one internal seam: the engine drives the windows and the recount of every build (on since chunk 15 session 2, 2026-11-01; the moved
@@ -107,6 +108,10 @@ export function driveWithTickEngine(planner, { seconds = TICK_RECOUNT_SECONDS, f
     ],
     engine
   };
+  // The game's 3 T per 0.2 s damage limit beside the uncapped figures (display only, src/damage-limit.js; user decision 2026-12-01).
+  let damageLimit = null;
+  try { damageLimit = damageLimitSummary(dummyRecount.timeline, { sustainedDps: planner.damagePaths?.sustained?.totalDps ?? recount.steady?.dps ?? null }); } catch { damageLimit = null; }
+  if (damageLimit) dummyRecount.damageLimit = damageLimit;
   const damagePaths = planner.damagePaths ? { ...planner.damagePaths, fiveSeconds: overlayPathWindow(planner.damagePaths.fiveSeconds, fiveSeconds), twentySeconds: overlayPathWindow(planner.damagePaths.twentySeconds, twentySeconds), engine: true } : planner.damagePaths;
   const recountFiveSeconds = overlayOpening(planner.recountFiveSeconds, fiveSeconds), recountOpening = overlayOpening(planner.recountOpening, twentySeconds);
   const igniteIllOmen = planner.igniteIllOmen ? {

@@ -561,10 +561,13 @@ export function compileScorchingBeamIgniteSources({ curses: resolvedCurses = nul
   const trueDamage = trueDamageSettleScale(additionalSources);
   // A Reap "when inflicting Ignite" hears the applications that land: at one rank the held store's landed rate (bug B1), else every success.
   const reapIgnitesPerSecond = Number.isFinite(expectedActiveIgnite?.landedPerSecond) ? expectedActiveIgnite.landedPerSecond : successfulIgnitesPerSecond;
+  // Vile's per-ailment-type additional Reaping Duration (record 8931637; src/planner.js beamReapAilmentType, per-path badge check F4, 2026-11-30):
+  // one factor per line on every Reap this path settles.
+  const reapingAilmentType = extraSources.reapingAilmentType?.factor > 0 && extraSources.reapingAilmentType.factor !== 1 ? extraSources.reapingAilmentType : null;
   const modeledReapingSources = reapingSources.map((source) => {
     const settledScale = source.trigger === "full Affliction" ? fullAfflictionScale : 1;
     const settledResistanceScale = source.trigger === "full Affliction" ? fullAfflictionResistanceScale : 1;
-    const calculate = (damageOverTimeDps) => calculateReaping({ damageOverTimeDps, baseReapingDurationSeconds: source.baseDurationSeconds, baseRecoverySeconds: source.baseRecoverySeconds, reapingDurationPercent, reapingRecoverySpeedPercent, additionalRecoverySpeedPercents: reapingAdditionalRecoverySpeedPercents, afflictionPerSecond: passiveAfflictionPerSecond, trigger: source.trigger, afflictionRemovedPercent: source.afflictionRemovedPercent, successfulApplicationsPerSecond: reapIgnitesPerSecond });
+    const calculate = (damageOverTimeDps) => calculateReaping({ damageOverTimeDps, baseReapingDurationSeconds: source.baseDurationSeconds, baseRecoverySeconds: source.baseRecoverySeconds, reapingDurationPercent, ...(reapingAilmentType ? { additionalDurationFactor: reapingAilmentType.factor } : {}), reapingRecoverySpeedPercent, additionalRecoverySpeedPercents: reapingAdditionalRecoverySpeedPercents, afflictionPerSecond: passiveAfflictionPerSecond, trigger: source.trigger, afflictionRemovedPercent: source.afflictionRemovedPercent, successfulApplicationsPerSecond: reapIgnitesPerSecond });
     return { ...source, successfulApplicationsPerSecond: ["inflicting Ignite", "inflicting an ailment"].includes(source.trigger) ? reapIgnitesPerSecond : null, settledAfflictionScale: settledScale, settledResistanceScale, trueDamageScale: trueDamage.scale, minimum: calculate(activeDotDps.min * settledScale * settledResistanceScale * trueDamage.scale), maximum: calculate(activeDotDps.max * settledScale * settledResistanceScale * trueDamage.scale) };
   });
   const primaryReapingSource = modeledReapingSources[0];
@@ -578,6 +581,7 @@ export function compileScorchingBeamIgniteSources({ curses: resolvedCurses = nul
     durationBonusPercent: reapingDurationPercent,
     recoverySpeedPercent: reapingRecoverySpeedPercent,
     durationSources: reapingDurationSources,
+    ...(reapingAilmentType ? { additionalDurationFactor: reapingAilmentType.factor, additionalDurationSources: reapingAilmentType.terms.map(({ source, text, value, factor }) => ({ source, text, value, factor, category: "Additional Reaping Duration (per Damaging Ailment type)", types: reapingAilmentType.types })) } : {}),
     recoverySources: reapingRecoverySources,
     additionalRecoverySources: reapingAdditionalRecoverySources,
     additionalRecoveryFactor: reapingAdditionalRecoverySpeedPercents.reduce((factor, value) => factor * (1 + value / 100), 1),

@@ -1,7 +1,7 @@
 import { followers, followerRarities, followerSlotCountSource, followerInitialSkillSource } from "./data/followers/followers.generated.js";
 import { tartarusSkills, tartarusKeywords } from "./data/followers/tartarus-skills.generated.js";
 import { tartarusSkillTiming } from "./data/followers/tartarus-skill-timing.generated.js";
-import { DISTANT_STANDING_METERS } from "./dummy-target.js";
+import { DISTANT_STANDING_METERS, explicitRadiusHolds } from "./dummy-target.js";
 import { TARTARUS_SKILL_TIERS, normalizeTartarusAffixes, tartarusAffixById, tartarusAffixLines } from "./follower-affixes.js";
 import { REAP_TICK_SECONDS } from "./reaping-model.js";
 import { ailmentDefinitions } from "./ailment-model.js";
@@ -380,13 +380,24 @@ export function followerCadence(selection) {
   const skills = (selection?.skills || []).filter((entry) => entry.skill).map((entry) => entry.affixes?.length ? { ...entry.skill, affixLines: entry.affixes.flatMap((item) => item.lines) } : entry.skill);
   // A named follower's trait "+X% Cast Speed" (no recipient: the follower's own; Chant of Conquest) speeds its Spell casts.
   // The number from the trait line's game recipe where placed (15840173: attr 6002 mod 3; TLI_FOLLOWER_PATH, research §16).
-  const castSpeed = (selection?.follower?.traitLines || []).reduce((sum, text) => { const match = String(text).match(/^\+(\d+(?:\.\d+)?)% Cast Speed$/i); return sum + (match ? followerRecipeNumber(clean(text), Number(match[1]), { concept: "castSpeed", bucket: "increased" }).value : 0); }, 0);
+  let castSpeed = (selection?.follower?.traitLines || []).reduce((sum, text) => { const match = String(text).match(/^\+(\d+(?:\.\d+)?)% Cast Speed$/i); return sum + (match ? followerRecipeNumber(clean(text), Number(match[1]), { concept: "castSpeed", bucket: "increased" }).value : 0); }, 0);
   let entries = cadencePass(skills, 0, castSpeed);
+  // Disarm (config_modifier 773000034 -> record 1033360290: trigger 1000080 on this skill; node 306 mode 2, a 6 s buff on the follower
+  // holding +50% Cast Speed (attr 60021 mod 3) and +100% Skill Area, with buff 290 Disarm): "Unable to use Attack Skills" (hyperlink 715,
+  // text-sourced). With no Attack skill in the ring nothing is blocked, and when the carrier's ring period is at most the 6 s the follower
+  // stays Disarmed: its Cast Speed skills cast at +X% (read held from engagement, inferred; open question follower-disarm-cast-speed).
+  const disarm = disarmState(skills, entries);
+  if (disarm.held) {
+    entries = cadencePass(skills, 0, castSpeed + disarm.percent);
+    if ((entries.find((entry) => entry.name === disarm.carrier)?.periodSeconds ?? Infinity) <= disarm.seconds + 1e-9) castSpeed += disarm.percent;
+    else { entries = cadencePass(skills, 0, castSpeed); disarm.held = false; disarm.reason = "the Disarm carrier's ring period is longer than its 6 s"; }
+  }
   const dash = skills.find((skill) => /Cooldown Recovery Speed for this skill for each cast of a Mobility Skill other than this skill recently/i.test(skill.lines.join("\n")));
   if (dash) {
     const others = entries.filter((entry) => entry.name !== dash.name && entry.skill.tags.includes("Mobility")).reduce((sum, entry) => sum + entry.castsPerSecond * FOLLOWER_RECENT_SECONDS, 0);
     if (others > 0) entries = cadencePass(skills, Math.min(10, others), castSpeed);
   }
+  for (const entry of entries) { entry.disarm = disarm; if (disarm.held) entry.notes.push(disarm.text); }
   return new Map(entries.map((entry) => [entry.name, withExtraTriggers(entry)]));
 }
 
@@ -412,6 +423,20 @@ export function extraTriggerRate(chancePercent, intervalSeconds, periodSeconds) 
   const blockedCasts = castsPerSecond > 0 && intervalSeconds > 0 ? Math.max(0, Math.ceil(intervalSeconds / period - 1e-9) - 1) : 0;
   const triggersPerCast = p / (1 + p * blockedCasts);
   return { chancePercent: p * 100, intervalSeconds: Number(intervalSeconds) || 0, blockedCasts, triggersPerCast, extraCastsPerSecond: triggersPerCast * castsPerSecond };
+}
+
+const DISARM_LINE = /^Disarms this unit for (\d+(?:\.\d+)?) ?s after casting this skill\. \+(\d+(?:\.\d+)?)% Cast Speed/i;
+// The follower's Disarm affix (G4 of research/build-15t-homing-frost-bolt-audit-2026-12-01.md): { held, percent, seconds, carrier, reason, text }.
+function disarmState(skills, entries) {
+  const carriers = skills.map((skill) => ({ skill, match: (skill.affixLines || []).map((text) => clean(text).match(DISARM_LINE)).find(Boolean) })).filter((item) => item.match);
+  if (!carriers.length) return { held: false, percent: 0, reason: "no Disarm affix" };
+  const best = carriers.reduce((a, b) => Number(b.match[2]) > Number(a.match[2]) ? b : a);
+  const percent = Number(best.match[2]), seconds = Number(best.match[1]), carrier = best.skill.name;
+  const attacks = skills.filter((skill) => (skill.tags || []).includes("Attack")).map((skill) => skill.name);
+  if (attacks.length) return { held: false, percent, seconds, carrier, reason: `Disarm blocks the follower's Attack skills (${attacks.join(", ")}), which the ring does not model` };
+  const period = entries.find((entry) => entry.name === carrier)?.periodSeconds ?? Infinity;
+  if (!(period < Infinity)) return { held: false, percent, seconds, carrier, reason: "the follower never casts the Disarm carrier" };
+  return { held: true, percent, seconds, carrier, text: `Disarmed (${carrier} every ${round(period)} s or less, ${seconds} s each): +${round(percent)}% Cast Speed held` };
 }
 
 function withExtraTriggers(entry) {
@@ -805,7 +830,7 @@ const warcry = (label, keyword) => ({ match, ctx, value, text }) => {
   const effect = warcryEffectFactor(ctx?.selection) + ownWarcryEffectPercent(entry) / 100;
   const uptime = uptimeOf(duration, entry);
   const applied = round(value * effect * uptime);
-  return { text: text(applied), origin: "buff", timeShare: uptime, summary: `${label}: +${round(value * effect)}%${effect !== 1 ? ` (×${round(effect)} Warcry Skill Effect)` : ""} for ${duration} s, ${cadenceText(entry)}: ${round(uptime * 100)}% uptime, +${applied}% time-averaged (${keyword})` };
+  return { text: text(applied), origin: "buff", timeShare: uptime, reason: warcryReason(entry, duration), summary: `${label}: +${round(value * effect)}%${effect !== 1 ? ` (×${round(effect)} Warcry Skill Effect)` : ""} for ${duration} s, ${cadenceText(entry)}: ${round(uptime * 100)}% uptime, +${applied}% time-averaged (${keyword})` };
 };
 
 const SPEED_PHANTOM_DEBUFF_SECONDS = 4;
@@ -889,13 +914,60 @@ export function illWillTimedParts(illWill, { stats = {}, nets = {}, schedules = 
   }
   return parts;
 }
+// Where a follower buff holds for you (follower-ally-buff-geometry): `areaRadiusMeters`, an area centred on the dummy, holds within its
+// radius of the standing distance (explicitRadiusHolds, as the explicit-radius supports); `needsNear`, an area by the follower, only close
+// to the dummy; neither, everywhere. The reason a gated-off buff reads names which.
+const followerBuffInside = (buff, near, state = {}) => buff.areaRadiusMeters ? explicitRadiusHolds(buff.areaRadiusMeters, near, state.distantMeters) : !buff.needsNear || near;
+// Ice Shot's Projectile Amplification gate (its FOLLOWER_BUFFS entry), shared by the two badge reads that count its extra projectiles.
+const iceShotBuffHolds = (near, state = {}) => followerBuffInside(FOLLOWER_BUFFS.find((buff) => buff.id === "followerIceShot"), near, state);
+// The reason names the distance the Distant alternative actually stands at (6 m, or 10 m where it is chosen); a buff with its own geometry
+// (Curl-Tailed Sentinel's trigger range, Power Alliance's holder) words it through `outsideReason(meters)`.
+const followerBuffOutsideReason = (buff, state = {}) => {
+  const meters = Number.isFinite(state.distantMeters) ? state.distantMeters : DISTANT_STANDING_METERS;
+  if (typeof buff.outsideReason === "function") return buff.outsideReason(meters);
+  return buff.areaRadiusMeters ? `the Distant alternative stands ${meters} m away, outside its ${round(buff.areaRadiusMeters)} m area on the dummy` : `the Distant alternative stands ${meters} m away, outside the follower's area`;
+};
+// The shared wording of an ally carrier with no range (follower-ally-buff-geometry): the record writes on the follower's friendly units
+// (filter target 20 or 9 under condition 324) with no node 189, so it reaches you close to the dummy and at the Distant alternative.
+const noRangeReach = (record, filter = 20) => `game record ${record} writes it on the follower and its friendly units (filter target ${filter}, condition 324) with no range gate 189, so it reaches you close to the dummy and at the Distant alternative (that the target class has no range of its own is inferred: open question follower-ally-buff-geometry)`;
+// The Warcry areas (Splits 287909 / 704917 / 582365 / 790981 / 912661): the effect entity at basePos 1, the caster (the follower, beside
+// you), a friendly search (attitude 2) in a circle of 600 units at 200% with the Skill Area bonus, about 12 m (bindings by file order: inferred).
+const WARCRY_AREA_REACH = "the Warcry's area is around the follower (basePos 1, a friendly search, 600 units × 200%: about 12 m, inferred), which stands beside you, so it reaches you close to the dummy and at the Distant alternative";
+const warcryReason = (entry, duration) => {
+  const period = entry?.periodSeconds, perSecond = entry?.castsPerSecond;
+  const uptime = perSecond > 0 ? Math.min(1, duration * perSecond) : 0;
+  const cadence = Number.isFinite(period) && period > 0 ? `its ${round(duration)} s buff over the follower ring's ${round(period)} s cast period: ${round(uptime * 100)}% uptime, time-averaged (provisional)` : "its buff is time-averaged over the follower ring's cast period (provisional)";
+  return `${WARCRY_AREA_REACH}; ${cadence}`;
+};
+// The follower buffs whose reach depends on where you and the follower stand (open question follower-ally-buff-geometry): every
+// FOLLOWER_BUFFS / AFFIX_BUFFS / AFFIX_EFFECTS entry with `needsNear` or `areaRadiusMeters`, and those named in `positionInferred`.
+export function followerGeometryBuffIds() {
+  return new Set([...FOLLOWER_BUFFS, ...AFFIX_BUFFS, ...AFFIX_EFFECTS].filter((buff) => buff.needsNear || buff.areaRadiusMeters || buff.positionInferred).map((buff) => buff.id));
+}
+// Star Stalker's Euphoria (build-12t review F2, 2026-11-30): Split 963141's shot tracks Elites and attaches to the dummy; its buff area (struct
+// 984206, 0.1 s timer adding buff 12230: 1 s, affix 200000403 +8% additional Damage Over Time) is read as 600 units × 134% scale (shape 693856
+// and scale 530979, by the Split's file order: inferred) = 8.04 m on the dummy. Its area lives with the 4 s shot and the buff outlasts it by 1 s.
+const STAR_STALKER_AREA_METERS = 6 * 1.34, STAR_STALKER_AREA_SECONDS = 4, STAR_STALKER_BUFF_SECONDS = 1;
+const starStalkerReason = (entry) => {
+  const covered = STAR_STALKER_AREA_SECONDS + STAR_STALKER_BUFF_SECONDS;
+  const period = entry?.periodSeconds;
+  const cadence = Number.isFinite(period) && period > 0 ? `the ring casts it every ${round(period)} s, and its ${STAR_STALKER_BUFF_SECONDS} s buff outlasts the ${STAR_STALKER_AREA_SECONDS} s area (${covered} s per cast${period <= covered ? "" : `, below the period: held as a best case`})` : "its cast period is not known (held as a best case)";
+  return `best case: the star bolt tracks Elites and attaches to the dummy (an Elite); its Euphoria area on the dummy reaches about ${round(STAR_STALKER_AREA_METERS)} m (600 units × 134%, inferred), so you stand inside it close to the dummy and at the 6 m Distant alternative; ${cadence}, so Euphoria is held, from the star bolt's first cast on the ring in the 5 s / 20 s windows`;
+};
+// Tidewell's Water Area (Split 204541): a buff area (struct 984206) at basePos 0, the skill's own position, read as the dummy ("at the target
+// location"; skill +0xb0 not decoded), circle 1000 units at 70% scale with the Skill Area bonus (by the Split's file order: inferred) = 7 m.
+const TIDEWELL_AREA_METERS = 10 * 0.7;
+// Curl-Tailed Sentinel (record 624010432, config_modifier 600000007): every 10 s, with an enemy within node 189 range p1 × 100 = 800 units of
+// target 38 (you), node 2320 casts Rat Guard (stone 90023): the dummy must be within 8 m of you (proven). The guard stands where it is cast
+// (Split 359224: offset 0), beside the follower, its about 6 m area around it (inferred).
+const RAT_GUARD_TRIGGER_METERS = 8;
 export const FOLLOWER_BUFFS = [
   {
-    id: "followerStarStalker", skill: "Tartarus: Star Stalker", label: "Star Stalker: Euphoria", target: "self", needsNear: true, engine: "dot",
+    id: "followerStarStalker", skill: "Tartarus: Star Stalker", label: "Star Stalker: Euphoria", target: "self", areaRadiusMeters: STAR_STALKER_AREA_METERS, engine: "dot",
     pattern: /allies gain Euphoria: \+?(\d+(?:\.\d+)?)% additional Damage Over Time/i,
     // R1 remainder (2026-11-22): held from the star bolt's first cast on the ring (periodicTimed heldAfterFirst), not from engagement.
-    derive: (match, ctx) => ({ periodic: periodicTimed(ctxEntry(ctx), null, Number(match[1]), { heldAfterFirst: true }), text: `+${round(Number(match[1]))}% additional Damage Over Time`, origin: "buff", summary: `Euphoria held: +${round(Number(match[1]))}% additional Damage Over Time` }),
-    reason: "best case: the star bolt tracks Elites and attaches to the dummy (an Elite), you stand close inside its area, and it lasts 4 s on a 4 s cooldown, so Euphoria is held, from t = 0 in the 5 s / 20 s windows"
+    derive: (match, ctx) => ({ periodic: periodicTimed(ctxEntry(ctx), null, Number(match[1]), { heldAfterFirst: true }), text: `+${round(Number(match[1]))}% additional Damage Over Time`, origin: "buff", summary: `Euphoria held: +${round(Number(match[1]))}% additional Damage Over Time`, reason: starStalkerReason(ctxEntry(ctx)) }),
+    reason: starStalkerReason(null)
   },
   {
     id: "followerLightningBeam", skill: "Tartarus: Lightning Beam", label: "Lightning Beam: Spell Damage taken", target: "enemy", needsNear: false, engine: "spellTaken",
@@ -908,7 +980,7 @@ export const FOLLOWER_BUFFS = [
     reason: "best case: the follower casts Lightning Beam (3 beams, no cooldown) at the dummy, so the stacks stay at max, held from t = 0 in the 5 s / 20 s windows; Spell hits and a Spell skill's own damage over time (and its Reaps), not ailments (the record writes the Spell tag, no Hit tag; user decision 2026-11-13)"
   },
   {
-    id: "followerThunderSlash", skill: "Origin Tartarus: Thunder Slash", label: "Thunder Slash: Steep Strike Damage", target: "self", needsNear: true, engine: "steep",
+    id: "followerThunderSlash", skill: "Origin Tartarus: Thunder Slash", label: "Thunder Slash: Steep Strike Damage", target: "self", positionInferred: true, engine: "steep",
     pattern: /^\+?(\d+(?:\.\d+)?)% additional Steep Strike Damage \(multiplies\) for the Follower and nearby allies for each Steep Strike cast recently\. Stacks up to (\d+) time\(s\)$/i,
     // Game code (research/oq-rosa-client-2026-11-05.md §3, 2026-11-05): record 14163733 is two node-306 carriers (mode 3, 4 s, count 8) on
     // trigger 1000069 with the Steep Strike form tag, raised on the follower's own casts only: each of its Steep Strike casts adds a layer with
@@ -937,7 +1009,7 @@ export const FOLLOWER_BUFFS = [
       for (let frame = 0; frame / 30 <= end + 1e-9; frame++) points.push([frame / 30, expectedAt(layersAt(frame / 30)) - 1]);
       return { stepParts: [stepsPart({ kind: "steps", points, sustained: expected - 1 })], text: `+${value}% additional Steep Strike Damage`, origin: "buff", summary: `the follower's own Steep Strike casts (${strikers.map((entry) => `${entry.skill.shortName || entry.name} ${round(steepRateOf(entry))}/s`).join(", ")}): ${round(mean)} layers on average in ${FOLLOWER_RECENT_SECONDS} s (each its own timer, up to ${cap}), E[(1 + ${round(Number(match[1]))}%)^layers] = +${value}% additional Steep Strike Damage (game record 14163733; provisional: the follower's cadence)` };
     },
-    reason: "game code: only the follower's own Steep Strike casts add layers (4 s each, up to 8); expected factor over the follower's Steep Strike rate; only Steep Strike hits take it (patch notes: \"Slash Damage\"); the 5 s / 20 s windows build the layers from the follower's first Steep Strike cast (provisional)"
+    reason: "game code (record 14163733, written on the follower and its friendly units, filter target 20 under condition 324, with no range gate 189, so it reaches you close to the dummy and at the Distant alternative: the target class read as range-free, inferred): only the follower's own Steep Strike casts add layers (4 s each, up to 8); expected factor over the follower's Steep Strike rate; only Steep Strike hits take it (patch notes: \"Slash Damage\"); the 5 s / 20 s windows build the layers from the follower's first Steep Strike cast (provisional)"
   },
   {
     // Stone 90049's own affix 3578901 (chunk 14): on hit, a 4 s buff (node 306, mode 3, count 1) of attr 57201 mod 4 on the Spell tag: an enemy Spell Damage
@@ -971,7 +1043,7 @@ export const FOLLOWER_BUFFS = [
     // Ferocity (keyword 10000118): "+10% additional Physical Damage and -3% additional damage taken. Physical Damage cannot be
     // converted to other types." Only the damage part is read; the conversion lock is not modeled (a build that converts its
     // Physical Damage would lose the conversion).
-    id: "followerFerocity", skill: "Tartarus: Double Thrusts", label: "Double Thrusts: Ferocity", target: "self", needsNear: true, engine: "physical",
+    id: "followerFerocity", skill: "Tartarus: Double Thrusts", label: "Double Thrusts: Ferocity", target: "self", positionInferred: true, engine: "physical",
     pattern: /^This unit and nearby allies gain Ferocity for (\d+(?:\.\d+)?) ?s when this skill deals damage$/i,
     derive: (match, ctx) => {
       const entry = ctxEntry(ctx), uptime = uptimeOf(Number(match[1]), entry), value = round(10 * uptime);
@@ -979,7 +1051,7 @@ export const FOLLOWER_BUFFS = [
       // reading filter-target-allies) is on your Minions too: their Physical damage at the same uptime (a Minion keeps the time average).
       return { periodic: periodicTimed(entry, Number(match[1]), 10), texts: [{ text: `+${value}% additional Physical Damage for Minions`, origin: "buff" }], text: `+${value}% additional Physical Damage`, origin: "buff", summary: `Ferocity (+10% additional Physical Damage) for ${match[1]} s per cast, ${cadenceText(entry)}: ${round(uptime * 100)}% uptime; its -3% damage taken is defence and "Physical Damage cannot be converted" is not modeled` };
     },
-    reason: "best case: you stand next to the follower thrusting at the dummy, so Ferocity is refreshed each cast"
+    reason: `the follower's Double Thrusts deals damage to the dummy and refreshes Ferocity each cast; ${noRangeReach(1033360331)}`
   },
   {
     // Fire Infiltration (keyword 10000103): "Additionally increases Fire Damage taken by 13%"; the skill's +100% Infiltration
@@ -1007,7 +1079,7 @@ export const FOLLOWER_BUFFS = [
   {
     // Record 1593589 (stone 90051): trigger 1000033 on this skill, node 306 mode 3, 4 s, count 1 (one layer, renewed by each hit), attr 62011 mod 3
     // with no tag, on the follower ([3]) and its allies ([9], condition 324): untagged, so every Skill Area reader of yours takes it.
-    id: "followerLeapAttack", skill: "Tartarus: Leap Attack", label: "Leap Attack: Skill Area", target: "self", needsNear: true, engine: "skillArea",
+    id: "followerLeapAttack", skill: "Tartarus: Leap Attack", label: "Leap Attack: Skill Area", target: "self", positionInferred: true, engine: "skillArea",
     pattern: /^\+(\d+(?:\.\d+)?)% Skill Area for this unit and allies for (\d+(?:\.\d+)?) ?s when this skill hits$/i,
     derive: (match, ctx) => {
       const entry = ctxEntry(ctx), seconds = Number(match[2]), uptime = uptimeOf(seconds, entry);
@@ -1016,17 +1088,17 @@ export const FOLLOWER_BUFFS = [
       return followerSkillAreaReading({ full: Number(match[1]), uptime, record: 1593589, label: "Leap Attack", schedule: { kind: "periodic", durationSeconds: timed.durationSeconds, periodSeconds: timed.periodSeconds, startSeconds: timed.startSeconds },
         summary: `+${match[1]}% Skill Area for ${match[2]} s per hit (game record 1593589, untagged), ${cadenceText(entry)}: ${round(uptime * 100)}% uptime` });
     },
-    reason: "the follower leaps at the dummy and hits it each cast; you stand next to it (an ally of the follower: inferred)"
+    reason: `the follower leaps at the dummy and hits it each cast; ${noRangeReach(1593589, 9)}`
   },
   {
     // Frost Spike (9 T Double Thrusts audit G5, 2026-11-13): record 1033360306, trigger 1000033 on the follower's skill → node 306 buff for
     // p1 = 4 s on filter [20] (the holder's allies: you), b-write attr 57191 mod 4 +p0 on tag 6020014 (Shadow): additional Shadow Damage,
     // read by your Shadow Strike skills' Shadows (src/skill-hit-model.js shadowState). Uptime min(1, 4 s × its casts per second),
     // time-averaged into one additional term (provisional at part uptime).
-    id: "followerFrostSpikeShadow", skill: "Tartarus: Frost Spike", label: "Frost Spike: Shadow Damage", target: "self", needsNear: true, engine: "shadow",
+    id: "followerFrostSpikeShadow", skill: "Tartarus: Frost Spike", label: "Frost Spike: Shadow Damage", target: "self", positionInferred: true, engine: "shadow",
     pattern: /^\+(\d+(?:\.\d+)?)% additional Shadow Damage for nearby allies for (\d+(?:\.\d+)?) ?s when this skill hits$/i,
     derive: (match, ctx) => { const entry = ctxEntry(ctx), uptime = uptimeOf(Number(match[2]), entry); return { periodic: periodicTimed(entry, Number(match[2]), Number(match[1])), text: `+${round(Number(match[1]) * uptime)}% additional Shadow Damage`, origin: "buff", summary: `+${match[1]}% additional Shadow Damage for ${match[2]} s, ${cadenceText(entry)}: ${round(uptime * 100)}% uptime (record 1033360306; your Shadows' hits only, tag 6020014)` }; },
-    reason: "the follower's Frost Spike hits the dummy next to you; your Shadow Strike skills' Shadows take it"
+    reason: `the follower's Frost Spike hits the dummy; ${noRangeReach(1033360306)}; your Shadow Strike skills' Shadows take it`
   },
   {
     // Origin Frost Spike (2026-11-13, the 9 T Double Thrusts audit's follow-up): record 7483005, trigger 1000033 with no tag (every hit the
@@ -1036,7 +1108,7 @@ export const FOLLOWER_BUFFS = [
     // Shadows' hits. Layers = min(cap, N), N the follower's hits in the last 4 s, Poisson with mean 4 s × its hits per second (followerHitsPerSecond:
     // each damaging skill's uses × the hits its text names on one dummy; its Shadow Strike skills' own Shadows not counted, as in its damage:
     // provisional, follower-frost-spike-shadow-stacks), the factor taken as an expectation, E[(1 + v)^min(cap, N)] (as Thunder Slash's layers).
-    id: "followerOriginFrostSpikeShadow", skill: "Origin Tartarus: Frost Spike", label: "Frost Spike: Shadow Damage per hit", target: "self", needsNear: true, engine: "shadow",
+    id: "followerOriginFrostSpikeShadow", skill: "Origin Tartarus: Frost Spike", label: "Frost Spike: Shadow Damage per hit", target: "self", positionInferred: true, engine: "shadow",
     pattern: /^\+?(\d+(?:\.\d+)?)% additional Shadow Damage \(multiplies\) for the Follower and nearby allies for each hit recently\. Stacks up to (\d+) time\(s\)$/i,
     derive: (match, ctx) => {
       const v = Number(match[1]) / 100, cap = Number(match[2]);
@@ -1049,7 +1121,7 @@ export const FOLLOWER_BUFFS = [
       const value = round((expected - 1) * 100);
       return { text: `+${value}% additional Shadow Damage`, origin: "buff", summary: `the follower's hits on the dummy (${hits.sources.map((item) => `${item.shortName} ${round(item.hitsPerSecond)}/s`).join(", ")}): ${round(mean)} layers on average in ${FOLLOWER_RECENT_SECONDS} s (each its own timer, up to ${cap}), E[(1 + ${round(Number(match[1]))}%)^layers] = +${value}% additional Shadow Damage (record 7483005; your Shadows' hits only, tag 6020014; provisional: the follower's hits per use)` };
     },
-    reason: "game record 7483005: a layer per hit the follower lands (4 s each, up to the cap) on the follower and you; your Shadow Strike skills' Shadows take it; the 5 s / 20 s windows read the steady expectation (provisional)"
+    reason: `game record 7483005: a layer per hit the follower lands (4 s each, up to the cap) on the follower and you; ${noRangeReach(7483005)}; your Shadow Strike skills' Shadows take it; the 5 s / 20 s windows read the steady expectation (provisional)`
   },
   {
     id: "followerSwiftShadowRaid", skill: "Tartarus: Swift Shadow Raid", label: "Swift Shadow Raid: Projectile Speed", target: "self", needsNear: false, engine: "stat", noDps: "Projectile Speed: counted in your stats; it has no damage effect on one dummy",
@@ -1058,21 +1130,21 @@ export const FOLLOWER_BUFFS = [
     reason: "the follower casts it back to back"
   },
   {
-    id: "followerChargingWarcry", skill: "Tartarus: Charging Warcry", label: "Charging Warcry: Attack Speed", target: "self", needsNear: true, engine: "attack",
+    id: "followerChargingWarcry", skill: "Tartarus: Charging Warcry", label: "Charging Warcry: Attack Speed", target: "self", positionInferred: true, engine: "attack",
     pattern: /^\+(\d+(?:\.\d+)?)% Attack Speed for allies$/i,
     derive: (match, ctx) => warcry("Attack Speed", "time-averaged: Attack Speed scales hits per second linearly")({ match, ctx, value: Number(match[1]), text: (value) => `+${value}% Attack Speed` }),
-    reason: "best case: the follower shouts on cooldown next to you; the 3 s Warcry on a 4 s cooldown is time-averaged (provisional)"
+    reason: warcryReason(null, 3)
   },
   {
-    id: "followerShockwaveWarcry", skill: "Tartarus: Shockwave Warcry", label: "Shockwave Warcry: Double Damage", target: "self", needsNear: true, engine: "attack",
+    id: "followerShockwaveWarcry", skill: "Tartarus: Shockwave Warcry", label: "Shockwave Warcry: Double Damage", target: "self", positionInferred: true, engine: "attack",
     pattern: /^\+(\d+(?:\.\d+)?)% chance for allies' Attack Skills to deal Double Damage$/i,
-    derive: (match, ctx) => warcry("Double Damage chance for Attack Skills", "time-averaged: the expected Double Damage is linear in the chance below 100%")({ match, ctx, value: Number(match[1]), text: (value) => `+${value}% chance for Attack Skills to deal Double Damage` }),
-    reason: "best case: the follower shouts on cooldown next to you; time-averaged (provisional); Double Damage reaches hits only (src/double-damage.js)"
+    derive: (match, ctx) => { const derived = warcry("Double Damage chance for Attack Skills", "time-averaged: the expected Double Damage is linear in the chance below 100%")({ match, ctx, value: Number(match[1]), text: (value) => `+${value}% chance for Attack Skills to deal Double Damage` }); return { ...derived, reason: `${derived.reason}; Double Damage reaches hits only (src/double-damage.js)` }; },
+    reason: `${warcryReason(null, 3)}; Double Damage reaches hits only (src/double-damage.js)`
   },
   {
     // Buff 12030 (Split 582365 adds it for 3 s): affix 2278685, attr 6201 mod 3 = p0 × GetEffectScale on the Attack tag 6001090 on the holder:
     // your Attack skills' Skill Area, × the Warcry Skill Effect (warcry's reading), up for its duration of every cast period on the ring.
-    id: "followerRagingWarcry", skill: "Tartarus: Raging Warcry", label: "Raging Warcry: Attack Skill Area", target: "self", needsNear: true, engine: "skillArea",
+    id: "followerRagingWarcry", skill: "Tartarus: Raging Warcry", label: "Raging Warcry: Attack Skill Area", target: "self", positionInferred: true, engine: "skillArea",
     pattern: /^\+(\d+(?:\.\d+)?)% Attack Skill Area for allies$/i,
     derive: (match, ctx) => {
       const entry = ctxEntry(ctx), duration = (durationLine(ctx?.skill) || 3) * (entry?.durationFactor || 1);
@@ -1083,21 +1155,21 @@ export const FOLLOWER_BUFFS = [
       return followerSkillAreaReading({ full, uptime, tags: ["Attack"], record: 2278685, label: "Raging Warcry", schedule: { kind: "periodic", durationSeconds: timed.durationSeconds, periodSeconds: timed.periodSeconds, startSeconds: timed.startSeconds },
         summary: `Attack Skill Area: +${round(full)}%${effect !== 1 ? ` (×${round(effect)} Warcry Skill Effect)` : ""} for ${duration} s (buff 12030, affix 2278685 on the Attack tag), ${cadenceText(entry)}: ${round(uptime * 100)}% uptime, +${round(full * uptime)}% time-averaged` });
     },
-    reason: "the follower shouts on cooldown next to you (an ally of the follower: inferred); your Attack skills' Skill Area"
+    reason: `${WARCRY_AREA_REACH}; your Attack skills' Skill Area, time-averaged over the follower ring's cast period`
   },
   {
-    id: "followerFearlessWarcry", skill: "Tartarus: Fearless Warcry", label: "Fearless Warcry: Attack Critical Strike Rating", target: "self", needsNear: true, engine: "attack",
+    id: "followerFearlessWarcry", skill: "Tartarus: Fearless Warcry", label: "Fearless Warcry: Attack Critical Strike Rating", target: "self", positionInferred: true, engine: "attack",
     pattern: /^\+(\d+(?:\.\d+)?)% Attack Critical Strike Rating for allies$/i,
     derive: (match, ctx) => warcry("Attack Critical Strike Rating", "time-averaged: crit chance is linear in the rating below its cap; provisional")({ match, ctx, value: Number(match[1]), text: (value) => `+${value}% Attack Critical Strike Rating` }),
-    reason: "best case: the follower shouts on cooldown next to you; the 3 s Warcry on a 4 s cooldown is time-averaged (provisional)"
+    reason: warcryReason(null, 3)
   },
   {
     // Tidewell's Water Area: "Spell Skills of the allies within the Water Area have a +20% chance to deal Double Damage" (6 s,
     // recast when it ends). Double Damage reaches hits only (src/double-damage.js), never damage over time.
-    id: "followerTidewell", skill: "Tartarus: Tidewell", label: "Tidewell: Spell Double Damage", target: "self", needsNear: true, engine: "spellHit",
+    id: "followerTidewell", skill: "Tartarus: Tidewell", label: "Tidewell: Spell Double Damage", target: "self", areaRadiusMeters: TIDEWELL_AREA_METERS, engine: "spellHit",
     pattern: /Spell Skills of the allies within the Water Area have a \+(\d+(?:\.\d+)?)% chance to deal Double Damage$/i,
     derive: (match, ctx) => { const entry = ctxEntry(ctx), uptime = uptimeOf(6, entry), value = round(Number(match[1]) * uptime); return { text: `+${value}% chance for Spells to deal Double Damage`, origin: "buff", summary: `+${match[1]}% chance for your Spells to deal Double Damage inside the 6 s Water Area, ${cadenceText(entry)}: ${round(uptime * 100)}% uptime` }; },
-    reason: "best case: the follower drops the Water Area on the dummy and you stand in it"
+    reason: `the follower drops the Water Area on the dummy (Split 204541: a buff area at the skill's own position, 1000 units × 70% with the Skill Area bonus, about ${round(TIDEWELL_AREA_METERS)} m: inferred), so you stand inside it close to the dummy and up to ${round(TIDEWELL_AREA_METERS)} m away`
   },
   {
     // Shadow Dash's debuff: "+10% additional damage taken. Lasts 4s. Stacks up to 5 times." Read: the stacks share one duration
@@ -1168,7 +1240,7 @@ export const FOLLOWER_BUFFS = [
     // term, not a factor per stack. The gain needs no target (a skill use), but it is the follower's: its ring starts at engagement (proven ring,
     // chunk 14), so since R1's remainder (2026-11-22) the windows and the loop build the stacks from Ice Shot's first cast. Provisional links:
     // open question follower-ice-shot-projectile-amplification.
-    id: "followerIceShot", skill: "Origin Tartarus: Ice Shot", label: "Ice Shot: Projectile Amplification", target: "self", needsNear: true, engine: "projectile",
+    id: "followerIceShot", skill: "Origin Tartarus: Ice Shot", label: "Ice Shot: Projectile Amplification", target: "self", positionInferred: true, engine: "projectile",
     pattern: /^This unit and nearby allies gain 1 stack of Projectile Amplification for each Projectile fired recently$/i,
     derive: (match, ctx) => {
       const entry = ctxEntry(ctx), { perStackPercent: perStack, seconds } = ICE_SHOT_AMPLIFICATION;
@@ -1187,13 +1259,13 @@ export const FOLLOWER_BUFFS = [
       const stepParts = [steps((held) => (1 + perStack / 100) ** held - 1, value / 100, { reach: "hit" }), coldValue ? steps((held) => cold * held / 100, coldValue / 100, { type: "Cold" }) : null].filter(Boolean);
       return { stepParts, text: `+${value}% additional Projectile Damage`, ...(coldValue ? { texts: [{ text: `+${coldValue}% additional Cold Damage`, origin: "buff" }] } : {}), origin: "buff", summary: `${round(stacks)} stacks (Ice Shot ${round(casts)} casts/s × ${projectiles.text} = ${round(perSecond)} projectiles per second × ${seconds} s, up to ${max}; each stack its own ${seconds} s) × ${perStack}% (multiplies) = +${value}% additional Projectile Damage${coldValue ? `; Glacial Trajectory ${cold}% × ${round(stacks)} stacks (one term) = +${coldValue}% additional Cold Damage` : ""}` };
     },
-    reason: "game affix 1033360312: Ice Shot's own projectiles add the stacks (trigger 1001160 with the \"this skill\" tag), each stack its own 4 s (buff 12180, cap 40); the follower's other skills and your projectiles add none; best case: you stand near it; the 5 s / 20 s windows and the loop build them from Ice Shot's first cast on the follower's ring"
+    reason: `game affix 1033360312: Ice Shot's own projectiles add the stacks (trigger 1001160 with the \"this skill\" tag), each stack its own 4 s (buff 12180, cap 40); the follower's other skills and your projectiles add none; the stacks need no hit on the dummy; ${noRangeReach(1033360312)}; the 5 s / 20 s windows and the loop build them from Ice Shot's first cast on the follower's ring`
   },
   {
     // Origin Fearless Warcry: "+6% additional Attack Damage and Ailment Damage dealt by attacks for allies for each Warcry Skill
     // cast. Stacks up to 6 times. Lasts 5s." Read: each Warcry the follower casts adds a stack for 5 s; average stacks =
     // min(6, 5 s × its Warcry casts per second). The attack-Ailment half is not read.
-    id: "followerFearlessWarcryOrigin", skill: "Origin Tartarus: Fearless Warcry", label: "Origin Fearless Warcry: Attack Damage", target: "self", needsNear: true, engine: "attack",
+    id: "followerFearlessWarcryOrigin", skill: "Origin Tartarus: Fearless Warcry", label: "Origin Fearless Warcry: Attack Damage", target: "self", positionInferred: true, engine: "attack",
     pattern: /^Casts this skill to unleash a Warcry: \+(\d+(?:\.\d+)?)% additional Attack Damage and Ailment Damage dealt by attacks for allies for each Warcry Skill cast\. Stacks up to (\d+) times$/i,
     derive: (match, ctx) => {
       const seconds = (durationLine(ctx?.skill) || 5) * (ctxEntry(ctx)?.durationFactor || 1), effect = warcryEffectFactor(ctx?.selection) + ownWarcryEffectPercent(ctxEntry(ctx)) / 100;
@@ -1206,7 +1278,7 @@ export const FOLLOWER_BUFFS = [
       const stepParts = [stepsPart(castSteps(warcryEntries.length ? warcryEntries : [ctxEntry(ctx)], { durationSeconds: seconds, cap: Number(match[2]), value: (held) => Number(match[1]) * effect * held / 100, sustained: value / 100 }))].filter(Boolean);
       return { stepParts, text: `+${value}% additional Attack Damage`, origin: "buff", summary: `${round(stacks)} stacks on average (${round(warcries)} follower Warcries per second × ${seconds} s) × ${round(Number(match[1]) * effect)}% = +${value}% additional Attack Damage; its attack Ailment Damage half is not read` };
     },
-    reason: "best case: the follower shouts on cooldown next to you (provisional stack reading)"
+    reason: `${WARCRY_AREA_REACH}; a stack per follower Warcry from each Warcry's first cast on the ring (provisional stack reading)`
   },
   {
     // Berserking Blade: "+30% additional Physical Damage taken by the target for 4s when this skill hits an enemy with Trauma":
@@ -1265,7 +1337,7 @@ export const FOLLOWER_BUFFS = [
   {
     // Curl-Tailed Sentinel: "Every 10s, … places a Rat Guard at a random location Nearby for 5s" and "+25% additional Spell
     // Damage for allies within a certain area of the Rat Guard": 5 s of every 10 s, you inside its area (best case).
-    id: "followerCurlTailedSentinel", trait: "curl-tailed-sentinel", label: "Curl-Tailed Sentinel: Rat Guard", target: "self", needsNear: true, engine: "spell",
+    id: "followerCurlTailedSentinel", trait: "curl-tailed-sentinel", label: "Curl-Tailed Sentinel: Rat Guard", target: "self", areaRadiusMeters: RAT_GUARD_TRIGGER_METERS, engine: "spell",
     pattern: /^\+(\d+(?:\.\d+)?)% additional Spell Damage for allies within a certain area of the Rat Guard$/i,
     derive: (match, ctx) => {
       const timing = (ctx?.selection?.follower?.traitLines || []).map((text) => String(text).match(/^Every (\d+(?:\.\d+)?) ?s, .*Rat Guard .*for (\d+(?:\.\d+)?) ?s$/i)).find(Boolean);
@@ -1273,7 +1345,8 @@ export const FOLLOWER_BUFFS = [
       // R1 remainder (2026-11-22): the trait's own timer, from t = 0 as Relentless Claws' (periodic), keyed to the paths that hold the line.
       return { periodic: uptime < 1 ? { durationSeconds: duration, periodSeconds: period, startSeconds: 0, fullPercent: Number(match[1]), heldAfterFirst: false } : null, text: `+${value}% additional Spell Damage`, origin: "buff", summary: `Rat Guard: +${match[1]}% additional Spell Damage for ${duration} s every ${period} s: ${round(uptime * 100)}% uptime, time-averaged` };
     },
-    reason: "best case: you stand inside the Rat Guard's area (it lands at a random spot nearby); Spell hits and a Spell skill's own damage over time take it"
+    outsideReason: (meters) => `the Distant alternative stands ${meters} m away: the Rat Guard is placed only while an enemy is within ${RAT_GUARD_TRIGGER_METERS} m of you (record 624010432, node 189 range 800 from you), so none is placed`,
+    reason: `every 10 s the Rat Guard is placed while the dummy is within ${RAT_GUARD_TRIGGER_METERS} m of you (record 624010432, node 189 range 800 from you); it stands where it is cast (Split 359224: offset 0), beside the follower, and its about 6 m area covers you (inferred); Spell hits and a Spell skill's own damage over time take it`
   },
   {
     // Rampaging Rat (game modifier 600000009, class 878078592_d1_382580_d2_9561181_d3): "+12% additional damage taken by enemies for
@@ -1368,7 +1441,7 @@ export const FOLLOWER_LINE_RULES = [
   { trait: "rampaging-rat", pattern: /^\+\d+ Projectile Quantity$/i, read: (selection, cadence, { conditionOn = () => true, near = true } = {}) => {
     const own = "the follower's own Projectile Quantity (game affix 878078592: field 2006108 on the holder, the follower; not yours)";
     const iceShot = cadence?.get("Origin Tartarus: Ice Shot");
-    return iceShot?.castsPerSecond > 0 && near && conditionOn("followerIceShot") ? { status: "In calc", reason: `${own}: its Ice Shot's Projectile Amplification counts the extra projectiles it fires` } : { status: "No DPS effect", reason: `${own}: the follower's damage counts one projectile per cast on one dummy` };
+    return iceShot?.castsPerSecond > 0 && iceShotBuffHolds(near) && conditionOn("followerIceShot") ? { status: "In calc", reason: `${own}: its Ice Shot's Projectile Amplification counts the extra projectiles it fires` } : { status: "No DPS effect", reason: `${own}: the follower's damage counts one projectile per cast on one dummy` };
   } },
   { trait: "rampaging-rat", pattern: /^\+\d+(?:\.\d+)?% Projectile Speed$/i, status: "No DPS effect", reason: "the follower's own Projectile Speed (game affix 382580: attr 6005 on the holder, the follower; not yours): only its projectiles' flight" }
 ];
@@ -1595,18 +1668,32 @@ const AFFIX_MARKERS = [
 
 // Buffs for you behind a best-case switch (FOLLOWER_BUFFS layout; `id` is the switch, shared by every skill with the affix).
 export const AFFIX_BUFFS = [
-  { id: "followerAffixTacticalSynergy", label: "Tactical Synergy: Damage", target: "self", needsNear: true, engine: "all", hits: false,
+  // Record 9555221 (build-12t review F3, 2026-11-30): trigger 1000074 on the follower's own use, node 306 mode 2 for P2 s, attr 57191 mod 3,
+  // targets [1, 20] with condition 324 and no range gate 189: "nearby" is the text's, not the record's. The follower is read as beside you
+  // (as for Coercion), so it holds at either distance (positionInferred: open question follower-ally-buff-geometry).
+  { id: "followerAffixTacticalSynergy", label: "Tactical Synergy: Damage", target: "self", positionInferred: true, engine: "all", hits: false,
     pattern: /^\+(\d+(?:\.\d+)?)% Damage for this unit and nearby allies for (\d+(?:\.\d+)?) ?s when this skill is used$/i, body: (value) => `+${value}% damage`,
     reason: "best case: you stand next to the follower, which casts the skill at its cadence; the buff is time-averaged" },
   { id: "followerAffixPeriodicBurst", label: "Periodic Burst: Attack and Cast Speed", target: "self", needsNear: false, engine: "speed", hits: false,
     pattern: /^\+(\d+(?:\.\d+)?)% Attack and Cast Speed for this unit and allies for (\d+(?:\.\d+)?) ?s when casting this skill$/i, body: (value) => `+${value}% Attack and Cast Speed`,
-    reason: "best case: the follower casts the skill at its cadence; the buff is time-averaged (speed scales your hits per second linearly)" },
-  { id: "followerAffixElementalIntensification", label: "Elemental Intensification: Elemental Damage", target: "self", needsNear: true, engine: "all", hits: true,
-    pattern: /^\+(\d+(?:\.\d+)?)% Elemental Damage for this unit and nearby allies for (\d+(?:\.\d+)?) ?s when this skill hits$/i, body: (value) => `+${value}% Elemental Damage`,
-    reason: "best case: you stand next to the follower, whose skill hits the dummy at its cadence; time-averaged" },
+    // G6 (22 T Iris audit, user decision 2026-11-30): record 10201693 (the affix's class) is trigger 1000069 on this skill, then node 306 mode 3
+    // (4 s, one layer) writing attr 60011 / 60021 mod 3 (increased Attack / Cast Speed, no tag) on the follower ([3]) and on its allies (filter
+    // targets [9], condition 324), the Blink precedent (12172341): your Minions are allies and take it too, at the same time-averaged uptime
+    // (position best case: the Minions within the follower's reach; open question follower-ally-buff-minions).
+    minionBody: (value) => `+${value}% Minion Attack and Cast Speed`,
+    reason: "best case: the follower casts the skill at its cadence; the buff is time-averaged (speed scales your hits per second linearly); your Minions, its allies (record 10201693, filter 9), take it too" },
+  { id: "followerAffixElementalIntensification", label: "Elemental Intensification: Elemental Damage", target: "self", positionInferred: true, engine: "all", hits: true,
+    pattern: /^\+(\d+(?:\.\d+)?)% Elemental Damage for this unit and nearby allies for (\d+(?:\.\d+)?) ?s when this skill hits$/i, body: (value) => `+${value}% additional Elemental Damage`,
+    // Record 1033360264 writes attr 57271 (Elemental Damage) mod 4: an additional term, not the increased pool the text's wording suggests
+    // (the record wins; research/follower-needsnear-geometry-2026-12-01.md reason item 6, user-approved 2026-12-01).
+    reason: `the follower's skill hits the dummy at its cadence; ${noRangeReach(1033360264)}; the record writes additional Elemental Damage (attr 57271 mod 4), time-averaged` },
   { id: "followerAffixPowerAlliance", label: "Power Alliance: Combo Skill Damage", target: "self", needsNear: true, engine: "all", hits: true,
     pattern: /^\+(\d+(?:\.\d+)?)% Combo Skill Damage for the Follower and nearby allies for (\d+(?:\.\d+)?) ?s when this skill hits$/i, body: (value) => `+${value}% Combo Skill Damage`,
-    reason: "best case: you stand next to the follower, whose skill hits the dummy at its cadence; time-averaged" }
+    // Record 1033360279 (config_modifier 774000017): trigger 1000033 on this skill, node 306 mode 2 with no filter, so on the holder (the follower)
+    // only (the chunk 0 reading: inferred); its write is field 2006249 Damage Enhancement on Combo 6000410, an additional term, not this body.
+    // It sits in no Tartarus skill pool (tartarusSkillAffixPools), so no state carries it; the gate is kept as it was.
+    outsideReason: (meters) => `the Distant alternative stands ${meters} m away; by its record (1033360279) the buff writes on the follower only, not on you`,
+    reason: "by its record (1033360279: a node 306 with no filter) the buff writes on the follower only, not on you, as Combo Damage Enhancement (field 2006249); the affix sits in no follower skill pool, so no build carries it" }
 ];
 // One buff's time-averaged value: the uptime of every equipped skill carrying it is summed (capped at 100%) and shared out.
 function affixBuffReading(buff, match, ctx) {
@@ -1617,7 +1704,7 @@ function affixBuffReading(buff, match, ctx) {
   const own = share(ctx.entry);
   if (!(own > 0)) return { inactive: buff.hits ? NO_DAMAGE : "the follower never casts it" };
   const uptime = Math.min(1, total) * own / total;
-  return { text: buff.body(round(value * uptime)), origin: "buff", summary: `+${value}% for ${seconds} s per ${buff.hits ? "hit" : "cast"}, ${cadenceText(cadenceOf(ctx))}: ${round(uptime * 100)}% uptime${carriers.length > 1 ? ` (its share of ${round(Math.min(1, total) * 100)}% across ${carriers.length} skills)` : ""}, +${round(value * uptime)}% time-averaged` };
+  return { text: buff.body(round(value * uptime)), origin: "buff", ...(buff.minionBody ? { texts: [{ text: buff.minionBody(round(value * uptime)), origin: "buff" }] } : {}), summary: `+${value}% for ${seconds} s per ${buff.hits ? "hit" : "cast"}, ${cadenceText(cadenceOf(ctx))}: ${round(uptime * 100)}% uptime${carriers.length > 1 ? ` (its share of ${round(Math.min(1, total) * 100)}% across ${carriers.length} skills)` : ""}, +${round(value * uptime)}% time-averaged` };
 }
 
 // ---- Follower debuffs on the dummy and buffs for you (census item #10, 2026-10-27) ----------------------------------------
@@ -1629,8 +1716,8 @@ function affixBuffReading(buff, match, ctx) {
 // (followerCadence): a "for N s when this skill hits / is cast" effect holds min(1, N × casts per second) of the time
 // (time-averaged in the ledgers), held from t = 0 in the 5 s / 20 s windows like the other follower buffs. Routed into the
 // existing readers:
-//   - resistance shred (Weakened Elements, Deep Corrosion): as an equal Resistance Penetration, the reading the player's own
-//     shreds use (src/combat-states.js spellHitShred / Juggernaut);
+//   - resistance shred (Weakened Elements, Deep Corrosion): the dummy's own resistance lowered by the time-averaged value
+//     (records 1033360277 / 1033360258 write attrs 57411 / 54011 on the dummy; src/planner.js), so every attacker reads it;
 //   - Armor shred (Armor Penetration, Tendonslicer, Bursting Pierce, Armorbreaker): the dummy's Armor rating × (1 − X%), its
 //     damage reduction from the reference data Armor formula as for Juggernaut (followerArmourShreds → enemyArmourWithFollower, read by
 //     src/planner.js on every hit's target); Wound Ravager's Armor Break reads the Armor those shreds remove;
@@ -1750,7 +1837,7 @@ export const AFFIX_EFFECTS = [
   // with no tag, on the follower ([1]) and its allies ([20], condition 324: you, inferred). Layers held = min(5, N), N the skill's landing hits in
   // the last 4 s, Poisson with mean 4 s × its hits per second (its cast rate on the ring × its hits per use); the value E[min(cap, N)] × p0 joins
   // your combat Skill Area pool. The loop builds N from the skill's first cast on the ring: Poisson(rate × min(t − first, 4 s)).
-  { id: "followerAffixMomentumSweep", label: "Momentum Sweep: Skill Area", target: "self", needsNear: true, engine: "skillArea",
+  { id: "followerAffixMomentumSweep", label: "Momentum Sweep: Skill Area", target: "self", positionInferred: true, engine: "skillArea",
     pattern: /^Grants 1 stack of buff to this unit and allies when this skill hits, \+(\d+(?:\.\d+)?)% Skill Area per stack\. Stacks up to (\d+) time\(s\)\. Lasts (\d+(?:\.\d+)?) ?s$/i,
     derive: (match, ctx) => {
       const entry = ctxEntry(ctx), per = Number(match[1]), cap = Number(match[2]), seconds = Number(match[3]);
@@ -1763,11 +1850,20 @@ export const AFFIX_EFFECTS = [
       return followerSkillAreaReading({ full: 1, uptime: per * layers, record: 1033360266, label: "Momentum Sweep", schedule: { kind: "steps", points, sustained: per * layers },
         summary: `a layer per hit of ${ctx.skill.shortName || ctx.skill.name} (${round(rate)} hits/s, ${cadenceText(entry)}): E[min(${cap}, Poisson(${round(rate)} × ${seconds} s))] = ${round(layers)} layers × ${per}% = +${round(per * layers)}% Skill Area (game record 1033360266, untagged, each layer its own ${seconds} s)` });
     },
-    reason: "best case: the follower's skill keeps hitting the dummy next to you (an ally of the follower: inferred); its layers build from its first cast on the ring" },
+    reason: `the follower's skill keeps hitting the dummy; ${noRangeReach(1033360266)}; its layers build from its first cast on the ring` },
   { id: "followerAffixWeakenedElements", label: "Weakened Elements: Elemental Resistance", target: "enemy", needsNear: false, engine: "penetration",
     pattern: /^-(\d+(?:\.\d+)?)% Elemental Resistance for the target and -(\d+(?:\.\d+)?)% additional Elemental Damage dealt to the target for (\d+(?:\.\d+)?) ?s when this skill hits an enemy$/i,
-    derive: (match, ctx) => resistanceShred(ctx, "Elemental", Number(match[1]), Number(match[3]), `; its -${match[2]}% additional Elemental Damage is read as the target's own damage dealt (no DPS effect on the dummy, which never attacks)`),
-    reason: "best case: the follower's skill keeps hitting the dummy; the shred is applied as an equal Resistance Penetration (the reading of your own resistance shreds; provisional)" },
+    // Record 1033360277 (config_modifier 774000015; user-approved 2026-11-30, the Deep Corrosion G7 mechanism): trigger 1000033 on this skill,
+    // then node 306 mode 2 (P3 s, one layer refreshed) on filter 101 (the dummy) writing attr 57411 (5741 Elemental Resistance) mod 1 = -P1 and
+    // attr 57271 (5727 additional Elemental Damage) mod 4 = -P2. The first is the dummy's own Elemental Resistance: added into the 5741 sum
+    // with Ill Will's raise before the dummy's Max Resistance (60), then your penetration (src/planner.js; Fire through ignitedFireResistance,
+    // a "Fire Resistance fixed at P1%" keeping its total), so every attacker's Fire, Cold and Lightning reads it. The second is the dummy's own
+    // outgoing Elemental Damage: no DPS effect (it never attacks).
+    derive: (match, ctx) => {
+      const shred = targetResistanceShred(ctx, "Elemental", Number(match[1]), Number(match[3]));
+      return shred.inactive ? shred : { ...shred, summary: `${shred.summary}; its -${match[2]}% additional Elemental Damage is the dummy's own damage dealt (attr 5727 on the dummy: no DPS effect, it never attacks)` };
+    },
+    reason: "best case: the follower's skill keeps hitting the dummy; the shred lowers the dummy's own Elemental Resistance (attr 5741, before the Max Resistance cap and your penetration), which every attacker's Fire, Cold and Lightning reads (record 1033360277; provisional uptime); its -5% additional Elemental Damage is the dummy's own: No DPS effect" },
   // Record 1033360284 (chunk 14): on this skill's damage, behind a 2 s gate, if the dummy holds at least 10 Affliction (node 309 on the event's other unit), it
   // takes those 10 away and puts a P4 s buff on the dummy: attr 58131 mod 4, additional DoT taken. The gate is read as met on a build with damage over
   // time. The rating is one resource on the dummy (SS14 client, research/oq-r1-r2-rea-2026-11-04.md R1.9, proven): the clear comes off your rating,
@@ -1790,8 +1886,13 @@ export const AFFIX_EFFECTS = [
     reason: "best case: the dummy holds 10 Affliction whenever the skill lands; your damage over time takes the debuff, hits do not" },
   { id: "followerAffixDeepCorrosion", label: "Deep Corrosion: Erosion Resistance", target: "enemy", needsNear: false, engine: "penetration",
     pattern: /^-(\d+(?:\.\d+)?)% Erosion Resistance for the target for (\d+(?:\.\d+)?) ?s when this skill hits an enemy$/i,
-    derive: (match, ctx) => resistanceShred(ctx, "Erosion", Number(match[1]), Number(match[2]), ""),
-    reason: "best case: the follower's skill keeps hitting the dummy; the shred is applied as an equal Resistance Penetration (provisional)" },
+    // G7 (22 T Iris audit, user decision 2026-11-30): record 1033360258 (the affix's class; raw affix catalog) is trigger 1000033 on this skill,
+    // then node 306 mode 2 (P2 s, one layer refreshed) on filter 101 (the hit's other unit: the dummy) writing attr 54011 mod 1 (Erosion
+    // Resistance, flat) = P1: a debuff on the dummy, so every attacker's Erosion takes it (your hits, DoTs, ailments and their Reaps, your Minions,
+    // the follower's own damage), not your own penetration. Read as the dummy's Erosion Resistance lowered by P1 × the uptime (time-averaged;
+    // src/planner.js, beside Ill Will), held from t = 0 in the windows as before.
+    derive: (match, ctx) => targetResistanceShred(ctx, "Erosion", Number(match[1]), Number(match[2])),
+    reason: "best case: the follower's skill keeps hitting the dummy; the shred lowers the dummy's own Erosion Resistance, which every attacker's Erosion reads (record 1033360258; provisional uptime)" },
   { id: "followerAffixArmorShred", label: "Armor shred on the dummy", target: "enemy", needsNear: false, engine: "hit",
     pattern: ARMOUR_SHRED, derive: armourShredReading,
     reason: "best case: the follower's skill keeps hitting the dummy; Armor reduces hits only (damage over time takes no Armor), so only your hits gain" },
@@ -1871,7 +1972,7 @@ export const AFFIX_EFFECTS = [
       return { text: `+${value}% additional Spell Damage taken`, origin: "derived", summary: `Frail on the dummy each cast (src/combat-states.js) with +${match[1]}% Frail Effect taken: ${base}% × ${round(1 + Number(match[1]) / 100)} over its ${base}% = +${value}% additional Spell Damage taken, Spell hits and a Spell skill's own DoT (user decision 2026-11-13); held as Frail is (its duration is not in the text)` };
     },
     reason: "best case: the follower casts it at its cadence; the Frail Effect taken lasts as long as the Frail it comes with (provisional)" },
-  { id: "followerAffixRepeatedRoars", label: "Repeated Roars: Attack Critical Strike Rating", target: "self", needsNear: true, engine: "attack",
+  { id: "followerAffixRepeatedRoars", label: "Repeated Roars: Attack Critical Strike Rating", target: "self", positionInferred: true, engine: "attack",
     pattern: /^\+(\d+(?:\.\d+)?)% Attack Critical Strike Rating for allies against enemies affected by this skill for (\d+(?:\.\d+)?) ?s after casting this skill$/i,
     derive: (match, ctx) => {
       const entry = cadenceOf(ctx), uptime = uptimeFor(Number(match[2]), ctx);
@@ -1879,7 +1980,7 @@ export const AFFIX_EFFECTS = [
       const value = round(Number(match[1]) * uptime);
       return { text: `+${value}% Attack Critical Strike Rating`, origin: "buff", timeShare: uptime, summary: `+${match[1]}% Attack Critical Strike Rating against the dummy (hit by the Warcry) for ${match[2]} s per cast, ${cadenceText(entry)}: ${round(uptime * 100)}% uptime, time-averaged (crit chance is linear in the rating below its cap)` };
     },
-    reason: "best case: the follower shouts on cooldown next to you and the dummy" },
+    reason: "the Warcry's searches are around the follower, which stands beside you (Split 300581: basePos 1; the enemy mark, buffs 12010 / 12013, in a 600 × 200% circle, about 12 m; the ally crit buff 12012 in a 1000 × 200% circle, about 20 m: inferred by file order), so you and the dummy are inside close to the dummy and at the Distant alternative; the crit rating counts only against a target in state 4015390 (buff 12012's affix 8878589; read as the Warcry's mark, inferred), the marked dummy; time-averaged" },
   { id: "followerAffixOverload", label: "Overload / Tenacious Warcry: Blessing stacks", target: "self", needsNear: false, engine: "stat",
     pattern: /^This unit and allies gain (\d+) stack\(s\) of (Focus|Tenacity|Agility) Blessing when casting this skill$/i,
     derive: (match, ctx) => {
@@ -1900,7 +2001,7 @@ export const AFFIX_EFFECTS = [
       return { text: attack, texts: [{ text: cast, origin: "buff" }, { text: movement, origin: "buff" }], origin: "buff", summary: `Hasten (+${FOLLOWER_KEYWORD_VALUES.hasten}% additional Attack, Cast and Movement Speed, keyword 10000106, buff 3471) for ${match[1]} s per cast, ${cadenceText(cadenceOf(ctx))}: ${round(uptime * 100)}% uptime, time-averaged (your Hasten Effect lines are not folded in: provisional)` };
     },
     reason: "best case: the follower casts the skill at its cadence and you are its ally" },
-  { id: "followerAffixEvilMight", label: "Evil Might: Profane", target: "self", needsNear: true, engine: "all",
+  { id: "followerAffixEvilMight", label: "Evil Might: Profane", target: "self", positionInferred: true, engine: "all",
     pattern: EVIL_MIGHT,
     derive: (match, ctx) => {
       const uptime = uptimeFor(Number(match[1]), ctx);
@@ -1910,7 +2011,7 @@ export const AFFIX_EFFECTS = [
       const [damage, duration] = timedBody(FOLLOWER_KEYWORD_VALUES.profane * (1 + effect / 100), uptime, [(v) => `+${v}% additional Erosion Damage`, (v) => `+${v}% additional Wilt Duration`]);
       return { text: damage, texts: [{ text: duration, origin: "buff" }], origin: "buff", summary: `Profane (+${FOLLOWER_KEYWORD_VALUES.profane}% additional Erosion Damage and Wilt Duration, game buff 3492)${effect ? ` × (1 + ${round(effect)}% Potent Profane)` : ""} for ${match[1]} s per cast, ${cadenceText(cadenceOf(ctx))}: ${round(uptime * 100)}% uptime, time-averaged` };
     },
-    reason: "best case: you stand next to the follower, which casts the skill at its cadence" },
+    reason: `the follower casts the skill at its cadence; ${noRangeReach(1033360283)}` },
   { id: "followerAffixPotentProfane", label: "Potent Profane: Profane Effect", target: "self", needsNear: false, engine: "all",
     pattern: /^\+(\d+(?:\.\d+)?)% Profane Effect for you when this skill deals damage\. Lasts (\d+(?:\.\d+)?) ?s$/i,
     derive: (match, ctx) => {
@@ -1932,7 +2033,7 @@ export const AFFIX_EFFECTS = [
       return { text: damage, texts: [{ text: speed, origin: "buff" }], origin: "buff", summary: `Spell Aggression (+${FOLLOWER_KEYWORD_VALUES.spellAggression}% additional Spell Damage and Cast Speed, keyword 10000101) for ${match[2]} s at a ${match[1]}% chance per cast: ${round(casts)} casts per ${match[2]} s (${cadenceText(entry)}) → 1 − ${round(1 - Number(match[1]) / 100)}^${round(casts)} = ${round(uptime * 100)}% uptime, time-averaged` };
     },
     reason: "best case: the follower casts the skill at its cadence and you are its ally" },
-  { id: "followerAffixSlashAggression", label: "Slash Aggression: Attack Aggression", target: "self", needsNear: true, engine: "attack",
+  { id: "followerAffixSlashAggression", label: "Slash Aggression: Attack Aggression", target: "self", positionInferred: true, engine: "attack",
     pattern: /^The Follower and nearby allies gain Attack Aggression for (\d+(?:\.\d+)?) ?s for every (\d+) Steep Strikes cast by this skill$/i,
     derive: (match, ctx) => {
       const entry = cadenceOf(ctx), rate = steepRateOf(entry) / Number(match[2]);
@@ -1945,13 +2046,20 @@ export const AFFIX_EFFECTS = [
       const [movement] = timedBody(FOLLOWER_KEYWORD_VALUES.attackAggressionMovementSpeed, uptime, [(v) => `+${v}% Movement Speed`]);
       return { text: damage, texts: [{ text: speed, origin: "buff" }, { text: movement, origin: "buff" }], origin: "buff", summary: `Attack Aggression (+${FOLLOWER_KEYWORD_VALUES.attackAggression}% additional Attack Damage and Speed, +${FOLLOWER_KEYWORD_VALUES.attackAggressionMovementSpeed}% Movement Speed, keyword 10000100, buff 3411) for ${match[1]} s per ${match[2]} Steep Strikes: ${round(steepShareOf(entry.skill) * 100)}% of ${round(entry.castsPerSecond)} casts/s launch one → ${round(uptime * 100)}% uptime, time-averaged` };
     },
-    reason: "best case: you stand next to the follower, which keeps slashing the dummy" }
+    reason: `the follower keeps slashing the dummy; ${noRangeReach(1033360299)}` }
 ];
 function resistanceShred(ctx, type, percent, seconds, extra) {
   if (!dealsDamage(ctx)) return { inactive: NO_DAMAGE };
   const uptime = hitUptime(seconds, ctx), value = round(percent * uptime);
   // Origin "buff": the shared classifier reads penetration from it (origin "derived" is kept for "… Damage taken" lines).
   return { text: `+${value}% ${type} Resistance Penetration`, origin: "buff", summary: `-${percent}% ${type} Resistance on the dummy for ${seconds} s per hit, ${cadenceText(cadenceOf(ctx))}: ${round(uptime * 100)}% uptime, applied as +${value}% ${type} Resistance Penetration (time-averaged)${extra}` };
+}
+// A resistance debuff on the dummy itself (Deep Corrosion, record 1033360258: attr 54011 mod 1 on filter 101): the planner lowers the dummy's
+// resistance by percent × uptime (src/planner.js), so every attacker reads it; no modifier line of yours.
+function targetResistanceShred(ctx, type, percent, seconds) {
+  if (!dealsDamage(ctx)) return { inactive: NO_DAMAGE };
+  const uptime = hitUptime(seconds, ctx), value = round(percent * uptime);
+  return { resistanceShred: { type, percent, seconds, uptime, value }, displayText: `-${value}% ${type} Resistance on the dummy`, summary: `-${percent}% ${type} Resistance on the dummy for ${seconds} s per hit, ${cadenceText(cadenceOf(ctx))}: ${round(uptime * 100)}% uptime, the dummy's own ${type} Resistance -${value}% (time-averaged; every attacker's ${type} reads it)` };
 }
 // Potent Profane's time-averaged Profane Effect from every equipped skill that carries it (the buff lasts its N s after each
 // damage tick of the skill: a DoT skill's own ticks for its DoT window plus N s, else N s per cast).
@@ -1969,6 +2077,11 @@ const evilMightHeld = (ctx) => (ctx?.selection?.skills || []).some((entry) => (e
 // Affixes that change another reading of the same skill (In calc there): the Steep Strike chances, a Warcry's own Warcry Effect,
 // Arcane Circle's Max Mystic Spread, Ice Shot's Projectile Amplification cap and its Cold Damage effect.
 const AFFIX_MODIFIERS = [
+  { pattern: DISARM_LINE, read: (match, ctx) => {
+    const disarm = cadenceOf(ctx)?.disarm;
+    return disarm?.held ? { status: "In calc", reason: `provisional: the follower stays Disarmed (record 1033360290: a 6 s buff after each cast of ${disarm.carrier}, recast within 6 s on the ring): +${round(disarm.percent)}% Cast Speed on its Cast Speed skills, held from engagement (inferred; open question follower-disarm-cast-speed); its Skill Area has no DPS effect on one dummy` }
+      : { status: disarm?.reason === "the follower never casts the Disarm carrier" ? "Inactive" : "Not modeled", reason: disarm?.reason || "the follower's cadence while Disarmed is not modeled" };
+  } },
   { pattern: STEEP_CHANCE, read: (match, ctx) => steepRead(ctx) },
   { pattern: STEEP_GUARANTEED, read: (match, ctx) => steepRead(ctx) },
   { pattern: OWN_WARCRY_EFFECT, read: (match, ctx) => warcryRead(ctx) },
@@ -1980,9 +2093,9 @@ const AFFIX_MODIFIERS = [
   // Projectile Amplification stack; on another follower skill its damage counts one hit per cast on one dummy.
   { pattern: OWN_PROJECTILE_QUANTITY, read: (match, ctx) => {
     const entry = cadenceOf(ctx), state = ctx?.state || {};
-    const on = state.followerIceShot !== false && state.requestedConditions?.followerIceShot !== false && state.nearTarget !== false;
+    const on = state.followerIceShot !== false && state.requestedConditions?.followerIceShot !== false && iceShotBuffHolds(state.nearTarget !== false, state);
     if (ctx?.skill?.name !== "Origin Tartarus: Ice Shot") return affixStatus(match[0]);
-    return totalCasts(entry) > 0 && on ? { status: "In calc", reason: `+${match[1]} projectiles per Ice Shot cast (game affix 916010001: field 2006108 on this skill), each a Projectile Amplification stack for 4 s (game affix 1033360312: trigger 1001160 per projectile generated)` } : { status: "No DPS effect", reason: "the follower's own Projectile Quantity: its Ice Shot's Projectile Amplification is off (its switch, or you standing Distant) or never cast; its damage counts one projectile per cast on one dummy" };
+    return totalCasts(entry) > 0 && on ? { status: "In calc", reason: `+${match[1]} projectiles per Ice Shot cast (game affix 916010001: field 2006108 on this skill), each a Projectile Amplification stack for 4 s (game affix 1033360312: trigger 1001160 per projectile generated)` } : { status: "No DPS effect", reason: "the follower's own Projectile Quantity: its Ice Shot's Projectile Amplification is off (its switch) or never cast; its damage counts one projectile per cast on one dummy" };
   } }
 ];
 function steepRead(ctx) {
@@ -2003,9 +2116,9 @@ function warcryRead(ctx) {
 const AFFIX_STATUS = [
   [/:$/, "No DPS effect", "a heading of the affix text"],
   [/eliminates|upon defeating|when defeated/i, "Not on dummy", "the training dummy is never defeated or eliminated"],
-  [/^(?:Silences|Disarms) this unit for/i, "Not modeled", "the follower's cadence while Silenced or Disarmed (no Spells or Attacks for 6 s, faster casts of the other kind) is not modeled"],
+  [/^(?:Silences|Disarms) this unit for/i, "Not modeled", "the follower's cadence while Silenced (no Spells for 6 s, faster Attacks) is not modeled"],
   [/^Reaps [\d.]+ ?s of Damage Over Time when dealing Damage Over Time/i, "Not modeled", "its Reap settles only the follower's own damage over time (game affix 916010015: reapFromSelf true), which is not added"],
-  [/Affliction inflicted per second$/i, "Not modeled", "whose Affliction it raises (the follower's or yours on the dummy) is not sourced (open question)"],
+  [/Affliction inflicted per second$/i, "In calc", "the follower's own Affliction Per Second (Catalyst, record 916010006: field 2006467 on the follower) joins the dummy's one Affliction rating while one of its DoT records ticks (proven, R1.3 / R1.9); the planner reads it from the follower's area DoTs (src/follower-catalyst.js)"],
   [/\b(?:Armor to the target|Armor Break)\b/i, "Not modeled", "the dummy's Armor is not modeled for follower-applied Armor shred"],
   [/Resistance for the target/i, "Not modeled", "a resistance shred applied by the follower has no reader yet"],
   [/Inflicts Paralysis|inflicts Paralysis/i, "Not modeled", "this Paralysis wording has no reader (Coercion and Chance Paralysis are read by AFFIX_MARKERS)"],
@@ -2337,8 +2450,8 @@ function applyAffixEffect(result, reading, base, { selection, near, on }) {
     result.timedEffects.push({ ...timed, active: false, reason, summary: derived.inactive });
     return;
   }
-  const active = on && (!effect.needsNear || near);
-  const reason = !on ? `the "${effect.label}" best-case switch is off: left out` : !active ? `the Distant alternative stands ${DISTANT_STANDING_METERS} m away, outside the follower's area` : derived.reason || effect.reason;
+  const active = on && followerBuffInside(effect, near, reading.ctx?.state);
+  const reason = !on ? `the "${effect.label}" best-case switch is off: left out` : !active ? followerBuffOutsideReason(effect, reading.ctx?.state) : derived.reason || effect.reason;
   const texts = [{ text: derived.text, origin: derived.origin }, ...(derived.texts || [])].filter((item) => item.text);
   const derivedText = texts.map((item) => item.text).join("; ") || derived.displayText || derived.summary;
   // A follower ally Skill Area buff (followerSkillAreaReading): In calc where a Skill Area reader of yours takes it, else No DPS effect.
@@ -2355,6 +2468,7 @@ function applyAffixEffect(result, reading, base, { selection, near, on }) {
   for (const item of derived.armour || []) result.armourShreds.push({ ...item, source: base.source });
   for (const item of derived.blessingLines || []) result.blessingLines.push(item);
   if (derived.afflictionClear) result.afflictionClears.push({ ...derived.afflictionClear, source: `${base.source}: ${effect.label}` });
+  if (derived.resistanceShred) (result.resistanceShreds ||= []).push({ ...derived.resistanceShred, source: `${base.source}: ${effect.label}` });
 }
 
 const buffFor = (line, follower) => FOLLOWER_BUFFS.find((item) => (line.skill ? item.skill === line.skill.name : item.trait && item.trait === follower?.id) && item.pattern.test(clean(line.text)));
@@ -2402,12 +2516,14 @@ export function resolveFollowerEffects(selection, state = {}, { infiltrationHeld
         result.timedEffects.push({ id: buff.id, label: buff.label, source: `${selection.follower.displayName} follower`, target: buff.target, toggle: true, enabled: on, active: false, reason, summary: derived.inactive, parts: [] });
         continue;
       }
-      const active = on && (!buff.needsNear || near);
-      const reason = !on ? `the "${buff.label}" best-case switch is off: left out` : !active ? `the Distant alternative stands ${DISTANT_STANDING_METERS} m away, outside the follower's area` : buff.reason;
+      const active = on && followerBuffInside(buff, near, state);
+      const reason = !on ? `the "${buff.label}" best-case switch is off: left out` : !active ? followerBuffOutsideReason(buff, state) : buff.reason;
       result.lines.push({ ...base, status: active ? "In calc" : "Inactive", reason, toggle: buff.id, derivedText: derived.text, active, summary: derived.summary });
       result.buffs.push({ id: buff.id, label: buff.label, source: line.source, active, on, text: derived.text, summary: derived.summary, reason });
       result.timedEffects.push({ id: buff.id, label: buff.label, source: `${selection.follower.displayName} follower`, target: buff.target, toggle: true, enabled: on, active, reason, summary: derived.summary, parts: [] });
       if (active) result.derived.push({ text: derived.text, source: `${line.source}: ${buff.label}`, origin: derived.origin, multiplier: 1, derivedFrom: line.text, lineEffect: { conditional: true, key: "follower", conditionText: reason, provisional: true, ...followerTimeShare(derived, derived) } });
+      // The same buff on your Minions where the record also writes on the follower's allies (Periodic Burst, G6 2026-11-30).
+      if (active) for (const item of derived.texts || []) result.derived.push({ text: item.text, source: `${line.source}: ${buff.label}`, origin: item.origin || derived.origin, multiplier: 1, derivedFrom: line.text, lineEffect: { conditional: true, key: "follower", conditionText: reason, provisional: true, ...followerTimeShare(derived, item) } });
       continue;
     }
     const plain = plainFollowerLine(line.text);
@@ -2426,8 +2542,8 @@ export function resolveFollowerEffects(selection, state = {}, { infiltrationHeld
         result.timedEffects.push({ id: buff.id, label: buff.label, source: `${selection.follower.displayName} follower`, target: buff.target, toggle: true, enabled: on, active: false, reason, summary: derived.inactive, parts: [] });
         continue;
       }
-      const active = on && (!buff.needsNear || near);
-      const reason = !on ? `the "${buff.label}" best-case switch is off: left out` : !active ? `the Distant alternative stands ${DISTANT_STANDING_METERS} m away, outside the follower's area` : buff.reason;
+      const active = on && followerBuffInside(buff, near, state);
+      const reason = !on ? `the "${buff.label}" best-case switch is off: left out` : !active ? followerBuffOutsideReason(buff, state) : derived.reason || buff.reason;
       const texts = [{ text: derived.text, origin: derived.origin }, ...(derived.texts || [])].filter((item) => item.text);
       // A follower ally Skill Area buff (followerSkillAreaReading): In calc where a Skill Area reader of yours takes it, else No DPS effect.
       const area = active && derived.skillArea ? skillAreaStatus(state, derived) : null;

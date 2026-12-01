@@ -1,6 +1,7 @@
 import { normalizePercentageText } from "./percentage-text.js";
 import { skillProgressionSs13 } from "./data/skills/skill-progression-ss13.generated.js";
-import { gameLevelValue, supportStoneAffixes } from "./game-skill-data.js";
+import { buffDataMode, gameLevelValue, supportStoneAffixes } from "./game-skill-data.js";
+import { ORIGIN_BUFFS } from "./data/game/skill-game-values.generated.js";
 
 // Origin of Spirit Magus (residual batch A2-origin). Sources: each "Summon <X> Magus" skill's reference data text and level table
 // (src/data/skills/skill-progression-ss13.generated.js, "Origin of Spirit Magus:" line), e.g. Lv.20 Thunder Magus "Gains Origin
@@ -13,15 +14,29 @@ import { gameLevelValue, supportStoneAffixes } from "./game-skill-data.js";
 const MAGI = ["Thunder", "Fire", "Frost", "Rock", "Erosion"];
 const N = "([+-]?\\d+(?:\\.\\d+)?)";
 
-/** The Origin text of "Summon <magus> Magus" at `level` (the last level-table change at or below it), or null. */
+/**
+ * The Origin text of "Summon <magus> Magus" at `level`, or null. The wording is the reference data level table's (the last change at or below
+ * the level); its numbers come from the summon's Origin buff record (config_char_buff 10610-10650, ORIGIN_BUFFS; M3 2026-11-30): the record's
+ * arguments in the text's order, a level map read at `level` (linear between its keys, holding past the last: Thunder {1: 2.5, 21: 7.5, 41:
+ * 12.5} gives 7.25 at Lv20, 12.5 from Lv41; the table has no Lv20 row and stops at Lv40), a fixed argument (Thunder's 6%, the −50% cap) as
+ * printed. The table's own number is kept when the record's argument does not match it at the table's level (a stale wording), and with
+ * TLI_BUFF_PATH=text.
+ */
 export function originTextAt(magus, level) {
   const entry = skillProgressionSs13[`Summon ${magus} Magus`];
   if (!entry) return null;
-  let text = null;
+  let text = null, textLevel = 1;
   for (let lv = 1; lv <= Math.max(1, Math.floor(level)); lv++) {
-    for (const [, change] of entry.levels?.[String(lv)]?.changes || []) if (/Origin of|additional (?:Hit Damage|Damage Over Time) taken, up to/i.test(change)) text = change;
+    for (const [, change] of entry.levels?.[String(lv)]?.changes || []) if (/Origin of|additional (?:Hit Damage|Damage Over Time) taken, up to/i.test(change)) { text = change; textLevel = lv; }
   }
-  return text;
+  if (!text || buffDataMode() === "text") return text;
+  const args = ORIGIN_BUFFS[`Summon ${magus} Magus`]?.rows?.["0"]?.[0]?.[1];
+  const numbers = [...text.matchAll(/\d+(?:\.\d+)?/g)];
+  if (!Array.isArray(args) || args.length !== numbers.length) return text;
+  const same = (a, b) => Math.abs(Math.abs(a) - Math.abs(b)) < 1e-6;
+  if (!args.every((arg, index) => same(gameLevelValue(arg, textLevel), Number(numbers[index][0])))) return text;
+  let index = 0;
+  return text.replace(/\d+(?:\.\d+)?/g, (number) => { const arg = args[index++]; return Array.isArray(arg) ? String(Math.round(Math.abs(gameLevelValue(arg, level)) * 1e6) / 1e6) : number; });
 }
 
 const GRANT = new RegExp(`^(?:Gains the Origin of Spirit Magus Effect of a|Has) Lv\\. (\\d+) (${MAGI.join("|")}) Magus(?: Origin of Spirit Magus Effect)?$`, "i");
@@ -84,6 +99,19 @@ export function originEffectFactor(modifierTexts = []) {
   return { factor: Math.max(0, 1 + increased / 100) * additional, increased, additional, sources };
 }
 
+// Verdant Steps' Origin affixes (M2 2026-11-30, research/corealis-sheet-review-2026-11-30.md): "Origin of <X> gains an additional effect: +P1%
+// additional <Type> Damage for you and your Minions" (records 699819904 Rock, 57252724 Thunder, 25727104 Fire, 208319344 Ice, 114078184 Erosion)
+// are node 629 on the Origin buff (10640 / 10630 / 10620 / 10610 / 10650), injecting 690664384 / 266640224 / 962767424 / 152531504 / 598620544:
+// two attr writes of the type's damage (5002 / 5108 / 5107 / 5109 / 5402) mod 4 at "p0 scale *", one on the holder, one on its Minions (tag
+// 5002060). So while that Origin affects you, +P1% × the Origin buff's effect is one additional factor on your damage of the type and on your
+// Minions'. The effect read is the build's Origin of Spirit Magus effect lines (originEffectFactor), as Wicked's injected per-Minion line
+// (G3): whether the summon's own Superpower / Friend of Spirit Magi writes reach an injected affix is open (wicked-per-minion-origin-scale).
+const VERDANT = /^Origin of (Rock|Thunder|Fire|Ice|Erosion) gains an additional effect: \+?(\d+(?:\.\d+)?)% additional (Physical|Lightning|Fire|Cold|Erosion) Damage for you and your Minions$/i;
+const VERDANT_MAGUS = { rock: "Rock", thunder: "Thunder", fire: "Fire", ice: "Frost", erosion: "Erosion" };
+const verdantMatch = (text) => normalizePercentageText(String(text ?? "")).replace(/\s+/g, " ").trim().match(VERDANT);
+/** Whether a line is a Verdant Steps Origin affix ("Origin of X gains an additional effect: +Y% additional <Type> Damage …"). */
+export const isVerdantOriginLine = (text) => Boolean(verdantMatch(text));
+
 const isGrantLine = (text) => GRANT.test(normalizePercentageText(String(text ?? "")).replace(/\s+/g, " ").trim());
 const isEffectLine = (text) => EFFECT.test(normalizePercentageText(String(text ?? "")).replace(/\s+/g, " ").trim());
 export const readsOriginLine = (text) => isGrantLine(text) || isEffectLine(text);
@@ -122,7 +150,25 @@ export function resolveOrigins({ summons = [], modifierTexts = [] } = {}) {
     }
     origins.push(entry);
   }
-  return { origins, derived, effectFactor: buildFactor, effectSources: sources };
+  // Verdant Steps' Origin affixes: a player line and a Minion line per held Origin (see VERDANT above).
+  const verdant = [];
+  for (const line of modifierTexts) {
+    if (line.origin === "derived" || line.derivedFrom) continue;
+    const match = verdantMatch(line.text);
+    if (!match) continue;
+    const magus = VERDANT_MAGUS[match[1].toLowerCase()];
+    const type = match[3][0].toUpperCase() + match[3].slice(1).toLowerCase();
+    const grant = grants.find((item) => item.magus === magus) || null;
+    const value = round(Number(match[2]) * (line.multiplier ?? 1) * buildFactor);
+    const text = normalizePercentageText(String(line.text)).replace(/\s+/g, " ").trim();
+    verdant.push({ source: line.source, text, magus, type, held: Boolean(grant), value, effectFactor: buildFactor });
+    if (!grant) continue;
+    const source = `${line.source} (Origin of ${match[1]}${buildFactor !== 1 ? `, ×${round(buildFactor)} Origin effect` : ""}; ${grant.source})`;
+    const lineEffect = { conditional: true, key: "origin", conditionText: `Origin of ${match[1]} affects you (${grant.source}); scaled by the build's Origin of Spirit Magus effect (provisional: the summon's own Origin effect writes are not counted)`, provisional: true };
+    derived.push({ text: `+${value}% additional ${type} Damage`, source, origin: "buff", multiplier: 1, derivedFrom: text, verdantOrigin: true, lineEffect });
+    derived.push({ text: `+${value}% additional Minion ${type} Damage`, source, origin: "buff", multiplier: 1, derivedFrom: text, verdantOrigin: true, lineEffect });
+  }
+  return { origins, derived, effectFactor: buildFactor, effectSources: sources, ...(verdant.length ? { verdant } : {}) };
 }
 
 // Radical Evolution Theory (lunar-phase revived memory affixes, game affixes 500204100–500204400; revived affix census 2026-10-21):

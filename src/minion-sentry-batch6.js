@@ -17,10 +17,32 @@
 import { enemyBuffSet } from "./unit-buff-set.js";
 import { BOSS_ENEMY_COUNT, recordCountsBossAsFive } from "./boss-enemy-count.js";
 import { skillBuffValue, supportStone, gameLevelValue } from "./game-skill-data.js";
+import { MINION_PROFILES } from "./minion-profiles.js";
+
+// Summons whose Minion has a skill that strikes on an interval while its projectile flies (src/minion-profiles.js `strikes`: Lightning Surge).
+const STRIKE_SUMMONS = new Set(Object.values(MINION_PROFILES).filter((profile) => profile.skills.some((entry) => entry.strikes)).map((profile) => profile.summon));
+
+/**
+ * The strikes per cast of a Minion skill that strikes while its projectile flies (G1 2026-11-30; Split 424628 for Lightning Surge): the bolt lives
+ * lifeSeconds × (1 + Σ Projectile Flight Duration %) and strikes every intervalSeconds + Σ Strike Interval lines, the first one interval after it
+ * leaves, so floor(life ÷ interval) strikes (a continuous clock: the timer is read as carrying its remainder; whole 1/30 s frames per strike would
+ * give 12 / 18 for 13 / 20 at a 0.15 s interval, open question thunder-magus-surge-strikes).
+ */
+export function minionStrikeTiming(strikes, plan = null) {
+  if (!strikes) return null;
+  const durationPercent = plan?.durationPercent || 0, intervalDelta = plan?.intervalDelta || 0;
+  const lifeSeconds = strikes.lifeSeconds * Math.max(0, 1 + durationPercent / 100);
+  const intervalSeconds = Math.max(1 / 30, strikes.intervalSeconds + intervalDelta);
+  const count = Math.max(1, Math.floor(lifeSeconds / intervalSeconds + 1e-9));
+  return { count, lifeSeconds: round(lifeSeconds), intervalSeconds: round(intervalSeconds), baseLifeSeconds: strikes.lifeSeconds, baseIntervalSeconds: strikes.intervalSeconds, durationPercent, intervalDelta, split: strikes.split, sources: plan?.sources || [] };
+}
 
 const N = "([+-]?\\d+(?:\\.\\d+)?)";
+const ELEMENTAL_TYPES = new Set(["Fire", "Cold", "Lightning"]);
 const num = (value) => Number(String(value).replace("−", "-"));
 const round = (value) => Math.round(value * 10000) / 10000;
+// A derived line's signed number: a negative tier roll (Modularization: Sever T2 −6 to −2) prints "-6%", never "+-6%" (2026-11-30).
+const signed = (value) => `${value >= 0 ? "+" : ""}${value}`;
 const sum = (values) => values.reduce((total, value) => total + (Number(value) || 0), 0);
 const clean = (text) => String(text ?? "").replace(/\s*%/g, "%").replace(/\+\s+/g, "+").replace(/\s+/g, " ").trim();
 
@@ -43,7 +65,10 @@ export const BATCH6_SUPPORT_RULES = [
   // ---- Neutral wordings (no damage on the one dummy that never attacks) ----
   neutral("minion", /^[+-]?\d+(?:\.\d+)?% Physique for (?:Minions summoned|Sentries deployed) by the supported skill$/i, "No DPS effect", "Physique sets the Minions' (Sentries') Life and size; the dummy never attacks them"),
   neutral("minion", /^[+-]?\d+(?:\.\d+)?% Aggressiveness for Minions summoned by the supported skill$/i, "No DPS effect", "Aggressiveness sets how far the Minions seek targets; the one dummy stands in range"),
-  neutral("minion", /^[+-]?\d+(?:\.\d+)?% Projectile Flight Duration for (?:Minions summoned|Sentries deployed) by the supported skill$/i, "No DPS effect", "flight duration sets the projectiles' range; the dummy stands in range"),
+  // A Minion skill whose bolt strikes while it flies (Lightning Surge, G1 2026-11-30) reads the flight duration as its strike count; elsewhere
+  // it sets the range only (planStrikes below gives the badge per summon).
+  minion(new RegExp(`^${N}% Projectile Flight Duration for Minions summoned by the supported skill$`, "i"), (m) => ({ kind: "projectileFlightDuration", value: num(m[1]), recipe: 927610112 })),
+  neutral("minion", /^[+-]?\d+(?:\.\d+)?% Projectile Flight Duration for Sentries deployed by the supported skill$/i, "No DPS effect", "flight duration sets the projectiles' range; the dummy stands in range"),
   neutral("minion", /^When there is 1 or more Minions summoned by the supported skill, [\d.]+% of damage taken is transferred to a Minion summoned by the supported skill$/i, "No DPS effect", "a defence: the dummy never attacks"),
   // Modularization: Sever (Noble): its immunity is a defence (2026-10-28, module support eligibility).
   neutral("minion", /^Minions summoned by the supported skill are immune to damage$/i, "No DPS effect", "a defence: the dummy never attacks"),
@@ -59,7 +84,8 @@ export const BATCH6_SUPPORT_RULES = [
   unmodeled("minion", new RegExp(`^Minions summoned by the supported skill Reap ${N}\\s*s of Damage Over Time on Critical Strikes for every ${N}% their Critical Strike Damage$`, "i"), "critReap", "a Minion Reap on its crits settles the dummy's DoTs: the Reaping model has no Minion source yet (open question minion-batch6-unread)"),
   unmodeled("minion", /^(?:[+-]?\d+ Spell Burst upper limit for Minions summoned by the supported skill|The High Energy Beam cast by Minions summoned by the supported skill can't activate Spell Burst|The Enhanced Skills of Minions summoned by the supported skill can't activate Spell Burst)$/i, "minionSpellBurst", "the Minion model gives Minions no Spell Burst (their charge time and which Minion skills Spell Burst are unpublished; open question minion-batch6-unread)"),
   unmodeled("minion", new RegExp(`^For every 1\\s*m that Minions summoned by the supported skill Blink, ${N}% additional damage for the activated Self-Destruct Protocol$`, "i"), "blinkSelfDestruct", "the Blink distance to the enemy is unpublished (open question minion-batch6-unread)"),
-  unmodeled("minion", new RegExp(`^${N}\\s*s to the Strike Interval for the Ultimate of Minions summoned by the supported skill$`, "i"), "ultimateStrikeInterval", "the Thunder Magus Ultimate's strike interval and strike count are unpublished (the model counts one hit per use; open question minion-batch6-unread)"),
+  // Agility (Noble) (record 243537712: field 2600172 +P1 on the summon's Minions): the Ultimate's strike interval (Lightning Surge, G1).
+  minion(new RegExp(`^${N}\\s*s to the Strike Interval for the Ultimate of Minions summoned by the supported skill$`, "i"), (m) => ({ kind: "ultimateStrikeInterval", value: num(m[1]), recipe: 243537712 })),
   // ---- Synthetic Troop supports ----
   // Mechanical Modification (game affix 101070083: label 3016001 on every Synthetic Troop skill, once): halves the troops' max.
   minion(/^Halve the max number of Synthetic Troop Minions that can be summoned by you, rounding up to at least 1\.? This effect will take effect once$/i, () => ({ kind: "troopHalve", recipe: 101070083 })),
@@ -67,6 +93,11 @@ export const BATCH6_SUPPORT_RULES = [
   minion(/^Triggers the supported skill and replenishes the Minions of the supported skill to the maximum upon entering the stage$/i, () => ({ kind: "replenish" })),
   // Assault Command (recipe 2240: gate Command (fight resource 9) ≥ P1 → attr 4802 flat on the Minions).
   minion(new RegExp(`^${N} Critical Strike Rating for Minions summoned by the supported skill when having at least (\\d+) Command$`, "i"), (m) => ({ kind: "critRatingCommand", value: num(m[1]), need: num(m[2]), recipe: 2240 })),
+  // Synthetic Troop: Force Field (record 798638912: row 1 node 111 sends rows 2-3 to the supported skill's Minions; row 2 l0 =
+  // GetFightResource(9) of filter target 4, the summoner's Command, as Assault Command's; row 3 gate 300 l0 >= P1 (operator 3), then node 114
+  // from the Minion's own final Max Life (10011 fromMod 5) into its Max Energy Shield (16011) flat at P2 / 100): the troop's Energy Shield,
+  // which Heroic Sacrifice (record 996398784) reads with its Life (src/minion-damage-model.js troopShield).
+  minion(new RegExp(`^${N}% Max Life as Energy Shield for Minions summoned by the supported skill when having at least (\\d+) Command$`, "i"), (m) => ({ kind: "lifeAsShieldCommand", value: num(m[1]), need: num(m[2]), recipe: 798638912 })),
   // Maniacal Army (recipe 750969: on a Minion dealing damage (trigger 1000047), buff 10960 "+15 Command per second" for P2 s, 1 s gate):
   // a Command source while the Minions deal damage (src/planner.js adds the derived "+N Command per second" line; src/minion-cores.js).
   minion(new RegExp(`^Whenever a Minion summoned by the supported skill deals damage, gains ${N} Command per second for ${N}\\s*s\\.? Interval: ${N}\\s*s$`, "i"), (m) => ({ kind: "commandGain", value: num(m[1]), seconds: num(m[2]), recipe: 750969 })),
@@ -127,6 +158,12 @@ export const BATCH6_SUPPORT_RULES = [
   // Summon Erosion Magus: Wicked (recipes 142765584: Enhanced chance (field 2012070) 0, no Empower / Enhanced / Ultimate use or trigger;
   // 49684132: the Origin buff (10650) converts every Spirit Magus's Physical and Elemental damage to Erosion) and its per-Minion line.
   minion(/^Minions summoned by the supported skill can only use Base Skills$/i, () => ({ kind: "baseOnly", recipe: 142765584 })),
+  // Wicked's map and summon caps (G2 2026-11-30, research/build-22t-iris-thunder-magus-audit-2026-11-30.md): record 881771264 (gate node 4: a
+  // count of this skill's own Minions > 0, then field 2006100 +P1 on the Spirit Magus group tag 6000330) raises the Spirit Magi map cap while
+  // the supported summon's Minion is out; record 657002432 (node 336 sets field 2006100 to P1 on this skill and on the Erosion Magus tag
+  // 6000335) fixes the summon's own count. Both are read by src/planner.js (the Spirit Magus map slots).
+  minion(new RegExp(`^${N} to Max Spirit Magi In Map when a Minion summoned by the supported skill exists$`, "i"), (m) => ({ kind: "mapCapWhenOut", value: num(m[1]), recipe: 881771264, condition: "batch6:ownMinionOut" })),
+  minion(/^The number of Max Summonable Minions of the supported skill is fixed at (\d+)$/i, (m) => ({ kind: "summonableFixed", value: num(m[1]), recipe: 657002432, condition: "batch6:ownSummon" })),
   minion(new RegExp(`^Origin of Spirit Magus provided by the supported skill gains an additional effect: Converts ${N}% of Physical and Elemental Damage to Erosion Damage for all Spirit Magi$`, "i"), (m) => ({ kind: "wickedConversion", value: num(m[1]), recipe: 49684132, condition: "batch6:originEffect" })),
   minion(new RegExp(`^Origin of Spirit Magus provided by the supported skill gains an additional effect: ${N}% additional Erosion Damage for all Spirit Magi for each Minion you have$`, "i"), (m) => ({ kind: "wickedPerMinion", value: num(m[1]) })),
   // Summon Erosion Magus: Plague Source: the summoner's Origin of Erosion gains "+X% additional Erosion Damage" (src/planner.js derived line).
@@ -172,6 +209,7 @@ const MINION_READINGS = {
   troopHalve: ["In calc", "every Synthetic Troop skill's max Minions halved, rounding up, at least 1 (a penalty; the planner applies it build-wide)"],
   replenish: ["In calc", "the Synthetic Troop Minions are at their max from the start: the cold-start summon ramp is skipped (with own buffs pre-built they already are)"],
   critRatingCommand: ["Provisional", "flat Critical Strike Rating on the Minions while the summoner's Command reaches the threshold (full Command, switch fullCommand)"],
+  lifeAsShieldCommand: ["In calc", "the troops' Max Energy Shield = X% of their final Max Life while the summoner's Command reaches the threshold (full Command, switch fullCommand); Heroic Sacrifice reads it with their Life"],
   commandGain: ["Provisional", "a Command source while the Minions deal damage (src/minion-cores.js commandState; full Command, switch fullCommand)"],
   clusterMinion: ["Provisional", "+X% additional Minion Damage on every Minion of the build × the Minions this module keeps out (src/planner.js derived line)"],
   severSummoner: ["Provisional", "+X% additional damage for the player while this module's Minions are out (src/planner.js derived line)"],
@@ -200,8 +238,12 @@ const MINION_READINGS = {
   noEmpower: ["In calc", "the Empower Skill leaves the cycle (only a trigger casts it)"],
   summonerCdrShare: ["Provisional", "the summoner's Cooldown Recovery Speed lines on the Minions' cooldowns"],
   baseOnly: ["In calc", "Enhanced-skill chance 0; the Empower Skill and the Ultimate leave the cycle"],
+  mapCapWhenOut: ["In calc", "+N to the Spirit Magi map cap (field 2006100 on the group tag 6000330) while this summon's Minion is out: a free slot for another summon's Max Summonable Minions (src/planner.js)"],
+  ultimateStrikeInterval: ["Provisional", "the Ultimate's strike interval (field 2600172): Lightning Surge's bolt casts a Chain of Lightning every 0.25 s + this, so more strikes per cast (Split 424628; open question thunder-magus-surge-strikes)"],
+  projectileFlightDuration: ["Provisional", "the bolt's life (2 s × (1 + Projectile Flight Duration)): Lightning Surge's bolt strikes while it lives, so more strikes per cast (Split 424628; the field 2006128 reaching the bolt's life is inferred; open question thunder-magus-surge-strikes)"],
+  summonableFixed: ["In calc", "this summon fields exactly N Spirit Magus (field 2006100 set on the skill): Socialite's and the supports' Max Summonable lines add none to it, so it takes no map slot (src/planner.js)"],
   wickedConversion: ["Provisional", "every Spirit Magus's Physical and Elemental damage is dealt as Erosion"],
-  wickedPerMinion: ["Provisional", "+X% additional Erosion Damage on every Spirit Magus × the build's Minions"],
+  wickedPerMinion: ["Provisional", "+X% additional Erosion Damage on every Spirit Magus × the Origin of Erosion's effect (p0 × GetEffectScale, raw record 600390592: the build's Origin effect lines) × the Minions you have, the extra Spirit Magi included"],
   plagueSource: ["Provisional", "the summoner's Origin of Erosion adds +X% additional Erosion Damage (src/planner.js derived line); its Sealed Mana Compensation part has no DPS effect"],
   empowerTrigger: ["Provisional", "a Base / Enhanced Skill triggered on the dummy (the Boss, the highest Rarity) every N s while the Empower Skill's buff lasts"],
   empowerDuration: ["In calc", "the Empower Skill's buff duration × (1 + X%)"],
@@ -224,6 +266,15 @@ export function batch6Status(clause, ctx = {}) {
     if (engine !== "minion") return s("No DPS effect", "the setup summons no modeled Minion");
     // Chunk 10: the behaviour tree casts Onslaught Punch only with the threat 8 to 15 m away, or after a kill: never beside the dummy.
     if (clause.skill === "Onslaught Punch" || clause.trigger === "Onslaught Punch") return s("Not on dummy", `the Machine Guard casts Onslaught Punch only with the threat 8 to 15 m away, or after a kill (AI 256312, src/minion-profiles.js${clause.recipe ? `, game recipe ${clause.recipe}` : ""})`);
+    // The strike clauses move damage only on a summon whose Minion has a skill that strikes while its projectile flies (Lightning Surge); elsewhere
+    // the flight duration sets the range only and the strike interval has no Ultimate to read it.
+    if ((clause.kind === "projectileFlightDuration" || clause.kind === "ultimateStrikeInterval") && !STRIKE_SUMMONS.has(ctx.skillName)) return clause.kind === "projectileFlightDuration" ? s("No DPS effect", "flight duration sets the projectiles' range; the dummy stands in range (no Minion skill of this summon strikes while its projectile flies)") : s("Inactive", "no Minion skill of this summon strikes on an interval while its projectile flies");
+    // Force Field: a Minion's Energy Shield moves damage only through Moto's Heroic Sacrifice (record 996398784), and only at the Command.
+    if (clause.kind === "lifeAsShieldCommand" && ctx.conditions) {
+      if (!ctx.conditions.troopShieldReader) return s("No DPS effect", "the Minions' Energy Shield reaches damage only through Moto's Heroic Sacrifice (not active: Charge Calling's trait with Heroic Sacrifice; the dummy never attacks)");
+      const command = Math.max(0, Number(ctx.conditions.commandPoints) || 0);
+      if (command < clause.need) return s("Inactive", `the summoner's Command ${round(command)} < ${clause.need} (game record 798638912, gate 300 >=)`);
+    }
     const [status, reason] = MINION_READINGS[clause.kind] || ["Not modeled", "no batch-6 reader for this clause"];
     return s(status, `${reason} (src/minion-sentry-batch6.js${clause.recipe ? `, game recipe ${clause.recipe}` : ""})`, ["minion"]);
   }
@@ -436,7 +487,7 @@ export function minionBatch6Plan({ profile, clauses = [], context = null, modifi
   const plan = { lines: { additional: [], critRating: [], speed: [], cooldownRecovery: [] }, inactive: [], notes: [], assumptions: [], applied: [],
     enhancedChanceDelta: 0, enhancedChanceFixed: null, blockEmpower: null, blockUltimate: null, prepareEmpowerSeconds: null, empowerDurationFactor: 1, empowerBuffAdditional: [],
     skill: {}, afterSkillBuffs: [], quake: null, frostReleaseTrigger: null, ultimateStacks: null, conversionToErosion: null, troop: { halve: null, replenish: null },
-    multiCast: null, darkGateNext: [], rateAdditional: [], autoSummonCdr: false, skillMechanics: [] };
+    multiCast: null, darkGateNext: [], rateAdditional: [], autoSummonCdr: false, skillMechanics: [], lifeAsShield: [] };
   const skillMod = (name) => (plan.skill[name] ??= { hitsFactor: 1, hitsAdd: 0, additional: [], speedFactor: 1, notes: [] });
   const off = (clause, reason) => plan.inactive.push({ source: clause.source, text: clean(clause.text), value: 0, reason, origin: "support" });
   const on = (clause, text) => plan.applied.push({ source: clause.source, kind: clause.kind, text: `${clean(clause.text)}${text ? ` — ${text}` : ""}` });
@@ -453,6 +504,10 @@ export function minionBatch6Plan({ profile, clauses = [], context = null, modifi
       case "troopHalve": if (["module", "synthetic-troop"].includes(profile?.family)) plan.troop.halve = clause.source; on(clause, "the troops' max halved"); break;
       case "critRatingCommand":
         if (command >= clause.need) { plan.lines.critRating.push({ kind: "critRating", value: clause.value, flat: true, source: clause.source, text: `${clean(clause.text)} (Command ${round(command)} ≥ ${clause.need}; game recipe 2240)` }); on(clause); }
+        else off(clause, context ? `the summoner's Command ${round(command)} < ${clause.need}` : "the summoner's Command is read by the planner");
+        break;
+      case "lifeAsShieldCommand":
+        if (command >= clause.need) { plan.lifeAsShield.push({ value: clause.value, source: clause.source, text: `${clean(clause.text)} (Command ${round(command)} ≥ ${clause.need}; game record 798638912)` }); on(clause); }
         else off(clause, context ? `the summoner's Command ${round(command)} < ${clause.need}` : "the summoner's Command is read by the planner");
         break;
       case "commandGain": on(clause, "a Command source (src/planner.js)"); break;
@@ -520,7 +575,16 @@ export function minionBatch6Plan({ profile, clauses = [], context = null, modifi
         if (cdr.additionalFactor !== 1) plan.lines.cooldownRecovery.push({ kind: "cooldownRecovery", value: round((cdr.additionalFactor - 1) * 100 * share), additional: true, source: clause.source, text: `${clean(clause.text)}: ×${round(cdr.additionalFactor)} additional × ${round(share)} (game recipe 965361472)` });
         on(clause); break;
       }
-      case "wickedConversion": case "wickedPerMinion": on(clause, "every Spirit Magus of the build (src/planner.js)"); break;
+      case "wickedConversion": case "wickedPerMinion": case "mapCapWhenOut": case "summonableFixed": on(clause, "every Spirit Magus of the build (src/planner.js)"); break;
+      // Lightning Surge's strikes (G1): the Strike Interval and the flight duration of the bolt, read by applyBatch6SkillMechanics.
+      case "ultimateStrikeInterval": case "projectileFlightDuration": {
+        const target = (profile?.skills || []).find((entry) => entry.strikes);
+        if (!target) { off(clause, `the ${profile?.minion || "Minion"} has no skill that strikes while its projectile flies`); break; }
+        plan.strikes ??= { intervalDelta: 0, durationPercent: 0, sources: [] };
+        if (clause.kind === "ultimateStrikeInterval") plan.strikes.intervalDelta += clause.value; else plan.strikes.durationPercent += clause.value;
+        plan.strikes.sources.push(`${clean(clause.text)} (${clause.source}; game recipe ${clause.recipe})`);
+        on(clause, `${target.name}'s strikes per cast`); break;
+      }
       case "empowerTrigger": (plan.quake ??= { seconds: 0, extraSeconds: 0, castSpeed: false, ultimate: false }).seconds = clause.seconds; plan.quake.source = clause.source; on(clause); break;
       case "triggerCastSpeed": (plan.quake ??= { seconds: 0, extraSeconds: 0, castSpeed: false, ultimate: false }).castSpeed = true; plan.quake.castSpeedSource = clause.source; break;
       case "triggerUltimate": (plan.quake ??= { seconds: 0, extraSeconds: 0, castSpeed: false, ultimate: false }).ultimate = true; plan.quake.ultimateSource = clause.source; break;
@@ -565,8 +629,9 @@ export function minionBatch6Plan({ profile, clauses = [], context = null, modifi
     if (conversion) plan.conversionToErosion = { percent: conversion.percent, source: conversion.source };
     if (context.wicked.perMinion) {
       const owned = Math.max(0, context.minionsOwned || 0);
-      const value = round(context.wicked.perMinion.value * owned);
-      if (value) plan.lines.additional.push({ kind: "additional", value, type: "Erosion", source: context.wicked.perMinion.source, text: `+${context.wicked.perMinion.value}% additional Erosion Damage for all Spirit Magi × ${owned} Minions owned (Wicked's Origin effect; provisional: one term)` });
+      const scale = Number(context.wicked.perMinion.scale) > 0 ? context.wicked.perMinion.scale : 1;
+      const value = round(context.wicked.perMinion.value * scale * owned);
+      if (value) plan.lines.additional.push({ kind: "additional", value, type: "Erosion", source: context.wicked.perMinion.source, text: `+${context.wicked.perMinion.value}% additional Erosion Damage for all Spirit Magi${scale !== 1 ? ` × ${round(scale)} Origin effect (p0 × GetEffectScale, raw record 600390592: the build's Origin of Spirit Magus effect lines)` : ""} × ${owned} Minions owned (Wicked's Origin effect; provisional: one term)` });
     }
   }
   // Mechanical Modification's halving (game affix 101070083: label 3016001 on every Synthetic Troop skill, once).
@@ -625,6 +690,12 @@ export function applyBatch6SkillMechanics({ plan, profile, entries: rawEntries =
     const entry = { ...raw, extraAdditional: [...(raw.extraAdditional || [])] };
     const mod = plan.skill[raw.name];
     if (mod) { entry.hitsPerUse = (entry.hitsPerUse ?? 1) * mod.hitsFactor + mod.hitsAdd; entry.batch6SpeedFactor = mod.speedFactor; entry.batch6Notes = [...mod.notes]; }
+    // Lightning Surge's strikes (G1): every strike one hit on the dummy, the cast's hits the strikes per cast.
+    if (raw.strikes) {
+      entry.strikeTiming = minionStrikeTiming(raw.strikes, plan.strikes);
+      entry.hitsPerUse = (entry.hitsPerUse ?? 1) * entry.strikeTiming.count;
+      entry.batch6Notes = [...(entry.batch6Notes || []), `${entry.strikeTiming.count} strikes per cast: its bolt lives ${entry.strikeTiming.lifeSeconds} s (${raw.strikes.lifeSeconds} s${entry.strikeTiming.durationPercent ? ` × (1 + ${round(entry.strikeTiming.durationPercent)}% Projectile Flight Duration)` : ""}) and casts a Chain of Lightning every ${entry.strikeTiming.intervalSeconds} s (${raw.strikes.intervalSeconds} s${entry.strikeTiming.intervalDelta ? ` ${entry.strikeTiming.intervalDelta < 0 ? "−" : "+"} ${round(Math.abs(entry.strikeTiming.intervalDelta))} s Strike Interval` : ""}), one hit each on the dummy (Split ${raw.strikes.split}; provisional: open question thunder-magus-surge-strikes)`];
+    }
     if (typeof entry.selfBuff === "function") entry.selfBuff = entry.selfBuff(stage);
     const empower = (raw.tags || []).includes("Empower");
     if (empower && plan.blockEmpower) entry.batch6Blocked = { ...plan.blockEmpower, prepareSeconds: plan.blockEmpower.triggerable ? plan.prepareEmpowerSeconds : null };
@@ -632,8 +703,30 @@ export function applyBatch6SkillMechanics({ plan, profile, entries: rawEntries =
     if (raw.role === "ultimate" && plan.blockUltimate) entry.batch6Blocked = { reason: plan.blockUltimate, triggerable: false };
     if (plan.multiCast && raw.name === plan.multiCast.skill) { entry.hitsPerUse = (entry.hitsPerUse ?? 1) * plan.multiCast.hitsFactor; entry.multiCast = { share: plan.multiCast.multiShare, critFactor: plan.multiCast.critFactor }; }
     // Wicked's Origin: Physical and Elemental rows dealt as Erosion (both types' lines apply, as the model's other conversions).
-    if (plan.conversionToErosion && entry.type && entry.type !== "Erosion") entry.conversion = { from: entry.baseType || entry.type, to: "Erosion", percent: plan.conversionToErosion.percent, source: plan.conversionToErosion.source };
-    if (plan.conversionToErosion && entry.type && entry.type !== "Erosion") entry.type = "Erosion";
+    // With the summon's own Physical → Elemental conversion beside it (the Thunder Magus's Physical → Lightning; G4 2026-11-30), the client's
+    // conversion pass (0x141fc3a80, research/core-formulas-chunk0-2026-10-31.md §1, proven) weights the two Physical shares to sum 100%
+    // (Wicked's 100% → Erosion and the summon's 100% → Lightning: 50 / 50), then converts the Lightning share by Wicked's Elemental write, and
+    // a converted record keeps every type in its chain (target | source masks): half the hit is Erosion carrying Physical and Erosion, half
+    // Erosion carrying Physical, Lightning and Erosion, which the Lightning readers reach (Lightning lines, Nature's Party's Numbed taken and
+    // per-stack line). That the summon's conversion is a conversion attribute on the Magi is the planner's existing reading (inferred).
+    const own = raw.conversion && raw.baseType && raw.conversion.from === raw.baseType && raw.conversion.to !== "Erosion" && ELEMENTAL_TYPES.has(raw.conversion.to) ? raw.conversion : null;
+    if (plan.conversionToErosion && own && entry.type && entry.type !== "Erosion") {
+      const wickedPercent = plan.conversionToErosion.percent ?? 100, ownPercent = own.percent ?? 100;
+      const total = wickedPercent + ownPercent, scale = (total > 100 ? 100 / total : 1) / 100;
+      const direct = wickedPercent * scale, chained = ownPercent * scale, kept = Math.max(0, 1 - direct - chained);
+      const onward = Math.min(1, wickedPercent / 100);
+      entry.conversion = { from: raw.baseType, to: "Erosion", percent: round((direct + chained * onward) * 100), source: `${plan.conversionToErosion.source} with ${own.source} (the client's conversion pass: ${round(direct * 100)}% → Erosion, ${round(chained * 100)}% → ${own.to} → Erosion)` };
+      entry.type = "Erosion";
+      entry.primaryShare = direct;
+      entry.convertedParts = [
+        ...(chained * onward > 1e-9 ? [{ type: "Erosion", share: chained * onward, scopeTypes: [raw.baseType, own.to, "Erosion"] }] : []),
+        ...(chained * (1 - onward) > 1e-9 ? [{ type: own.to, share: chained * (1 - onward), scopeTypes: [raw.baseType, own.to] }] : []),
+        ...(kept > 1e-9 ? [{ type: raw.baseType, share: kept, scopeTypes: [raw.baseType] }] : [])
+      ];
+    } else {
+      if (plan.conversionToErosion && entry.type && entry.type !== "Erosion") entry.conversion = { from: entry.baseType || entry.type, to: "Erosion", percent: plan.conversionToErosion.percent, source: plan.conversionToErosion.source };
+      if (plan.conversionToErosion && entry.type && entry.type !== "Erosion") entry.type = "Erosion";
+    }
     return entry;
   });
   out.entries = entries;
@@ -933,18 +1026,23 @@ export function batch6BuildLines({ setups = [], activeNames = new Set(), minionC
       if (clause.kind === "clusterMinion") {
         const count = Math.max(0, Number(minionCountFor(setup)) || 0);
         const value = round(clause.value * count);
-        if (value) lines.push({ text: `+${value}% additional Minion Damage`, source: `${source} (${clause.value}% × ${count} Minions summoned by ${setup.name}; game recipe 14593005; provisional: one term)`, origin: "derived", multiplier: 1, supportBuff: true });
-        entries.push({ setupKey: setup.setupKey, support: clause.support, value, text: `${source}: +${clause.value}% additional Minion Damage × ${count} Minions` });
+        if (value) lines.push({ text: `${signed(value)}% additional Minion Damage`, source: `${source} (${clause.value}% × ${count} Minions summoned by ${setup.name}; game recipe 14593005; provisional: one term)`, origin: "derived", multiplier: 1, supportBuff: true });
+        entries.push({ setupKey: setup.setupKey, support: clause.support, value, text: `${source}: ${signed(clause.value)}% additional Minion Damage × ${count} Minions` });
       } else if (clause.kind === "severSummoner") {
         const count = Math.max(0, Number(minionCountFor(setup)) || 0);
-        if (count > 0) lines.push({ text: `+${clause.value}% additional damage`, source: `${source} (its Minions are out; game recipe 11991501)`, origin: "derived", multiplier: 1, supportBuff: true });
-        entries.push({ setupKey: setup.setupKey, support: clause.support, value: count > 0 ? clause.value : 0, text: `${source}: +${clause.value}% additional damage for the summoner${count > 0 ? "" : " (no Minion out)"}` });
+        if (count > 0 && clause.value) lines.push({ text: `${signed(clause.value)}% additional damage`, source: `${source} (its Minions are out; game recipe 11991501)`, origin: "derived", multiplier: 1, supportBuff: true });
+        entries.push({ setupKey: setup.setupKey, support: clause.support, value: count > 0 ? clause.value : 0, text: `${source}: ${signed(clause.value)}% additional damage for the summoner${count > 0 ? "" : " (no Minion out)"}` });
       } else if (clause.kind === "plagueSource") {
         const value = round(clause.value * originEffectFactor);
-        lines.push({ text: `+${value}% additional Erosion Damage`, source: `${source} (Origin of Erosion's additional effect${originEffectFactor !== 1 ? `, ×${round(originEffectFactor)} Origin effect` : ""}; provisional)`, origin: "derived", multiplier: 1, supportBuff: true });
-        entries.push({ setupKey: setup.setupKey, support: clause.support, value, text: `${source}: the summoner's Origin of Erosion +${value}% additional Erosion Damage` });
+        lines.push({ text: `${signed(value)}% additional Erosion Damage`, source: `${source} (Origin of Erosion's additional effect${originEffectFactor !== 1 ? `, ×${round(originEffectFactor)} Origin effect` : ""}; provisional)`, origin: "derived", multiplier: 1, supportBuff: true });
+        entries.push({ setupKey: setup.setupKey, support: clause.support, value, text: `${source}: the summoner's Origin of Erosion ${signed(value)}% additional Erosion Damage` });
       } else if (clause.kind === "wickedConversion") (wicked ??= {}).conversion = { percent: clause.value, source };
-      else if (clause.kind === "wickedPerMinion") (wicked ??= {}).perMinion = { value: clause.value, source };
+      // The per-Minion line's value is p0 × GetEffectScale (raw record 600390592, injected into the Origin of Erosion buff 10650 by 955961792;
+      // G3 2026-11-30): the Origin's effect. The build's "+X% (additional) Origin of Spirit Magus effect" lines are untagged writes, so they
+      // reach that query (proven floor); whether the summon's own supports' Origin writes on [this skill, Origin] (Precise: Superpower, Friend of
+      // Spirit Magi) reach it rests on node 629's buffTags giving the injected affix the summon's skill id (inferred, not applied: open question
+      // wicked-per-minion-origin-scale).
+      else if (clause.kind === "wickedPerMinion") (wicked ??= {}).perMinion = { value: clause.value, source, scale: originEffectFactor };
     }
   }
   return { lines, entries, wicked };

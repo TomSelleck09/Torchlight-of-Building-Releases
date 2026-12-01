@@ -14,7 +14,8 @@ import { hitLineFromFacts, hitRecipeReader } from "./recipe-hit-layers.js";
 import { KEYWORDS, RECENTLY_SECONDS as RECENT_SECONDS, TROOP_FAMILIES, vigilantBreezeMax, vigilantBreezeAt } from "./moto-iris-traits.js";
 import { fixedIntervalSeconds } from "./frame-snapping.js";
 import { poissonLayerMean } from "./blessing-layers.js";
-import { minionMaxLife } from "./minion-life.js";
+import { minionMaxLife, minionLifeAsShieldLines } from "./minion-life.js";
+import { isVerdantOriginLine } from "./origin-of-spirit-magus.js";
 import { recentlySummonedLines, recentlySummonedState } from "./recently-summoned.js";
 // Buff 81842 (Mechanical Parts): config_char_buff cap 99 (the buff-header census).
 const MECHANICAL_PARTS_MAX_STACKS = 99;
@@ -160,6 +161,10 @@ const PATTERNS = [
   // one field, so one 1 + Σ term on Minion damage, the player's rule (src/damage-to-life.js; user decision 2026-10-25 by the recipe rule,
   // research/recipe-interpreter-step1-2026-10-25.md §16). It read nothing before.
   [new RegExp(`^Minions deal ${NUM}% additional damage (?:applied )?to Life$`, "i"), (m) => ({ kind: "damageToLife", value: number(m[1]) })],
+  // Assassin's Dirge on the Minions (Comradeship's copy of the belt, 2026-11-30; only its Minion wording, never your own line): record 13428144
+  // is one additional write of Numbed Effect ×(p0 ÷ 5) on the holder (attr 3401 mod 4 on the Numbed tag 5100009), so the Numbed a Minion
+  // inflicts (Nature's Party's Thunder Magus) is worth p0% per stack for the keyword's 5%.
+  [new RegExp(`^Changes the base effect of Numbed to: ${NUM}% additional damage taken for Minions$`, "i"), (m) => ({ kind: "numbedEffect", value: (number(m[1]) / 5 - 1) * 100, additional: true, recipe: 13428144 })],
   [new RegExp(`^Adds ${NUM}\\s*[–-]\\s*${NUM} (Physical|Fire|Cold|Lightning|Erosion) Damage to (?:your and your Minions['’] Attacks and Spells|Minions)$`, "i"), (m) => ({ kind: "added", min: number(m[1]), max: number(m[2]), type: m[3] })]
 ];
 
@@ -395,7 +400,9 @@ export function nourishmentState(lines = []) {
 // An Empower Skill buff with every value × `factor` (Spirit Magi Empower Skill Effect; core audit B7). Durations stay.
 function scaleBuff(buff, factor, lines = []) {
   const scaled = { ...buff, empowerEffectFactor: factor, source: `${buff.source || "Empower Skill buff"} × ${round(factor)} Empower Skill Effect (${lines.map((line) => line.source).join(", ")})` };
-  for (const key of ["additionalPercent", "critRating", "critRatingPercent", "critDamagePercent", "attackSpeedAdditionalPercent"]) if (buff[key]) scaled[key] = buff[key] * factor;
+  // A value its record writes with no GetEffectScale stays as written (`additionalFixed`; F3 2026-11-30: Thundercloud Surge's Stage 4 "+25%
+  // additional damage", affix 659749 row 2 = p1, while its speed row 350871 takes the scale).
+  for (const key of ["additionalPercent", "critRating", "critRatingPercent", "critDamagePercent", "attackSpeedAdditionalPercent"]) if (buff[key] && !(key === "additionalPercent" && buff.additionalFixed)) scaled[key] = buff[key] * factor;
   if (buff.nextUses) scaled.nextUses = buff.nextUses.map((value) => value * factor);
   return scaled;
 }
@@ -448,7 +455,25 @@ function combineBuffs(active, skillType, skill = null) {
  * @param {{ ownerField: number }|null} p.frostbite the summoner's Frostbite Rating field (10 + its Max Frostbite Rating lines), which the
  *   Frost Magus's summon shares (src/minion-frostbite.js); default 10. Read only by a Minion whose skills inflict Frostbite.
  */
-export function calculateMinion({ profile, level = 20, modifierTexts = [], traitLines = [], target = {}, timelineSeconds = 60, setups = [], windows = [5, 20], extraTaken = [], traitSkill = "cooldown", extraCritOnly = [], handledTexts = null, extraLines = [], bond = null, summonCastSpeed = null, heroTraits = null, prebuilt = true, troopMaxMinions = true, moduleMaxMinions = true, targetLife = true, batch6 = null, extraMinions = null, frostbite = null, lifeLines = [], statPool = null, statReader = null } = {}) {
+// Bond from 0 (user decision 2026-11-30): the windows and the 60 s recount read the cycle whose Bond stacks build from 0 while a Minion is
+// out; the sustained figure keeps the max stacks, read from the cycle that holds them from the start (a deterministic 60 s steady sample is
+// phase-sensitive to the opening's slower uses, so its steady figures come from the full-stack run).
+export function calculateMinion(input = {}) {
+  const result = calculateMinionOnce(input);
+  if (!result?.cycle?.bond || result.cycle.bond.prebuilt) return result;
+  const full = calculateMinionOnce({ ...input, bondFull: true });
+  if (!full) return result;
+  const fullSkill = new Map((full.skills || []).map((item) => [item.name, item]));
+  return {
+    ...result,
+    skills: (result.skills || []).map((item) => fullSkill.has(item.name) ? { ...item, steadyDps: fullSkill.get(item.name).steadyDps, steadyUsesPerSecond: fullSkill.get(item.name).steadyUsesPerSecond, buffedShare: fullSkill.get(item.name).buffedShare } : item),
+    combat: { ...result.combat, dps: full.combat.dps, perMinionDps: full.combat.perMinionDps },
+    ...(result.magus?.nourishment && full.magus?.nourishment ? { magus: { ...result.magus, nourishment: { ...result.magus.nourishment, steadyAverageStacks: full.magus.nourishment.steadyAverageStacks, steadyFactor: full.magus.nourishment.steadyFactor } } } : {}),
+    modeled: full.modeled
+  };
+}
+
+function calculateMinionOnce({ profile, level = 20, modifierTexts = [], traitLines = [], target = {}, timelineSeconds = 60, setups = [], windows = [5, 20], extraTaken = [], traitSkill = "cooldown", extraCritOnly = [], handledTexts = null, extraLines = [], bond = null, summonCastSpeed = null, heroTraits = null, prebuilt = true, troopMaxMinions = true, moduleMaxMinions = true, targetLife = true, batch6 = null, extraMinions = null, frostbite = null, lifeLines = [], statPool = null, statReader = null, bondFull = false } = {}) {
   const resolved = typeof profile === "string" ? MINION_PROFILES[profile] : profile;
   if (!resolved) return null;
   const capped = Math.max(1, Math.min(MINION_BASE_DAMAGE_FROZEN_LEVEL, Math.floor(level || 20)));
@@ -461,7 +486,7 @@ export function calculateMinion({ profile, level = 20, modifierTexts = [], trait
   const isSpiritMagus = resolved.family === "spirit-magus";
 
   // Minion lines from the build and the hero's traits; other Minion-mentioning lines are listed as not read.
-  const lines = { conversion: [], tripleDamage: [], onlyType: [], increased: [], additional: [], speed: [], critRating: [], critDamage: [], penetration: [], armourPenetration: [], added: [], unread: [], support: [], maxDamage: [], minDamage: [], multistrikeChance: [], multistrikeIncrement: [], multistrikeIncrementAdditional: [], doubleDamage: [], lucky: [], damageToLife: [], cooldownRecovery: [], inactive: [], critOnly: [] };
+  const lines = { conversion: [], tripleDamage: [], onlyType: [], increased: [], additional: [], speed: [], critRating: [], critDamage: [], penetration: [], armourPenetration: [], added: [], unread: [], support: [], maxDamage: [], minDamage: [], multistrikeChance: [], multistrikeIncrement: [], multistrikeIncrementAdditional: [], doubleDamage: [], lucky: [], damageToLife: [], cooldownRecovery: [], inactive: [], critOnly: [], numbedEffect: [], ailmentDuration: [] };
   // Conditional lines the shared resolver reads (src/line-effects.js: an active one reaches this model as a derived plain line, an
   // inactive one keeps its reason on the badge) are not "unread" here, nor are the originals of derived copies (core audit B7).
   const handled = new Set([...[...(handledTexts || [])].map(clean), ...modifierTexts.filter((line) => line.derivedFrom).map((line) => clean(line.derivedFrom)), ...[...(bond?.readTexts || [])].map(clean), ...[...(heroTraits?.readTexts || [])].map(clean)]);
@@ -473,7 +498,7 @@ export function calculateMinion({ profile, level = 20, modifierTexts = [], trait
     const reading = minionLineReading(line, textParsed, { resolvedInto });
     const entry = { source: line.source, text: clean(line.text), origin: line.origin || "gear" };
     const multiplier = line.multiplier ?? 1;
-    if (!reading.parsed.length) { if (/\bMinions?\b/i.test(line.text) && !handled.has(clean(line.text)) &&!/Minion Max Life|Minion Movement|Minion Life|Minion Energy Shield|Minion Armou?r|Minion Evasion|Skill Area for Minions|Duration for Minions|avoid damage|Aggressiveness|Max Minion|Minion Quantity|Summonable|Minion Damage per stack of any Blessing/i.test(line.text)) lines.unread.push(entry); continue; }
+    if (!reading.parsed.length) { if (/\bMinions?\b/i.test(line.text) && !handled.has(clean(line.text)) && !isVerdantOriginLine(line.text) &&!/Minion Max Life|Minion Movement|Minion Life|Minion Energy Shield|Minion Armou?r|Minion Evasion|Skill Area for Minions|Duration for Minions|avoid damage|Aggressiveness|Max Minion|Minion Quantity|Summonable|Minion Damage per stack of any Blessing/i.test(line.text)) lines.unread.push(entry); continue; }
     for (const parsed of reading.parsed) {
       if (!lines[parsed.kind]) continue;
       if (parsed.spiritMagus && !isSpiritMagus) continue;
@@ -523,6 +548,14 @@ export function calculateMinion({ profile, level = 20, modifierTexts = [], trait
   for (const entry of supportLines.values()) lines[entry.kind].push(entry);
   for (const { entry } of summonSupportLines.values()) if (lines[entry.kind]) lines[entry.kind].push(entry);
   lines.support = [...supportLines.values(), ...[...summonSupportLines.values()].map(({ entry }) => entry)];
+  // The summon's Ailment Duration on the ailments its Minions inflict (src/summon-support-minion.js; provisional, open question
+  // summon-support-ailment-duration): the type's base duration × (1 + Σ increased) × Π (1 + additional), floored at 0. 1 with no line.
+  const ailmentDurationFactor = (ailment) => {
+    const own = lines.ailmentDuration.filter((line) => line.ailment === "all" || line.ailment === String(ailment).toLowerCase());
+    if (!own.length) return 1;
+    const increased = own.filter((line) => !line.additional).reduce((total, line) => total + line.value, 0);
+    return Math.max(0, 1 + increased / 100) * own.filter((line) => line.additional).reduce((total, line) => total * Math.max(0, 1 + line.value / 100), 1);
+  };
   // Module affixes (Programs / Protocols on the module's summon setup, src/module-protocols.js, 2026-10-28): "… for Minions summoned
   // by this skill" reaches this Minion only; Ailment Protocol's (1 + X%)^types reads the dummy's ailment types.
   for (const entry of moduleMinionEntries(setups, { classify: classifyMinionLine, enemyAilments: batch6?.enemyAilments || [], profile: resolved })) if (lines[entry.kind]) lines[entry.kind].push(entry);
@@ -709,8 +742,13 @@ export function calculateMinion({ profile, level = 20, modifierTexts = [], trait
   // The recipe's reading of each line where placed (TLI_MINION_PATH; src/recipe-hit-layers.js: 5720 / 5003 / 5120 … written on the
   // enemy; one written on you is your own defence), the text reader's otherwise (research §16).
   const takenRead = minionPathMode() === "recipe" ? hitRecipeReader(modifierTexts) : null;
+  // The Thunder Magus that inflicts Nature's Party's Numbed settles the dummy's Numbed on its own Lightning below (partySettled: its stacks
+  // and its caster's Numbed Effect); the keyword's derived "Lightning Damage taken" line (src/combat-states.js, which holds the same Numbed
+  // on the dummy since G8 2026-11-30) is not read a second time on it.
+  const ownPartyNumbed = resolved.key === "thunder-magus" && Boolean(heroTraits?.party?.thunder);
   for (const line of modifierTexts) {
     if (line.ownDamageOnly) continue;
+    if (ownPartyNumbed && line.origin === "derived" && /^Numbed \(keyword 762/.test(String(line.source || ""))) continue;
     const textParsed = classifyHitLine(line.text);
     const recipeParsed = takenRead ? hitLineFromFacts(takenRead(line), textParsed?.kind === "taken" ? textParsed : null) : undefined;
     const parsed = recipeParsed === undefined ? textParsed : recipeParsed;
@@ -797,7 +835,14 @@ export function calculateMinion({ profile, level = 20, modifierTexts = [], trait
     if (statPool && troopLifeRead) statPool.observe("minionMaxLife", "heroicSacrifice", troopLifeRead.value, { list: modifierTexts, attrs: [1001], mods: [3, 4], query: { mine: [5002060] }, requireTag: 5002060, entries: [...troopLifeRead.increased.map((item) => ({ ...item, mod: 3 })), ...troopLifeRead.additional.map((item) => ({ ...item, mod: 4, ...(/^Support: /.test(String(item.source)) ? { model: true } : {}) }))] });
     const troopLifeBase = troopLifeRead?.value ?? 5 * baseDamage;
     const troopLife = troopLifeBase + sdInput.peril.lifePercent / 100 * sdInput.peril.playerLife;
-    const troopShield = sdInput.peril.shieldPercent / 100 * sdInput.peril.playerShield;
+    // The troop's Max Energy Shield (attr 16011, which Heroic Sacrifice reads beside 10011): Peril of Synthetic Troops' share of yours, + every
+    // node 114 from the troop's own final Max Life (10011 fromMod 5) into 16011 flat (M1 2026-11-30, research/corealis-sheet-review-2026-11-30.md):
+    // "Adds X% of Max Life to Minion Energy Shield" (records 11628 / 996368: node 111 to every Minion of yours, no gate) and Synthetic Troop:
+    // Force Field on this summon (798638912: its own Minions, at the summoner's Command >= P1; src/minion-sentry-batch6.js). No Minion Energy
+    // Shield increase line exists in the records, so the flat sum is the final value.
+    const lifeAsShield = [...minionLifeAsShieldLines(modifierTexts), ...(batch6Plan?.lifeAsShield || [])];
+    const lifeAsShieldPercent = lifeAsShield.reduce((total, line) => total + line.value, 0);
+    const troopShield = sdInput.peril.shieldPercent / 100 * sdInput.peril.playerShield + lifeAsShieldPercent / 100 * troopLife;
     // Recipe 996398784: node 114 divides with no whole steps.
     const heroicPercent = sdInput.heroic ? round(sdInput.heroic.percent * (troopLife + troopShield) / sdInput.heroic.per) : 0;
     const attackSpeedLines = lines.speed.filter((line) => line.attack);
@@ -806,7 +851,7 @@ export function calculateMinion({ profile, level = 20, modifierTexts = [], trait
       ...sdInput.additional.map((line) => ({ source: line.source, text: line.text, value: line.value })),
       // Summon Machine Guard: Dead Silence (game recipe 368114272, attr 5901 on Self-Destruct Protocol): the dummy at the centre (best case).
       ...censusSupport.selfDestruct.map((line) => ({ source: line.source, text: `${line.text} (the dummy at the centre: best case; condition-unread batch 3)`, value: line.value })),
-      ...(heroicPercent ? [{ source: "Heroic Sacrifice", text: `+${heroicPercent}% additional Self-Destruct damage (Synthetic Troop Life ${round(troopLife)}${troopShield ? ` + Energy Shield ${round(troopShield)}` : ""} ÷ ${sdInput.heroic.per}; Life ${troopLifeRead?.text || "5 × Base Damage"}${sdInput.peril.lifePercent || sdInput.peril.shieldPercent ? " + Peril of Synthetic Troops" : ""})`, value: heroicPercent }] : []),
+      ...(heroicPercent ? [{ source: "Heroic Sacrifice", text: `+${heroicPercent}% additional Self-Destruct damage (Synthetic Troop Life ${round(troopLife)}${troopShield ? ` + Energy Shield ${round(troopShield)}` : ""} ÷ ${sdInput.heroic.per}; Life ${troopLifeRead?.text || "5 × Base Damage"}${sdInput.peril.lifePercent || sdInput.peril.shieldPercent ? " + Peril of Synthetic Troops" : ""}${lifeAsShieldPercent ? `; Energy Shield ${round(lifeAsShieldPercent)}% of Life: ${lifeAsShield.map((line) => line.source).join(", ")}` : ""})`, value: heroicPercent }] : []),
       ...(parts?.guerilla && guerillaStacks ? [{ source: "Guerilla Tactics", text: `+${round(parts.guerilla.damagePercent * guerillaStacks)}% additional Self-Destruct damage (${round(guerillaStacks)} Mechanical Parts collected recently)`, value: parts.guerilla.damagePercent * guerillaStacks }] : []),
       ...(parts && partStacks && parts.perPartPercent ? [{ source: "Unstoppable Wave", text: `+${round(parts.perPartPercent * partStacks)}% additional Minion Damage (${round(partStacks)} Mechanical Parts picked up recently)`, value: parts.perPartPercent * partStacks }] : []),
       ...(share ? attackSpeedLines.filter((line) => line.additional).map((line) => ({ source: `Essential Speed (${line.source})`, text: `+${round(share * line.value)}% additional Self-Destruct damage (${sdInput.essentialSharePercent}% of "${line.text}")`, value: share * line.value })) : [])
@@ -817,7 +862,7 @@ export function calculateMinion({ profile, level = 20, modifierTexts = [], trait
       const read = new Set(troopLifeRead.additional.filter((item) => /^Support: /.test(item.source)).map((item) => unsigned(item.text)));
       for (let index = lines.unread.length - 1; index >= 0; index--) if (lines.unread[index].origin === "support" && read.has(unsigned(lines.unread[index].text))) lines.unread.splice(index, 1);
     }
-    sdPlan = { perCast, fillPerCast, maxAlive, startsPerSecond, chargeUseSeconds, troopLifeText: troopLifeRead?.text || null, castsPerSecond, castInterval, ownRate, fuel: Boolean(fuel), ignoresCooldown, life, rate, partsPerSecond, partStacks, guerillaStacks, heroicPercent, troopLife, troopShield, essentialIncreased, capped: castsPerSecond * fillPerCast > maxAlive / life + 1e-9,
+    sdPlan = { perCast, fillPerCast, maxAlive, startsPerSecond, chargeUseSeconds, troopLifeText: troopLifeRead?.text || null, castsPerSecond, castInterval, ownRate, fuel: Boolean(fuel), ignoresCooldown, life, rate, partsPerSecond, partStacks, guerillaStacks, heroicPercent, troopLife, troopShield, lifeAsShield, essentialIncreased, capped: castsPerSecond * fillPerCast > maxAlive / life + 1e-9,
       raw: { name: "Self-Destruct Protocol", role: "selfDestruct", kind: "hit", type: "Physical", baseType: "Physical", tags: [...KEYWORDS.selfDestruct.tags], noMultistrike: true,
         percentByLevel: Array(20).fill(KEYWORDS.selfDestruct.percent), addedEffectivenessByLevel: Array(20).fill(KEYWORDS.selfDestruct.percent), timing: { useTime: life, speedType: "fixed", cooldown: 0 },
         basis: "provisional", note: `${KEYWORDS.selfDestruct.source}; Charge Calling held (Q-H8 note: Trait Skill pressed on cooldown), ${round(rate)} explosions/s`, extraAdditional,
@@ -938,6 +983,17 @@ export function calculateMinion({ profile, level = 20, modifierTexts = [], trait
     const perHit = hitParts.length
       ? (buff, extraAdditionalPercent = 0, extraFlat = 0) => (beforeTargetNoCrit(buff, extraAdditionalPercent, extraFlat) * taken.factor * armourFactor * resistanceFactor + partsDamage(buff, extraAdditionalPercent)) * critFactor(buff) * doubleFactor
       : (buff, extraAdditionalPercent = 0, extraFlat = 0) => beforeTargetNoCrit(buff, extraAdditionalPercent, extraFlat) * critFactor(buff) * doubleFactor * taken.factor * armourFactor * resistanceFactor;
+    // The share of this skill's hit (no buff) that carries Lightning in its type mask (G4 2026-11-30): a part whose chain holds Lightning (the
+    // Thunder Magus under Wicked: half its hit), or the whole hit when it is Lightning. Nature's Party's Numbed taken and per-stack line read it.
+    const lightningShare = (() => {
+      const primary = beforeTargetNoCrit(null) * taken.factor * armourFactor * resistanceFactor;
+      const partValue = (part) => part.average * part.increasedFactor * part.additionalFactor * part.targetFactor;
+      const total = primary + hitParts.reduce((sum, part) => sum + partValue(part), 0);
+      if (!(total > 0)) return types.includes("Lightning") ? 1 : 0;
+      const lightningPart = (part) => part.convertedFrom ? [part.convertedFrom, part.type].includes("Lightning") : part.type === "Lightning";
+      const converted = convertedParts.filter((part, index) => (entry.convertedParts[index].scopeTypes || [part.type]).includes("Lightning"));
+      return ((types.includes("Lightning") ? primary : 0) + [...addedParts.filter(lightningPart), ...converted].reduce((sum, part) => sum + partValue(part), 0)) / total;
+    })();
     const timing = entry.timing;
     // A skill-scoped speed (census batch 6: Spur's Destructive Light Cannon, Malady's Enhanced Skill, God of Swords' crit stacks).
     // Talons of Abyss (G8, 2026-11-12; research/build-10t-iris2-erosion-magus-audit-2026-11-12.md): "For every 40 Growth a Spirit Magus has,
@@ -964,9 +1020,9 @@ export function calculateMinion({ profile, level = 20, modifierTexts = [], trait
     const ownBuff = selfBuff ? combineBuffs([{ ...selfBuff, skill: entry.name }], entry.type, { name: entry.name, tags: [...skillTags] }) : null;
     return {
       name: entry.name, role: entry.role, kind: entry.kind, groupId: entry.groupId, type: entry.type, baseType: entry.baseType, converted: Boolean(entry.conversion), conversion: entry.conversion,
-      buffOnly: Boolean(entry.buffOnly), doubleDamageChancePercent: doubleChance, doubleDamageFactor: doubleFactor, percent, addedEffectiveness, base, added, addedAverage, ...(addedParts.length ? { addedParts } : {}), maxOnly, minOnly, maxFactor, minFactor, rollAverage, increased, additional, penetration, armourPenetration, armourPercent: armour.before, armourPenetrationPercent: armour.penetrationPercent, increasedFactor, additionalFactor, taken: taken.lines, takenFactor: taken.factor, armourFactor, resistancePercent, penetrationPercent, resistanceFactor,
+      buffOnly: Boolean(entry.buffOnly), ...(lightningShare > 0 && lightningShare < 1 ? { lightningShare } : {}), doubleDamageChancePercent: doubleChance, doubleDamageFactor: doubleFactor, percent, addedEffectiveness, base, added, addedAverage, ...(addedParts.length ? { addedParts } : {}), maxOnly, minOnly, maxFactor, minFactor, rollAverage, increased, additional, penetration, armourPenetration, armourPercent: armour.before, armourPenetrationPercent: armour.penetrationPercent, increasedFactor, additionalFactor, taken: taken.lines, takenFactor: taken.factor, armourFactor, resistancePercent, penetrationPercent, resistanceFactor,
       // A Multistrike sequence per use: the strikes' summed damage (each strike `hitsPerUse` hits).
-      hitsPerUse: (stageBonus?.hitsPerUse ?? entry.hitsPerUse ?? 1) * (multistrike?.damagePerCycle ?? 1), multistrike: multistrike ? { ...multistrike, chancePercent: msChance, incrementPercent: msIncrement, incrementAdditionalPercent: msIncrementAdditional, strikesPerUse: 1 + multistrike.expectedExtraAttacks } : null, tags: [...skillTags], hitsBasis: entry.basis, hitsNote: entry.note, persistentSeconds: entry.persistentSeconds || null,
+      hitsPerUse: (stageBonus?.hitsPerUse ?? entry.hitsPerUse ?? 1) * (multistrike?.damagePerCycle ?? 1), multistrike: multistrike ? { ...multistrike, chancePercent: msChance, incrementPercent: msIncrement, incrementAdditionalPercent: msIncrementAdditional, strikesPerUse: 1 + multistrike.expectedExtraAttacks } : null, tags: [...skillTags], hitsBasis: entry.basis, hitsNote: entry.note, persistentSeconds: entry.persistentSeconds || null, ...(entry.strikeTiming ? { strikes: entry.strikeTiming } : {}),
       selfBuff, timing, useTimeSeconds: timing?.useTime ?? null, effectiveUseTimeSeconds: useTime, cooldownSeconds: (timing?.cooldown || 0) / cooldownRecoveryFactor, cooldownRecoveryFactor, speedFactor: speed, ...(ultimateSpeed !== 1 ? { ultimateSpeedFactor: ultimateSpeed } : {}),
       perHitNoBuff: perHit(null), perHitBuffed: ownBuff ? perHit(ownBuff) : null, perHitBeforeTargetNoCrit: beforeTargetNoCrit(null),
       critChancePercent: critChance(null) * 100, critDamagePercent: critDamage(null) * 100, critFactor: critFactor(null),
@@ -993,9 +1049,11 @@ export function calculateMinion({ profile, level = 20, modifierTexts = [], trait
   const summonCastFactor = summonCastSpeed?.factor && summonCastSpeed.factor !== 1 && summonCastScaled ? summonCastSpeed.factor : 1;
   const summonCast = summonCastBase / summonCastFactor;
   if (summonCastFactor !== 1) notes.push(`${resolved.summon}: summon cast ${round(summonCastBase)} s ÷ ${round(summonCastFactor)} Summon Skill Cast Speed (${summonCastSpeed.sources.map((line) => line.source).join(", ")}) = ${round(summonCast)} s before the first use.`);
-  // Bond ramp (prebuiltSelfBuffs off): each use takes the stacks held when it lands (damage) or starts (speed), against the full
-  // stacks the layers above carry. The Bond crit-rating line stays at its full-stack value (provisional).
-  const bondRamp = bondActive && !bond.prebuilt;
+  // Bond ramp (user decision 2026-11-30: Bond starts at 0 in the windows, whatever prebuiltSelfBuffs says, and never expires while a Minion
+  // is out): each use takes the stacks held when it lands (damage) or starts (speed, and its Full Bloom share), against the full stacks the
+  // layers above carry; the sustained figure reads the full-stack run (bondFull, calculateMinion above). The Bond crit-rating line stays at its
+  // full-stack value (provisional; no fixture carries one).
+  const bondRamp = bondActive && !bond.prebuilt && !bondFull;
   const speedSums = { attack: sum(lines.speed.filter((line) => line.attack && !line.additional)), cast: sum(lines.speed.filter((line) => line.cast && !line.additional)) };
   const bondAdditional = (stacks) => product(bond.layersAt(stacks).filter((line) => line.kind === "additional"));
   const bondDamageRatio = (skill, at) => {
@@ -1031,6 +1089,9 @@ export function calculateMinion({ profile, level = 20, modifierTexts = [], trait
   // (no use time) at its -X% additional Ultimate Damage.
   const ultimate = isSpiritMagus ? skills.find((item) => item.role === "ultimate" && item.effectiveUseTimeSeconds != null && item.percent > 0 && !item.batch6Blocked) || null : null;
   const fullBloomOn = Boolean(ultimate && nourish?.fullBloom);
+  // Full Bloom held without an Ultimate in the cycle (F4 2026-11-30): record 16673 row 3 adds buff 82200 to any Spirit Magus whose gained count
+  // reaches the threshold, with no Ultimate gate, so Wicked's Erosion Magus (Ultimate blocked) holds it and takes its speed share too.
+  const bloomHeld = fullBloomOn || Boolean(isSpiritMagus && nourish?.fullBloom);
   const softStorm = ultimate && vigilant?.softStorm?.every > 0 ? vigilant.softStorm : null;
   const ultimatePenalty = vigilant?.softStorm?.penaltyPercent ? -vigilant.softStorm.penaltyPercent : 0;
   const slotRate = basic ? ((1 - enhancedShare) * basic.perHitNoBuff * basic.hitsPerUse + (enhanced && enhancedShare > 0 ? enhancedShare * enhanced.perHitNoBuff * enhanced.hitsPerUse : 0)) / Math.max(1e-9, (1 - enhancedShare) * basic.effectiveUseTimeSeconds + (enhanced && enhancedShare > 0 ? enhancedShare * enhanced.effectiveUseTimeSeconds : 0)) : 0;
@@ -1048,6 +1109,7 @@ export function calculateMinion({ profile, level = 20, modifierTexts = [], trait
   const buffs = [];
   const events = [];
   const persistentCoveredUntil = new Map();
+  let strikeEvents = false;
   // Read-only for the tick engine (src/tick-minions.js): each use of the cycle with the time it takes, and on each event the use that dealt it
   // (`use`), or `triggered` for a hit that takes no use time. No figure reads these.
   const useLog = [];
@@ -1094,8 +1156,12 @@ export function calculateMinion({ profile, level = 20, modifierTexts = [], trait
   const lossReduction = troopNourish ? Math.max(0, troopNourish.reductionPercent || 0) : 0;
   let nourishDist = nourish ? Object.assign(new Array(nourishCap + 1).fill(0), { 0: 1 }) : null;
   let nourishNext = 0, nourishLastGain = -Infinity, nourishGained = 0, fullBloomCount = 0;
+  // The lowest unclamped loss chance a loss roll met (with the stacks it met it at), over the whole cycle the figures read
+  // (Nourishment starts at 0: user decision 2026-11-30; the windows, the recount, the sustained figure). A loss line moves nothing where every such
+  // roll is certain without it (B1 2026-11-30: Socialite's +8% under Gentle Zephyr, whose Ultimate rolls at 8+ stacks). src/line-coverage.js.
+  let lossRoll = null;
   const fullBloomEntries = [];
-  if (fullBloomOn && heroTraits?.prebuilt !== false && traitMode !== "none") fullBloomEntries.push({ at: summonCast, until: summonCast + nourish.fullBloom.durationSeconds, prebuilt: true });
+  if (bloomHeld && heroTraits?.prebuilt !== false && traitMode !== "none") fullBloomEntries.push({ at: summonCast, until: summonCast + nourish.fullBloom.durationSeconds, prebuilt: true });
   const inFullBloom = (at) => fullBloomEntries.some((entry) => entry.at <= at + 1e-9 && at < entry.until - 1e-9);
   const nourishExpire = (at) => { if (nourishDist && at - nourishLastGain >= (nourish.durationSeconds ?? 15) - 1e-9 && nourishDist[0] < 1) nourishDist = Object.assign(new Array(nourishCap + 1).fill(0), { 0: 1 }); };
   const nourishGrants = (at) => {
@@ -1109,7 +1175,7 @@ export function calculateMinion({ profile, level = 20, modifierTexts = [], trait
       nourishDist = next; nourishLastGain = castAt; nourishGained += nourishGain;
       if (nourish.fullBloom && Math.floor(nourishGained / nourish.fullBloom.totalStacks + 1e-9) > fullBloomCount) {
         fullBloomCount = Math.floor(nourishGained / nourish.fullBloom.totalStacks + 1e-9);
-        if (fullBloomOn || !fullBloomEntries.length) fullBloomEntries.push({ at: castAt, until: castAt + nourish.fullBloom.durationSeconds });
+        if (bloomHeld || !fullBloomEntries.length) fullBloomEntries.push({ at: castAt, until: castAt + nourish.fullBloom.durationSeconds });
       }
     }
   };
@@ -1122,7 +1188,7 @@ export function calculateMinion({ profile, level = 20, modifierTexts = [], trait
     // Gentle Zephyr: no loss on non-Ultimates (B6: the Ultimate still rolls its loss).
     if (!nourish.noLossNoBonus || ultimateCast) {
       const next = new Array(nourishCap + 1).fill(0);
-      nourishDist.forEach((p, n) => { const lose = n > 0 ? Math.min(1, Math.max(0, nourish.loseChancePercent + nourish.losePerStackPercent * n - lossReduction) / 100) : 0; next[n] += p * (1 - lose); if (n > 0) next[n - 1] += p * lose; });
+      nourishDist.forEach((p, n) => { const raw = nourish.loseChancePercent + nourish.losePerStackPercent * n - lossReduction; if (n > 0 && p > 1e-9 && (lossRoll === null || raw < lossRoll.chancePercent)) lossRoll = { stacks: n, chancePercent: raw }; const lose = n > 0 ? Math.min(1, Math.max(0, raw) / 100) : 0; next[n] += p * (1 - lose); if (n > 0) next[n - 1] += p * lose; });
       nourishDist = next;
     }
     const effectPercent = nourishEffectAt(ultimateCast);
@@ -1157,12 +1223,19 @@ export function calculateMinion({ profile, level = 20, modifierTexts = [], trait
   // Full Bloom (buff 82200 [566637184, [50]]): node 114 turns the Minion Attack / Cast Speed bonuses into additional Attack / Spell Damage while
   // it lasts, at p0 ÷ 100 per 1%: one write from the increased bonus (mod 3), one from the additional bonus (mod 4), so two factors. The
   // Magus's skills take its speed type (attack-speed: Attack, cast-speed: Spell; provisional).
-  const fullBloomShare = (skill) => {
-    if (!fullBloomOn) return 1;
+  // The node 114 rows read the Magus's attributes live with the hit's query (research/node-114-trace-2026-11-03.md), so the speed buffs it holds at
+  // the cast are in them (F2 2026-11-30, research/iris-22t-hero-traits-check-2026-11-30.md): Thundercloud Surge's buff 10540 holds affix 350871,
+  // an untagged attr 6001 mod 4 write (+35% × its Empower Effect), so its additional Attack Speed joins the mod-4 factor (`heldAttackFactor`, the
+  // held self buffs' additional Attack Speed product at the cast; every held buff the cycle's use time reads).
+  // Bond's increased speed in it follows the stacks held at the cast while Bond builds (bondRamp; user decision 2026-11-30).
+  const fullBloomShare = (skill, heldAttackFactor = 1, at = null) => {
+    if (!bloomHeld) return 1;
     const which = skill.timing?.speedType === "attack-speed" ? "attack" : "cast";
-    const additional = (lines.speed.filter((line) => line[which] && line.additional).reduce((product, line) => product * (1 + line.value / 100), 1) - 1) * 100;
+    const held = which === "attack" ? heldAttackFactor : 1;
+    const additional = (lines.speed.filter((line) => line[which] && line.additional).reduce((product, line) => product * (1 + line.value / 100), held) - 1) * 100;
     const share = KEYWORDS.fullBloom.speedSharePercent / 100;
-    return (1 + share * speedSums[which] / 100) * (1 + share * additional / 100);
+    const bondMissing = bondRamp && at != null ? BOND.speedPerStack * Math.max(0, bond.maxStacks - bond.stacksAt(at, summonCast)) : 0;
+    return (1 + share * (speedSums[which] - bondMissing) / 100) * (1 + share * additional / 100);
   };
   // Overload's clock (Moto – Order Calling; src/moto-iris-traits.js): the windows from t = 0, then its average (the steady window starts at
   // 20 s). Ramps when own buffs are not pre-built (B6): a Merged Magus's Breeze from 5 on merging (t = 0), +1 per second and the Ultimate's gains.
@@ -1180,7 +1253,7 @@ export function calculateMinion({ profile, level = 20, modifierTexts = [], trait
     if (skill.buffOnly || !(skill.percent > 0)) return;
     const landAt = landAtOverride ?? at + useTimeOf(skill, at);
     const nourishTag = nourishDist ? { nourishmentStacks: nourishment.stacks, nourishmentFactor: nourishment.factor, nourishedShare: nourishment.dist ? 1 - (nourishment.dist[0] || 0) : 0 } : {};
-    const bloom = fullBloomOn && inFullBloom(at) ? fullBloomShare(skill) : 1;
+    const bloom = bloomHeld && inFullBloom(at) ? fullBloomShare(skill, activeAt(at).length ? combineBuffs(activeAt(at), skill.type, skill).attackSpeedAdditionalFactor || 1 : 1, at) : 1;
     const ramp = rampRatio(landAt);
     const useTag = landAtOverride === null ? { use: useIndex } : { triggered: true };
     if (skill.kind === "persistent") {
@@ -1202,7 +1275,15 @@ export function calculateMinion({ profile, level = 20, modifierTexts = [], trait
     const perHitHere = (buff, extraPercent) => skill.multiCast ? (1 - skill.multiCast.share) * skill.perHit(buff, extraPercent) + skill.multiCast.share * skill.perHit({ ...(buff || { additionalFactor: 1, critRating: 0, critRatingPercent: 0, critDamagePercent: 0, attackSpeedAdditionalFactor: 1, labels: [] }), critDamageFactor: (buff?.critDamageFactor ?? 1) * skill.multiCast.critFactor }, extraPercent) : skill.perHit(buff, extraPercent);
     const buffed = Boolean(combined && (combined.additionalFactor !== 1 || combined.critRating || combined.critRatingPercent || combined.critDamagePercent)) || extraAdditionalPercent > 0;
     const partyPerHit = Boolean((partyFire || partyRock) && nourishment.dist);
-    events.push({ time: landAt, skill: skill.name, type: skill.type, damage: (partyPerHit ? nourishedDamage(skill, combined, extraAdditionalPercent, nourishment) * hitsHere * count * weight : perHitHere(combined, extraAdditionalPercent) * hitsHere * count * weight * nourishment.factor) * bondDamageRatio(skill, landAt) * bloom * ramp, weight, buffed, buff: buffed ? combined?.labels.join(" + ") || "next-use bonus" : null, ...nourishTag, ...useTag });
+    const castDamage = (partyPerHit ? nourishedDamage(skill, combined, extraAdditionalPercent, nourishment) * hitsHere * count * weight : perHitHere(combined, extraAdditionalPercent) * hitsHere * count * weight * nourishment.factor) * bondDamageRatio(skill, landAt) * bloom * ramp;
+    const eventBase = { skill: skill.name, type: skill.type, weight, buffed, buff: buffed ? combined?.labels.join(" + ") || "next-use bonus" : null, ...nourishTag, ...useTag };
+    // A skill that strikes while its projectile flies (Lightning Surge, G1): one event per strike, the first one interval after the cast's end,
+    // each a strike's share of the cast's damage, read at the cast (its Nourishment, Full Bloom and buffs; the strikes do not re-read them).
+    if (skill.strikes) {
+      // The steady figure attributes a strike to its cast (castAt), so a cast's strikes count whole on either edge of the steady window.
+      for (let k = 1; k <= skill.strikes.count; k++) events.push({ time: landAt + k * skill.strikes.intervalSeconds, castAt: landAt, ...eventBase, damage: castDamage / skill.strikes.count, strike: k, tick: k * skill.strikes.intervalSeconds });
+      strikeEvents = true;
+    } else events.push({ time: landAt, ...eventBase, damage: castDamage });
     if (frostbiteChances.has(skill.name)) {
       const stacks = nourishment.after ?? nourishment.dist ?? (nourishDist ? nourishDist.slice() : null);
       frostbiteInflictions.push({ time: landAt, probability: 1 - (1 - Math.min(1, weight) * frostbiteChances.get(skill.name) / 100) ** Math.max(1, count), ratings: frostbiteRatings(stacks), stacks: stacks ? stacks.reduce((total, p, n) => total + p * n, 0) : 0 });
@@ -1253,8 +1334,12 @@ export function calculateMinion({ profile, level = 20, modifierTexts = [], trait
     const special = specials.find((item) => ready.get(item.name) <= time + 1e-9 && (!item.isUltimate || ultimatePlan.mode !== "fullBloom" || inFullBloom(time)));
     if (special) {
       const nourishment = nourishUse(time, { ultimateCast: Boolean(special.isUltimate) });
-      // Gentle Zephyr: the Ultimate's cooldown recovers faster by +X% additional per Nourishment stack held at the cast.
-      const cdr = special.isUltimate && ultimatePlan.mode === "fullBloom" ? 1 + (heroTraits?.nourish?.ultimateCdrPercent || 0) * nourishment.stacks / 100 : 1;
+      // Gentle Zephyr: the Ultimate's cooldown recovers faster by +X% additional per Nourishment stack (record 430463584: a live attr 6007 mod 4
+      // = p0 × GetBuffStack(82201)), read at the stacks left after the cast's own loss roll (F5, user decision 2026-11-30; inferred: the order of
+      // the loss roll against the cooldown start and whether the cooldown reads the live value each frame are not traced; open question
+      // iris-zephyr-cooldown-stacks).
+      const afterLoss = nourishment.after ? nourishment.after.reduce((total, p, n) => total + p * n, 0) : nourishment.stacks;
+      const cdr = special.isUltimate && ultimatePlan.mode === "fullBloom" ? 1 + (heroTraits?.nourish?.ultimateCdrPercent || 0) * afterLoss / 100 : 1;
       ready.set(special.name, time + special.cooldownSeconds / cdr);
       // A recast refreshes the skill's own buff (the Empower cooldown is shorter than its 6 s duration); it does not stack.
       if (special.selfBuff) applyOwnBuff(special, time);
@@ -1303,6 +1388,12 @@ export function calculateMinion({ profile, level = 20, modifierTexts = [], trait
       frostTrigger.usesInCycle += 1;
     }
   }
+  // A strike skill's events land after later casts: the list is put in time order (stable), as the readers of its last time expect.
+  if (strikeEvents) {
+    events.sort((a, b) => a.time - b.time);
+    // The strike count is provisional (open question thunder-magus-surge-strikes): listed with the recount's assumptions where the skill is cast.
+    for (const item of skills.filter((entry) => entry.strikes && events.some((event) => event.skill === entry.name))) assumptions.push({ id: `minionStrikes:${item.name}`, value: item.strikes.count, text: `${item.name}: ${item.strikes.count} strikes per cast (its bolt lives ${item.strikes.lifeSeconds} s and strikes every ${item.strikes.intervalSeconds} s, one hit each on the dummy, the first one interval after the cast; best case: the bolt stays within the chain's 12 m of the dummy; provisional, open question thunder-magus-surge-strikes).` });
+  }
   // Nature's Party (B6, provisional): the Thunder Magus Numbs the dummy on its Nourished hits (one stack per hit, at most one per
   // 0.2 s, 2 s each, up to 10: keyword Numbed), each stack +5% Lightning Damage taken on its Lightning hits (the Magus's own hits
   // here), and +2% additional Lightning Damage per Nourishment stack against the Numbed dummy; the Erosion Magus inflicts
@@ -1313,9 +1404,25 @@ export function calculateMinion({ profile, level = 20, modifierTexts = [], trait
     const steady = events.filter((event) => event.time >= 20 && event.time < horizon);
     const nourishedHits = steady.reduce((total, event) => total + (event.weight ?? 1) * (event.nourishedShare || 0), 0) / Math.max(1e-9, horizon - 20);
     if (resolved.key === "thunder-magus" && party.thunder) {
-      const stacks = Math.min(10, Math.min(nourishedHits, 1 / party.thunder.intervalSeconds) * 2);
-      for (const event of events) if (event.type === "Lightning") event.damage *= (1 + 0.05 * stacks) * (stacks > 0 ? 1 + party.thunder.percentPerStack * (event.nourishmentStacks || 0) / 100 : 1);
-      partySettled = { magus: "Thunder", numbedStacks: round(stacks), nourishedHitsPerSecond: round(nourishedHits) };
+      // The stacks the dummy holds (F7, user decision 2026-11-30): one stack per infliction (one per 0.2 s, 2 s each), up to 10, as the planner
+      // reads your own Lightning hits filling the store (client 0x141ef1180: a Numbed dummy takes more stacks from each attacker's Lightning hits,
+      // a stack per 10% of Max Life and Energy Shield, and the Magus's Lightning-masked hits are far larger than a player's). G4 had read the
+      // follower's store rule (1 stack with no Lightning hit of yours): ×1/1.37 here, kept as an alternative (open question
+      // thunder-magus-wicked-lightning-mask).
+      // Each stack lasts the keyword's 2 s (field 2006881) × the Magus's Ailment Duration (a summon support's, e.g. Ailment Termination's −30%).
+      const numbedDuration = 2 * ailmentDurationFactor("Numbed");
+      const inflicted = Math.min(10, Math.min(nourishedHits, 1 / party.thunder.intervalSeconds) * numbedDuration);
+      const stacks = inflicted;
+      const shareOf = new Map(skills.map((item) => [item.name, item.lightningShare ?? (item.type === "Lightning" ? 1 : 0)]));
+      // The Magus is the Numbed's caster: its Numbed Effect lines (Assassin's Dirge through Comradeship) scale the keyword's +5% per stack.
+      const numbedPerStack = 0.05 * product(lines.numbedEffect);
+      for (const event of events) {
+        const share = shareOf.get(event.skill) ?? (event.type === "Lightning" ? 1 : 0);
+        if (!(share > 0)) continue;
+        const factor = (1 + numbedPerStack * stacks) * (stacks > 0 ? 1 + party.thunder.percentPerStack * (event.nourishmentStacks || 0) / 100 : 1);
+        event.damage *= 1 + share * (factor - 1);
+      }
+      partySettled = { magus: "Thunder", intervalSeconds: party.thunder.intervalSeconds, numbedDurationSeconds: round(numbedDuration), numbedStacks: round(stacks), numbedPerStackPercent: round(numbedPerStack * 100), inflictedStacks: round(inflicted), storeRule: "one stack per infliction, up to 10 (the Magus's Lightning hits fill the store, as yours do; user decision 2026-11-30)", lightningShare: round(shareOf.get(skills.find((item) => item.role === "basic")?.name) ?? 0), nourishedHitsPerSecond: round(nourishedHits) };
     } else {
       // 1953125 row 10: field 2006884 = 100 on the Erosion Magus, no Nourishment gate: every Erosion hit, Nourished or not.
       for (const event of events) if (event.type === "Erosion") event.damage *= 1.6;
@@ -1369,7 +1476,7 @@ export function calculateMinion({ profile, level = 20, modifierTexts = [], trait
   // The dummy's Frostbite from this Minion's landings (src/minion-frostbite.js): held share, rating and Cold Damage taken over the cycle.
   let frostbiteSummary = null;
   if (frostbiteChances.size) {
-    const hold = minionFrostbiteHold(sdPlan?.chosen ? [] : frostbiteInflictions, { durationSeconds: MINION_FROSTBITE.durationSeconds, steadyFrom, steadyTo });
+    const hold = minionFrostbiteHold(sdPlan?.chosen ? [] : frostbiteInflictions, { durationSeconds: MINION_FROSTBITE.durationSeconds * ailmentDurationFactor("Frostbite"), steadyFrom, steadyTo });
     const steadyLandings = frostbiteInflictions.filter((item) => item.time >= steadyFrom && item.time < steadyTo);
     const weightSum = steadyLandings.reduce((total, item) => total + item.probability, 0);
     const averageStacks = weightSum > 0 ? round(steadyLandings.reduce((total, item) => total + item.probability * item.stacks, 0) / weightSum) : 0;
@@ -1380,12 +1487,16 @@ export function calculateMinion({ profile, level = 20, modifierTexts = [], trait
       reason: hold.inflictionsPerSecond > 0 ? null : `${skillNames.join(" and ")} never land${enhanced && skillNames.includes(enhanced.name) && enhancedShare === 0 ? ` (${enhanced.name} is the Enhanced Skill, at a ${round(magus?.enhancedChancePercent ?? 0)}% Enhanced-skill chance)` : ""}`
     };
   }
-  const steadyDps = events.filter((event) => event.time >= steadyFrom && event.time < steadyTo).reduce((total, event) => total + event.damage, 0) / (steadyTo - steadyFrom);
+  // A strike's steady time is its cast's (G1: castAt), so the strike skill's steady figure is whole casts.
+  const steadyAt = (event) => event.castAt ?? event.time;
+  const steadyDps = events.filter((event) => steadyAt(event) >= steadyFrom && steadyAt(event) < steadyTo).reduce((total, event) => total + event.damage, 0) / (steadyTo - steadyFrom);
   const perSkill = skills.map((item) => {
-    const own = events.filter((event) => event.skill === item.name && event.time >= steadyFrom && event.time < steadyTo);
+    const own = events.filter((event) => event.skill === item.name && steadyAt(event) >= steadyFrom && steadyAt(event) < steadyTo);
     const dps = own.reduce((total, event) => total + event.damage, 0) / (steadyTo - steadyFrom);
-    const uses = own.reduce((total, event) => total + (event.weight ?? 1), 0);
-    return { ...item, perHit: undefined, steadyDps: dps, steadyUsesPerSecond: (item.kind === "persistent" ? own.length : uses) / (steadyTo - steadyFrom), buffedShare: uses ? own.filter((event) => event.buffed).reduce((total, event) => total + (event.weight ?? 1), 0) / uses : 0, inCycle: sdPlan?.chosen ? item.role === "selfDestruct" : item.role === "basic" || item.role === "special" || (item.role === "enhanced" && enhancedShare > 0) || (item.role === "ultimate" && ultimateCasts > 0) };
+    // A strike skill's cast is its first strike's event (G1).
+    const casts = item.strikes ? own.filter((event) => event.strike === 1) : own;
+    const uses = casts.reduce((total, event) => total + (event.weight ?? 1), 0);
+    return { ...item, perHit: undefined, steadyDps: dps, steadyUsesPerSecond: (item.kind === "persistent" ? own.length : uses) / (steadyTo - steadyFrom), buffedShare: uses ? casts.filter((event) => event.buffed).reduce((total, event) => total + (event.weight ?? 1), 0) / uses : 0, inCycle: sdPlan?.chosen ? item.role === "selfDestruct" : item.role === "basic" || item.role === "special" || (item.role === "enhanced" && enhancedShare > 0) || (item.role === "ultimate" && ultimateCasts > 0) };
   });
   // Typed and tag-scoped Minion lines no damage skill of the cycle takes (a Cold line on a Fire Minion, an Area line on a projectile
   // Minion) and Multistrike lines with no Multistrike: listed as inactive with the reason, not as applied (core audit B7).
@@ -1432,7 +1543,7 @@ export function calculateMinion({ profile, level = 20, modifierTexts = [], trait
       mode: traitMode, autoTrait: nourish.autoTrait, activeAsTrait: nourish.activeAsTrait, traitCastSeconds: traitCasts.filter((at) => at < timelineSeconds),
       stacksPerTraitCast: nourishGain, traitCooldownSeconds: traitCooldown, effectPercent: nourish.effectPercent, effectivePercent: nourishEffect, durationSeconds: nourish.durationSeconds, maxStacks: nourishCap,
       loseChancePercent: nourish.loseChancePercent, losePerStackPercent: nourish.losePerStackPercent, noLossNoBonus: nourish.noLossNoBonus, empowerSharePercent: nourish.empowerSharePercent,
-      steadyAverageStacks: uses, steadyFactor: bare ? lifted / bare : 1,
+      steadyAverageStacks: uses, steadyFactor: bare ? lifted / bare : 1, lossRoll,
       fullBloom: nourish.fullBloom ? { ...nourish.fullBloom, entries: fullBloomEntries } : null, windrider: windrider ? { ...windrider } : null, effectFactor: nourishEffectFactor, lossReductionPercent: lossReduction, troop: Boolean(troopNourish),
       sources: nourish.sources
     };
@@ -1472,10 +1583,11 @@ export function calculateMinion({ profile, level = 20, modifierTexts = [], trait
     // Hero trait audit B6 (src/moto-iris-traits.js): what the Moto / Iris inputs did on this Minion (the module badges read it).
     heroTraits: heroTraits ? {
       ...heroTraitState, overload: Boolean(heroTraits.overload), ultimate: ultimatePlan ? { ...ultimatePlan, name: ultimate.name, casts: round(ultimateCasts) } : null,
-      selfDestruct: sdPlan ? { chosen: sdPlan.chosen, rate: sdPlan.rate, perExplosion: sdPlan.perExplosion, loopDps: sdPlan.loopDps, ownDps: sdPlan.ownDps, perCast: sdPlan.perCast, fillPerCast: sdPlan.fillPerCast, chargeUseSeconds: sdPlan.chargeUseSeconds, maxAlive: sdPlan.maxAlive, castsPerSecond: sdPlan.castsPerSecond, castInterval: sdPlan.castInterval, ownRate: sdPlan.ownRate, fuel: sdPlan.fuel, ignoresCooldown: sdPlan.ignoresCooldown, capped: sdPlan.capped, life: sdPlan.life, partStacks: sdPlan.partStacks, guerillaStacks: sdPlan.guerillaStacks, partsPerSecond: sdPlan.partsPerSecond, startsPerSecond: sdPlan.startsPerSecond, heroicPercent: sdPlan.heroicPercent, troopLife: sdPlan.troopLife, troopLifeText: sdPlan.troopLifeText, troopShield: sdPlan.troopShield, essentialIncreased: sdPlan.essentialIncreased, essentialAdditional: (sdPlan.raw.extraAdditional || []).filter((line) => /^Essential Speed/.test(line.source)).length } : null,
+      selfDestruct: sdPlan ? { chosen: sdPlan.chosen, rate: sdPlan.rate, perExplosion: sdPlan.perExplosion, loopDps: sdPlan.loopDps, ownDps: sdPlan.ownDps, perCast: sdPlan.perCast, fillPerCast: sdPlan.fillPerCast, chargeUseSeconds: sdPlan.chargeUseSeconds, maxAlive: sdPlan.maxAlive, castsPerSecond: sdPlan.castsPerSecond, castInterval: sdPlan.castInterval, ownRate: sdPlan.ownRate, fuel: sdPlan.fuel, ignoresCooldown: sdPlan.ignoresCooldown, capped: sdPlan.capped, life: sdPlan.life, partStacks: sdPlan.partStacks, guerillaStacks: sdPlan.guerillaStacks, partsPerSecond: sdPlan.partsPerSecond, startsPerSecond: sdPlan.startsPerSecond, heroicPercent: sdPlan.heroicPercent, troopLife: sdPlan.troopLife, troopLifeText: sdPlan.troopLifeText, troopShield: sdPlan.troopShield, ...(sdPlan.lifeAsShield.length ? { lifeAsShield: sdPlan.lifeAsShield.map((line) => ({ source: line.source, text: line.text, value: line.value })) } : {}), essentialIncreased: sdPlan.essentialIncreased, essentialAdditional: (sdPlan.raw.extraAdditional || []).filter((line) => /^Essential Speed/.test(line.source)).length } : null,
       party: partySettled, partyFire: Boolean(partyFire), partyRock: Boolean(partyRock), fullBloom: fullBloomOn ? { entries: fullBloomEntries.length, shareActive: fullBloomShare(basic || ultimate) !== 1 } : null, windrider: Boolean(windrider),
       nourishEffectFactor, troopNourish: Boolean(troopNourish && nourish), lossReduction, overloadCycle, breezeRamp: Boolean(breezeRamp)
     } : null,
+    ...(lines.ailmentDuration.length ? { ailmentDurationFactors: Object.fromEntries(["Ignite", "Trauma", "Wilt", "Numbed", "Frostbite"].map((name) => [name, ailmentDurationFactor(name)])) } : {}),
     sources: { base: "src/minion-base-damage.js (reference data Minion table; in-game module tooltips)", rows: "src/data/skills/minion-skill-damage-ss13.generated.js (config_skill_damage)", timing: "src/data/skills/skill-timing-ss13.generated.js (SkillEditor Split)" }
   };
 }

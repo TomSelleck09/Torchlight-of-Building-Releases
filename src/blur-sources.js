@@ -3,7 +3,9 @@ import { allSkillEffectsSs13 } from "./data/skills/all-skill-effects-ss13.genera
 import { withoutSlateCoreName } from "./granted-core-lines.js";
 import { slateTalentLines } from "./nether-king-authority.js";
 
-export const FIXED_BLUR_RATING = /^Has (\d+(?:\.\d+)?) points? (?:\(s\) )?of fixed Blur Rating$/i;
+// The game's own record wording is "Has $P1$ point(s) of fixed Blur Rating" (473158944, node 639 on fight resource 2; Ethereal Prism:
+// Phantasmagoria's legendary), the catalog's Dirge copy "points of": both spellings, and the older "point (s)" (build-12t review F1, 2026-11-30).
+export const FIXED_BLUR_RATING = /^Has (\d+(?:\.\d+)?) point(?:s|\(s\)| \(s\))? of fixed Blur Rating$/i;
 
 export function parseBlurSource(text, source, { slot, hasReaping = false, inflictsWilt = true } = {}) {
   const line = String(text).trim();
@@ -32,7 +34,9 @@ export function parseBlurSource(text, source, { slot, hasReaping = false, inflic
   return { source, text: line, trigger, available: trigger !== "Reaping" || hasReaping, reason: trigger === "Reaping" && !hasReaping ? "No active Reaping source" : "Conditional uptime assumed when Blur is enabled" };
 }
 
-export function collectBlurSources({ equipment, talents = [], slates = [], setups = [], activeNames = new Set(), hasReaping = false, inflictsWilt = true } = {}) {
+// `prismLines`: the active Ethereal Prism lines (modifierTexts origin "prism", src/modifier-texts.js: node affixes in force, the "When
+// activating 2 Legendary Medium Talent within the area," lead dropped once met), so Phantasmagoria's fixed Blur Rating is a Blur source.
+export function collectBlurSources({ equipment, talents = [], slates = [], setups = [], activeNames = new Set(), hasReaping = false, inflictsWilt = true, prismLines = [] } = {}) {
   const result = [];
   const add = (text, source, slot) => {
     for (const line of String(text || "").split(/\s*\|\s*|\n/)) {
@@ -44,5 +48,6 @@ export function collectBlurSources({ equipment, talents = [], slates = [], setup
   for (const panel of talents) for (const node of panel.allocatedNodes || []) if (node.rank > 0 && !node.replacedBy && (node.inverseEffectMultiplier ?? 1) > 0) add(node.description, `${panel.name} · talent (${node.coordinate})`);
   for (const slate of slates) for (const text of slateTalentLines(slate)) add(withoutSlateCoreName(text), slate.name);
   for (const setup of setups) if (setup.enabled && activeNames.has(setup.name)) for (const text of allSkillEffectsSs13[setup.name] || []) add(text, `Skill: ${setup.name}`);
+  for (const line of prismLines) if ((line.multiplier ?? 1) > 0) add(line.text, line.source);
   return result;
 }

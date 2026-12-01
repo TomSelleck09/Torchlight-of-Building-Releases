@@ -91,13 +91,23 @@ const SPIRIT_MAGI = [
   magus("thunder-magus", "Thunder Magus", "Summon Thunder Magus", "attack-speed", conv("Physical", "Lightning", "Summon Thunder Magus: Converts 100% of Spirit Magi's Physical Damage to Lightning Damage"), [
     skill("Lightning Star", "basic", magusTiming("Lightning Star", 0.8, "attack-speed")),
     skill("Thunderlight Arrow", "enhanced", { ...ENHANCED_NOTE("Thunderlight Arrow", "; at Stage 3+ its extra projectile can hit the same enemy with a 70% Shotgun falloff, the share lost, so the second keeps 30% (1.3 hits; client repeat multiplier, user decision 2026-11-05) and adds +5% additional damage"), ...magusTiming("Thunderlight Arrow", 0.8, "attack-speed"), stageBonus: (stage) => stage >= 3 ? { additionalPercent: 5, hitsPerUse: 1 + 0.3, text: "+1 Base Projectile Quantity at Stage 3 or higher: +5% additional damage per +1 Projectile Quantity, and the projectiles can hit the same enemy (70% Shotgun falloff, the share lost: the second keeps 30% → 1.3 hits per cast)" } : null }),
-    // Chain of Lightning (2026-10-21, user decision to model it): the game gives the Empower a damage row (config_skill_damage
-    // group 703, Physical → Lightning by the summon, 126% at Lv.20; tooltip line skill_des|des_config|19142 "Chain of Lightning:
-    // Deals … Damage equal to X of Base Damage"; stone 1916: Minion Skill, Empower, Chain). reference data's card omits it. No text gives
-    // its cadence: one Chain of Lightning hit per cast is read, landing on cast like Frost Release's own hit (provisional; open
-    // question "thunder-magus-chain-of-lightning").
-    skill("Thundercloud Surge", "special", { ...EMPOWER_NOTE("Thundercloud Surge", "+35% additional Attack Speed; +25% additional damage at Stage 4 or higher; one Chain of Lightning hit per cast (game row 703; cadence provisional)"), ...magusTiming("Thundercloud Surge", 0.6, "attack-speed", EMPOWER_COOLDOWN), selfBuff: (stage) => ({ attackSpeedAdditionalPercent: 35, additionalPercent: stage >= 4 ? 25 : 0, durationSeconds: 6, source: "Thundercloud Surge: +35% additional Attack Speed while the skill lasts (6 s); at Stage 4 or higher +25% additional damage" }) }),
-    skill("Lightning Surge", "ultimate", { ...ULTIMATE_NOTE("Lightning Surge"), ...magusTiming("Lightning Surge", 1.5, "attack-speed") })
+    // Thundercloud Surge deals no damage (user decision 2026-11-30, after a Google AI Mode answer that agrees with the game files; closes C-M2,
+    // research/minions-chunk10-2026-11-01.md): its Split 186574 deals nothing and buff 10540 holds only Attack Speed and the Stage 4 damage.
+    // The game's Chain of Lightning row (config_skill_damage group 703, stone 1916) is cast only by affix 620716 ("chance to trigger Combo
+    // Lightning when other skills hit the enemy while the skill lasts"), which no record holds, so nothing casts it. `noDamageRow` keeps the
+    // cast and its Euphoria buff and drops the row (as Gold Rush and Withering Payback, which have none). From 2026-10-21 to 2026-11-30 one
+    // Chain of Lightning hit per cast was read (the user's decision then).
+    skill("Thundercloud Surge", "special", { ...EMPOWER_NOTE("Thundercloud Surge", "+35% additional Attack Speed; +25% additional damage at Stage 4 or higher; deals no damage (Split 186574; the Chain of Lightning row 703 is cast by nothing)"), noDamageRow: true, buffOnly: true, ...magusTiming("Thundercloud Surge", 0.6, "attack-speed", EMPOWER_COOLDOWN), selfBuff: (stage) => ({ attackSpeedAdditionalPercent: 35, additionalPercent: stage >= 4 ? 25 : 0, additionalFixed: true, durationSeconds: 6, source: "Thundercloud Surge: +35% additional Attack Speed while the skill lasts (6 s); at Stage 4 or higher +25% additional damage" }) }),
+    // Lightning Surge's strikes (G1 2026-11-30, user decision; research/build-22t-iris-thunder-magus-audit-2026-11-30.md): Split 424628's bolt
+    // (struct 930564, 1300 units/s decelerating to a stop after 1 s) lives 2 s (overrideAliveTime) and its listener "execute on shot every x
+    // seconds while shot is alive" casts a Chain of Lightning (struct 441438, row 704) every 0.25 s + field 2600172 (Agility (Noble), record
+    // 243537712). Each chain lands once on the lone dummy (hit rule bHitParent 1, no falloff table; a chain returns to an enemy it hit only after
+    // 2 jumps to others: no bounce-back, user-approved answer 2026-11-30), so a cast deals floor(life ÷ interval) strikes, the first one interval
+    // after the bolt leaves (the cast's end). Continuation's "+X% Projectile Flight Duration" (record 927610112, field 2006128) lengthens the
+    // life (inferred: the field is not in the Split; the user-approved answer says it adds pulses). The bolt is read as staying in the chain's
+    // 12 m of the dummy (best case). Provisional: open question thunder-magus-surge-strikes.
+    skill("Lightning Surge", "ultimate", { ...text(`${ULTIMATE_NOTE("Lightning Surge").note}; Split 424628: the bolt lives 2 s × (1 + Projectile Flight Duration) and casts a Chain of Lightning (row 704) every 0.25 s + the Strike Interval lines, one hit each on the dummy (open question thunder-magus-surge-strikes)`), ...magusTiming("Lightning Surge", 1.5, "attack-speed"),
+      strikes: { split: 424628, lifeSeconds: 2, intervalSeconds: 0.25, intervalField: 2600172, durationField: 2006128 } })
   ]),
   magus("rock-magus", "Rock Magus", "Summon Rock Magus", "attack-speed", null, [
     skill("Shattered Stone", "basic", magusTiming("Shattered Stone", 0.8, "attack-speed")),
@@ -192,7 +202,8 @@ const DEFINITIONS = [
 
 function buildProfile(definition) {
   const skills = definition.skills.map((entry) => {
-    const row = minionSkillDamageSs13[entry.name] || null;
+    // `noDamageRow`: a skill whose Split deals nothing although config_skill_damage holds a row under its name (Thundercloud Surge).
+    const row = entry.noDamageRow ? null : minionSkillDamageSs13[entry.name] || null;
     const timing = skillTimingSs13[entry.name] || null;
     // The stone's Split (chunk 10). `cycle` holds a cadence the tree sets from elsewhere (Grim Phantom's cannon).
     const useTiming = timing?.stoneId ? { useTime: timing.useTime, speedType: timing.speedType, cooldown: entry.cycle?.cooldownSeconds ?? timing.cooldown ?? 0, fixedTime: timing.fixedTime || 0, source: `SkillEditor Split ${timing.splitId} (stone ${timing.stoneId})` } : entry.timingFallback || null;

@@ -1,9 +1,10 @@
 import { statSheetModel } from "./stat-sheet.js";
 import { statSheetPanelModel } from "./stat-sheet-panel.js";
-import { toggleNumberMarkup } from "./dummy-recount-panel.js";
+import { formatShortNumber, toggleNumberMarkup } from "./dummy-recount-panel.js";
 import { summarizeRecount } from "./dummy-recount.js";
 import { ALL_SKILLS, skillDamageWindows } from "./sidebar-skill-damage.js";
 import { displayGameText, t } from "./i18n.js";
+import { damageLimitAriaSummary, damageLimitRows, damageLimitTooltipHtml } from "./damage-limit-tooltip.js";
 
 export { ALL_SKILLS };
 
@@ -68,6 +69,8 @@ export function statsSidebarModel(planner, selectedKey, resources, format) {
   if (all.selected || !model.skill) return { ...view, options: [all, ...options], skillName: model.skill?.name || "", allSkills: true };
   // One skill: its own rows. Wholly its own build (every row with damage is this skill's) keeps the build's figures unsummed.
   const own = skillDamageWindows(planner, model.skill.setupKey, SIDEBAR_RECOUNT_SECONDS);
+  // The damage limit counts all your damage: its hover keeps the build's totals ("All skills"), whichever skill is picked.
+  const damageLimit = planner.dummyRecount?.damageLimit ? sidebarTotalsModel(planner, statSheetModel(planner, undefined, resources), format).damageLimit : null;
   const beamSetup = model.skill.name === "Scorching Beam";
   const figure = (key, attributed) => {
     if (!own.modeled) return 0;
@@ -78,7 +81,7 @@ export function statsSidebarModel(planner, selectedKey, resources, format) {
   };
   const damage = view.damage.map((item) => ({ ...item, value: figure(item.key, { sustained: own.sustained, five: own.five, twenty: own.twenty, recount: own.recount }[item.key]),
     note: item.note.replace(/^Total modeled DPS: steady state, every source/, `${model.skill.name}'s own DPS: steady state, its hits, own DoT, the ailments it inflicts and the Reaps settling them`).replace(/^Average DPS/, `${model.skill.name}'s average DPS`) }));
-  return { ...view, options: [all, ...options], damage, modeled: own.modeled, notModeled: own.modeled ? "" : `Damage not modeled for ${model.skill.name}`, allSkills: false };
+  return { ...view, options: [all, ...options], damage, damageLimit, modeled: own.modeled, notModeled: own.modeled ? "" : `Damage not modeled for ${model.skill.name}`, allSkills: false };
 }
 
 function sidebarTotalsModel(planner, model, format) {
@@ -99,6 +102,9 @@ function sidebarTotalsModel(planner, model, format) {
     { key: "recount", label: `${SIDEBAR_RECOUNT_SECONDS} s recount`, value: value(recount), note: `Average DPS over ${SIDEBAR_RECOUNT_SECONDS} seconds of the dummy recount timeline` }
   ];
   const notModeled = !modeled && model.skill?.name ? `Damage not modeled for ${model.skill.name}` : "";
+  // The game's damage limit beside the build's figures (user decision 2026-12-01): the rows stay uncapped; the hover shows what the dummy
+  // takes under 3 T per 0.2 s (src/damage-limit-tooltip.js). Always the build's totals, also when one skill is picked: the limit counts all.
+  const damageLimit = modeled ? damageLimitRows(planner.dummyRecount?.damageLimit, damage) : null;
   const offence = pickRows(tabRows(panel, "offense").concat(tabRows(panel, "utility")), OFFENCE_ROWS).map(combinedSpeedRow);
   const defence = pickRows(tabRows(panel, "defense"), DEFENCE_ROWS);
   const resistances = ELEMENTS.map((element) => {
@@ -107,7 +113,7 @@ function sidebarTotalsModel(planner, model, format) {
   });
   return {
     skillName: model.skill?.name || "",
-    modeled, notModeled, damage, offence, defence, resistances,
+    modeled, notModeled, damage, offence, defence, resistances, damageLimit,
     assumptions: (planner.assumptions || []).length,
     warnings: (planner.warnings || []).length
   };
@@ -132,6 +138,16 @@ export function sidebarSkillPickerMarkup(view, escapeHtml, icon = () => "") {
   const body = (option) => `${option.all ? (option.iconName ? icon(option.iconName) : '<span class="sidebar-skill-icon sidebar-skill-all" aria-hidden="true">Σ</span>') : icon(option.name)}<span class="sidebar-skill-text"><strong>${escapeHtml(option.all ? t(option.name) : displayGameText("skill", option.name))}</strong><small>${levelText(option)}</small></span>`;
   const options = view.options.map((option, index) => `<li role="option" id="sidebar-skill-option-${index}" class="sidebar-skill-option${option.selected ? " selected" : ""}" data-sidebar-skill-value="${escapeHtml(option.value)}" aria-selected="${option.selected ? "true" : "false"}">${body(option)}</li>`).join("");
   return frame(`<button type="button" id="sidebar-skill" class="sidebar-skill-button" aria-haspopup="listbox" aria-expanded="false" aria-controls="sidebar-skill-list" aria-labelledby="sidebar-skill-label sidebar-skill-button-text" data-sidebar-skill-toggle><span id="sidebar-skill-button-text" class="sidebar-skill-current">${body(selected)}</span><b class="sidebar-skill-caret" aria-hidden="true">▾</b></button><ul id="sidebar-skill-list" class="sidebar-skill-list" role="listbox" tabindex="-1" aria-labelledby="sidebar-skill-label" hidden>${options}</ul>`);
+}
+
+/**
+ * The damage rows' hover (#planner-tooltip, src/app.js): the damage limit's table over the build's totals, with each row's own note kept.
+ * Empty when the build has no limit figures (no modeled damage or no engine timeline).
+ */
+export function sidebarDamageLimitHtml(view) {
+  if (!view?.damageLimit) return "";
+  const notes = (view.damage || []).map((item) => ({ label: item.key === "recount" ? t("{seconds} s recount", { seconds: SIDEBAR_RECOUNT_SECONDS }) : t(item.label), note: item.note || "" }));
+  return damageLimitTooltipHtml(view.damageLimit, { notes, recountSeconds: SIDEBAR_RECOUNT_SECONDS, wholeBuild: view.allSkills === false });
 }
 
 /** Sidebar markup (the existing stat-sheet, recount and stat-section classes). */
@@ -164,7 +180,14 @@ export function statsSidebarMarkup(view, format, escapeHtml, icon) {
   // Offence / Defence headings: the Damage panel heading-tab style, no row count (user request 2026-10-29).
   // The section key (its data attribute and the closed-section memory) stays English; the heading is shown in the language.
   const section = (key, body, title = t(key)) => `<details class="stat-section" open data-sidebar-section="${escapeHtml(key.toLowerCase())}"><summary class="sidebar-section-head"><span class="sidebar-section-tab">${escapeHtml(title)}</span></summary><div class="stat-section-body">${body}</div></details>`;
-  const damageRow = (item, hero) => `<div class="dummy-recount-row${hero ? " dummy-recount-hero" : ""}" title="${escapeHtml(item.note)}"><span class="dummy-recount-label">${escapeHtml(item.key === "recount" ? t("{seconds} s recount", { seconds: SIDEBAR_RECOUNT_SECONDS }) : t(item.label))}</span>${Number.isFinite(item.value) ? toggleNumberMarkup(`sidebar:${item.key}`, item.value, { className: "dummy-recount-value" }) : '<strong class="dummy-recount-value">—</strong>'}</div>`;
+  // With the damage limit's figures each row opens the one damage-limit tooltip on hover or focus (it keeps the row's note); else the note
+  // stays the row's native title.
+  const limitSummary = damageLimitAriaSummary(view.damageLimit);
+  const rowLabel = (item) => (item.key === "recount" ? t("{seconds} s recount", { seconds: SIDEBAR_RECOUNT_SECONDS }) : t(item.label));
+  const rowHover = (item) => view.damageLimit
+    ? ` data-damage-limit="${escapeHtml(item.key)}" tabindex="0" aria-describedby="planner-tooltip" aria-label="${escapeHtml(`${rowLabel(item)}: ${Number.isFinite(item.value) ? formatShortNumber(item.value) : "—"}. ${limitSummary}`)}"`
+    : ` title="${escapeHtml(item.note)}"`;
+  const damageRow = (item, hero) => `<div class="dummy-recount-row${hero ? " dummy-recount-hero" : ""}"${rowHover(item)}><span class="dummy-recount-label">${escapeHtml(rowLabel(item))}</span>${Number.isFinite(item.value) ? toggleNumberMarkup(`sidebar:${item.key}`, item.value, { className: "dummy-recount-value" }) : '<strong class="dummy-recount-value">—</strong>'}</div>`;
   const [hero, ...rest] = view.damage;
   const headingNote = view.notModeled ? ` title="${escapeHtml(view.notModeled)}"` : "";
   const damage = `<section class="dummy-recount-panel" aria-label="${t("Estimated damage")}"><header class="dummy-recount-head"><span class="dummy-recount-tab"${headingNote}>${t("Estimated damage (Level 85)")}</span></header><div class="dummy-recount-body">${damageRow(hero, true)}<div class="dummy-recount-pair sidebar-recount-trio">${rest.map((item) => damageRow(item, false)).join("")}</div></div></section>`;

@@ -4,7 +4,7 @@ const gameName = (kind, text) => escapeHtml(displayGameText(kind, text));
 const gameLineHtml = (kind, text) => escapeHtml(displayGameLine(kind, text));
 import { tartarusSkillTiming } from "./data/followers/tartarus-skill-timing.generated.js";
 import { coverageBadge } from "./calculation-coverage.js";
-import { combineStatuses, neutralStatuses, plannerEngines, refineCoverage } from "./line-coverage.js";
+import { inForceStatus, plannerEngines, refineCoverage } from "./line-coverage.js";
 import {
   followers, followerRarities, followerById, followerRarityById, followerSelection, followerSkillSlots, followerSkillSlotQuantity,
   tartarusSkillByName, tartarusKeyword, normalizeFollowerState,
@@ -107,8 +107,7 @@ export function followerAffixLineCoverage(text, { skill, affix, planner = null }
 // base rows (src/calculation-coverage.js joinedLineStatus): In calc when a line is In calc and every line is In calc, Inactive or neutral;
 // otherwise the usual combine (an In calc line beside a Not modeled one stays Partly modeled). The Inactive lines keep their reasons.
 export function followerBadgeStatus(statuses) {
-  const list = statuses.filter(Boolean);
-  return list.includes("In calc") && list.every((status) => status === "In calc" || status === "Inactive" || neutralStatuses.has(status)) ? "In calc" : combineStatuses(list);
+  return inForceStatus(statuses);
 }
 
 /** A follower skill's badge with the planner's reading of each line (its own and its support affixes'): { status, reason }. */

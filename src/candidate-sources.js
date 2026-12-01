@@ -1,6 +1,6 @@
 import { normalizePercentageText } from "./percentage-text.js";
 import { matchTalentTextClause } from "./talent-text-effects.js";
-import { copiedSlateAffixes, isCopySlate, isOverlaySlate, netherKingFilledBrands, slateCells, SLATE_BOARD_CELLS } from "./slate-board.js";
+import { copiedSlateAffixes, isCopySlate, netherKingFilledBrands, slateCells, SLATE_BOARD_CELLS } from "./slate-board.js";
 import { modeledCoreTalents, noDamageCoreTalents, conditionalTextCoreTalents } from "./core-talent-model.js";
 import { inverseImageEffectMultiplier, inverseImageTalentNodes, prismReplacesCore, prismCoreRule } from "./prism-crafting.js";
 import { reflectedClauseScale } from "./inverse-image-values.js";
@@ -184,7 +184,7 @@ function resolveNetherKingAuthority(effective, placements, multipliers) {
   if (type === "Contamination" && active) {
     const diagonal = hasDiagonalProjection(ownLines);
     const targets = touchingSlateIds(nether, others, placements, { diagonal });
-    const covered = new Set(effective.filter((item) => !isOverlaySlate(item)).flatMap((item) => slateCells(item, placements[item.id]).map((cell) => `${cell.column},${cell.row}`)));
+    const covered = new Set(effective.flatMap((item) => slateCells(item, placements[item.id]).map((cell) => `${cell.column},${cell.row}`)));
     const statueHasEmptySlot = [...SLATE_BOARD_CELLS].some((cell) => !covered.has(cell));
     // The Brand talents as written (no Judgment can be active beside a Contamination: one Nether King's Divinity at a time).
     const brands = (nether.affixGroups?.brand ? nether.affixGroups.brand : nether.brands || []).filter(Boolean);

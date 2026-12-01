@@ -100,7 +100,10 @@ export function calculateReaping(input) {
   const successfulApplicationsPerSecond = finite(input.successfulApplicationsPerSecond ?? 0, "successful applications per second");
   const trigger = input.trigger || "full Affliction";
   if ([dotDps, baseDuration, baseRecovery, afflictionPerSecond, successfulApplicationsPerSecond].some((value) => value < 0)) throw new RangeError("Reaping inputs cannot be negative");
-  const effectiveDuration = baseDuration * (1 + durationBonus / 100);
+  // `additionalDurationFactor` (optional, default 1): the additional Reaping Duration terms (Vile's per-ailment-type writes, record 8931637), each
+  // its own factor on the duration (per-path badge check F4, 2026-11-30).
+  const additionalDurationFactor = finite(input.additionalDurationFactor ?? 1, "additional Reaping duration factor");
+  const effectiveDuration = baseDuration * (1 + durationBonus / 100) * additionalDurationFactor;
   const frameSnap = Boolean(input.frameSnap);
   const recoverySeconds = snapToFrames(baseRecovery / ((1 + recoverySpeed / 100) * additionalRecoveryFactor), frameSnap);
   const roundTime = (value) => frameSnap ? value : round(value);

@@ -23,6 +23,7 @@
 //   target-state conditional lines (Cursed, Numbed, Frozen, ailment types, one enemy) → as settled for the player's skills.
 // Minion ailments, damage over time, conversions, triggers and the player-state conditions stay Not modeled with their reason.
 import { MINION_PROFILES } from "./minion-profiles.js";
+import { enemyBuffSet } from "./unit-buff-set.js";
 
 export const SUMMON_SUPPORT_QUESTION = "summon-support-minion-tags";
 const NOTE = `provisional, open question ${SUMMON_SUPPORT_QUESTION}`;
@@ -118,6 +119,13 @@ export function summonSupportReading(clause, ctx = {}) {
       return calc("the Minion skills deal Fire, Cold and Lightning; their Elemental damage", [{ kind: "additional", value: clause.value, type: "Elemental" }]);
     }
     case "conditionalAdditional": {
+      // Weakness Infiltration (record 326961760: trigger 1000031 on this skill, a buff on the target lifting the holder's Infiltration Effect
+      // taken): a debuff the summon's support inflicts through its Minion skills' damage, read as Target Projection's Enhanced Mark (inferred:
+      // open question summon-support-target-debuff); its lines are the planner's (src/support-chunk8.js chunk8EnemyLines).
+      if (clause.condition === "infiltrationTaken") {
+        if (clause.active === false) return out("Inactive", clause.conditionText || "condition not held");
+        return { status: "Provisional", reason: `+${clause.value}% Infiltration Effect taken by the dummy, held by the Minions' damage (${rows.map((row) => row.name).join(", ")}): it lifts every Infiltration held on the dummy (a debuff the summon's support inflicts through its Minion skills; open questions summon-support-target-debuff, summon-support-minion-tags)`, consumers: ["planner"], lines: [] };
+      }
       if (clause.census || !TARGET_CONDITIONS.has(clause.condition)) return out("Not modeled", "the condition reads the state of the skill's user; on a summon the Minion uses the skill, and its state is not modeled");
       if (clause.active == null) return out("Provisional", clause.conditionText || "condition not resolved (no planner state)");
       if (!clause.active || !clause.appliedValue) return out("Inactive", clause.conditionText || "condition not held");
@@ -131,6 +139,19 @@ export function summonSupportReading(clause, ctx = {}) {
       return (ctx.tags || new Set()).has(type[0]?.toUpperCase() + type.slice(1).toLowerCase())
         ? out("In calc", `enemy ailment types (src/enemy-ailments.js): the summon carries the ${clause.hitType} tag, so it counts as a skill that deals Hit ${clause.hitType} Damage`, [])
         : out("Inactive", `the summon carries no ${clause.hitType} tag (src/enemy-ailments.js reads the summon's tags, added flat lines and conversions)`);
+    }
+    // A summon support's Ailment Duration (Ailment Termination, record 4974517: node 101, attr 3601 mod 3 on "this skill" 5000002; the
+    // Ignite-only additional row 358958720): the ailment path's duration is the type's base field × the attacker's attr 3601 × the target's
+    // 3602 (chunk 0 §13.1), and the Minion that casts the inheriting skill is the attacker. It scales the duration of the ailments the summon's
+    // Minions inflict where the Minion model holds them by duration (Nature's Party's Numbed, the Frost Magus's Frostbite, the Minion-inflicted
+    // ailment types; src/minion-damage-model.js, src/minion-ailment-types.js). Provisional, open question summon-support-ailment-duration.
+    case "chunk8Duration": {
+      const line = { kind: "ailmentDuration", value: clause.value, additional: Boolean(clause.additional), ailment: clause.ailment || "all" };
+      const names = line.ailment === "ignite" ? ["Ignite"] : ["Ignite", "Trauma", "Wilt", "Numbed", "Frostbite"];
+      const set = ctx.conditions ? enemyBuffSet(ctx.conditions) : null;
+      const held = set ? names.filter((name) => set.holds(name, { by: "minion" })) : null;
+      if (held && !held.length) return out("Inactive", `your Minions hold no ${line.ailment === "ignite" ? "Ignite" : "ailment"} on the dummy whose duration this scales`);
+      return { status: "Provisional", reason: `the duration of the ailments the summon's Minions inflict${held ? ` (${held.join(", ")} on the dummy)` : ""}: base duration × (1 + Σ increased) × Π additional Ailment Duration (attr 3601 on the Minion that casts the inheriting skill; src/minion-damage-model.js; provisional, open question summon-support-ailment-duration)`, consumers: ["minion"], lines: [line] };
     }
     case "affliction":
       if (clause.kind === "recentDamage") return out("In calc", `+${clause.value} Affliction per second while the summon's Minions deal damage to the dummy (src/planner.js: a modeled damage source of the setup; joins the build's Affliction per second)`);
@@ -186,6 +207,9 @@ export function summonSupportReading(clause, ctx = {}) {
     case "triggerDetail":
       return out("No DPS effect", "describes the line it belongs to");
     default:
+      // "+N Jumps" (field 2006111): a Minion chain's bounces go to other enemies; on the lone dummy a chain returns to an enemy it hit only after
+      // two jumps to others (no bounce-back; user-approved answer 2026-11-30, G1 of research/build-22t-iris-thunder-magus-audit-2026-11-30.md).
+      if (/^[+-]?\d+ Jumps for the supported skill$/i.test(String(clause.text ?? "").trim())) return out("Not on dummy", "a chain's extra jumps go to other enemies; on the lone dummy a chain does not return to the enemy it hit (no bounce-back: it may return only after two jumps to others; user-approved answer 2026-11-30)");
       return out("Not modeled", `"${clause.family}" lines of a support on a summon are not read on its Minion skills`);
   }
 }
