@@ -44,7 +44,7 @@ export function minionPathModel(minion, { format: rawFormat, recountDps = null }
     final: { label: `${minion.name} DPS to the Lv.85 dummy`, raw: minion.combat.dps, unit: "DPS", chainLabel: "Minion DPS" },
     windows: [
       { label: "5 s window", value: `${format(minion.combat.fiveSecondAverageDps)} DPS`, note: "hits of the cycle from the summon cast" },
-      recountDps != null ? { label: "10 s recount", value: `${format(recountDps)} DPS`, note: "the stat sheet's dummy figure", emphasis: true } : null,
+      recountDps != null ? { label: "60 s recount", value: `${format(recountDps)} DPS`, note: "the stat sheet's dummy figure", emphasis: true } : null,
       { label: "20 s window", value: `${format(minion.combat.twentySecondAverageDps)} DPS`, note: "hits of the cycle from the summon cast" },
       { label: "Town panel", value: "0", note: minion.town.note }
     ],

@@ -81,6 +81,23 @@ export function damageLimitSummary(timeline, { sustainedDps = null } = {}) {
   };
 }
 
+/**
+ * The 60 s recount's best 5 s and last 5 s, uncapped and under the limit, for the sidebar's Highest 5 s / Last 5 s rows. Computed for the
+ * view only (not part of planner.dummyRecount.damageLimit), the way `recount60` is: the same window chain, then the recount summary of the
+ * clipped series over the same span. Null without a timeline.
+ * @param {object} timeline the engine's timeline (stepSeconds, total, firstDamageSeconds, options)
+ * @param {number} [span] the recount span in seconds
+ */
+export function recountWindowLimit(timeline, span = RECOUNT_SECONDS) {
+  const total = timeline?.total;
+  if (!total?.length || !(timeline.stepSeconds > 0)) return null;
+  const { capped } = clipDamageWindows(total);
+  const bare = { ...timeline, bySource: {} };
+  const uncapped = summarizeRecount(bare, { span });
+  const clipped = summarizeRecount({ ...bare, total: capped }, { span });
+  return { highest5s: pair(uncapped.highest5sDps, clipped.highest5sDps), last5s: pair(uncapped.last5sDps, clipped.last5sDps) };
+}
+
 /** The sustained figure after the limit: theoretical × the loop's capped ratio, at most the limit's 15 T per second (note §5.5). */
 export function cappedSustainedDps(theoretical, factor = 1) {
   if (!Number.isFinite(theoretical)) return theoretical;

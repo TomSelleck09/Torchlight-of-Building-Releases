@@ -120,7 +120,7 @@ export function hitPathModel(planner, { format: rawFormat, recountDps = null }) 
     final: targetCycle ? { label: "Hit DPS to the Lv.85 dummy (after armour and Fire Resistance)", raw: targetCycle.averageDps, unit: "DPS", chainLabel: "Target hit DPS" } : { label: "Modeled beam and explosion hit DPS before the target", raw: cycle.expectedDps, unit: "DPS", chainLabel: "Source hit DPS" },
     windows: [
       { label: "Before target", value: `${format(cycle.expectedDps)} DPS`, note: "source hit DPS at the 30% Fire Resistance dummy (49% coefficient)" },
-      recountDps != null ? { label: "10 s recount", value: `${format(recountDps)} DPS`, note: "beam hits on the stat sheet", emphasis: true } : null,
+      recountDps != null ? { label: "60 s recount", value: `${format(recountDps)} DPS`, note: "beam hits on the stat sheet", emphasis: true } : null,
       targetCycle ? { label: "5 s after target", value: `${format(targetCycle.totalDamage)} damage`, note: `${targetCycle.seconds} s of beam and explosion hits` } : null,
       { label: "Target hit DPS", value: `${format(planner.directHit.toTarget)} DPS`, note: "steady hits after resistance" }
     ],
@@ -180,7 +180,7 @@ export function ignitePathModel(theoretical, planner, { format: rawFormat, recou
     final: { label: `Scorching Beam · sustained ${scorch ? "Scorch" : "Ignite"} DPS to the Lv.85 dummy`, raw: damage.sustainedDps, unit: "DPS", chainLabel: "Sustained DPS" },
     windows: [
       planner.recountFiveSeconds?.igniteDps != null ? { label: "5 s window", value: `${format(planner.recountFiveSeconds.igniteDps)} DPS`, note: "average from a fresh target" } : null,
-      recountDps != null ? { label: "10 s recount", value: `${format(recountDps)} DPS`, note: "the stat sheet's dummy figure", emphasis: true } : null,
+      recountDps != null ? { label: "60 s recount", value: `${format(recountDps)} DPS`, note: "the stat sheet's dummy figure", emphasis: true } : null,
       planner.recountOpening?.igniteDps != null ? { label: "20 s window", value: `${format(planner.recountOpening.igniteDps)} DPS`, note: "average from a fresh target" } : null,
       theoretical.townTooltip?.sustainedDps ? { label: "Town panel", value: `${format(theoretical.townTooltip.sustainedDps.min)}–${format(theoretical.townTooltip.sustainedDps.max)}`, note: "no target layers" } : null,
       // Ill Omen on an Ignite-only build (no combined view): factor × (Ignite + Ignite Reaps) per window (src/ill-omen.js).
@@ -241,7 +241,7 @@ function legacyReapingModel(theoretical, { format: rawFormat, recountDps }) {
     subtitle: "True damage from settled Ignite",
     ariaLabel: "Reaping damage calculation",
     final: { label: "Estimated total Reaping DPS to the Lv.85 dummy", raw: { min: reaping.minimum.reapingDps, max: reaping.maximum.reapingDps }, unit: "DPS", chainLabel: "Reaping DPS" },
-    windows: recountDps != null ? [{ label: "10 s recount", value: `${format(recountDps)} DPS`, note: "all Reaping sources on the stat sheet", emphasis: true }] : [],
+    windows: recountDps != null ? [{ label: "60 s recount", value: `${format(recountDps)} DPS`, note: "all Reaping sources on the stat sheet", emphasis: true }] : [],
     intro: "Reaping settles a duration of active Ignite at once as True Damage. Ignite continues afterward. Each Reaping source has its own trigger and recovery.",
     stages,
     footnotes: ["The target's complete active DoT pool and exact trigger timing are not exposed, so this is a theoretical estimate."]

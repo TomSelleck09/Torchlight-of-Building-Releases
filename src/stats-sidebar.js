@@ -5,6 +5,7 @@ import { summarizeRecount } from "./dummy-recount.js";
 import { ALL_SKILLS, skillDamageWindows } from "./sidebar-skill-damage.js";
 import { displayGameText, t } from "./i18n.js";
 import { damageLimitAriaSummary, damageLimitRows, damageLimitTooltipHtml } from "./damage-limit-tooltip.js";
+import { recountWindowLimit } from "./damage-limit.js";
 
 export { ALL_SKILLS };
 
@@ -15,6 +16,12 @@ export { ALL_SKILLS };
 // The sidebar recount reads the first 60 s of the dummy timeline (user request 2026-10-30; the timeline is simulated for 60 s, so
 // this reads no further than it). The in-game 54 s reference comparisons in the tests stay 54 s.
 export const SIDEBAR_RECOUNT_SECONDS = 60;
+
+// The planner's four headline figures as rows (`figureRows`, not rendered): sustained, the first 5 s and 20 s windows and the 60 s
+// average. The sidebar no longer shows the first 5 s / 20 s rows (user request 2026-12-01), but tools and tests read these figures
+// (scripts/fingerprint.mjs, scripts/plumbing-checks.mjs, the fixture pins), so the model keeps them under the old keys.
+export const SIDEBAR_FIGURE_KEYS = ["sustained", "five", "twenty", "recount"];
+const figureRowsOf = (figures) => SIDEBAR_FIGURE_KEYS.map((key) => ({ key, value: figures[key] }));
 
 // `zero`: the row's reading when the stat sheet has no figure for it (no Main Skill, or a skill-dependent row), so the
 // Offence group keeps its five rows (user request 2026-10-30: "fill in 0 where it makes sense"). Crit damage reads the base 150% and
@@ -72,16 +79,21 @@ export function statsSidebarModel(planner, selectedKey, resources, format) {
   // The damage limit counts all your damage: its hover keeps the build's totals ("All skills"), whichever skill is picked.
   const damageLimit = planner.dummyRecount?.damageLimit ? sidebarTotalsModel(planner, statSheetModel(planner, undefined, resources), format).damageLimit : null;
   const beamSetup = model.skill.name === "Scorching Beam";
+  // Pathless (an Ignite-only beam build): the recount rows (60 s average, highest and last 5 s) are timeline-derived like the recount was,
+  // so they keep the skill's own share; the path windows (sustained, first 5 s / 20 s) read the beam's totals or 0.
+  const TIMELINE_KEYS = ["recount", "highest", "last"];
   const figure = (key, attributed) => {
     if (!own.modeled) return 0;
-    const total = view.damage.find((item) => item.key === key).value;
+    const total = view.figures[key];
     if (own.whole && view.modeled) return total;
-    if (own.pathless && key !== "recount") return beamSetup && view.modeled ? total : 0;
+    if (own.pathless && !TIMELINE_KEYS.includes(key)) return beamSetup && view.modeled ? total : 0;
     return attributed;
   };
-  const damage = view.damage.map((item) => ({ ...item, value: figure(item.key, { sustained: own.sustained, five: own.five, twenty: own.twenty, recount: own.recount }[item.key]),
-    note: item.note.replace(/^Total modeled DPS: steady state, every source/, `${model.skill.name}'s own DPS: steady state, its hits, own DoT, the ailments it inflicts and the Reaps settling them`).replace(/^Average DPS/, `${model.skill.name}'s average DPS`) }));
-  return { ...view, options: [all, ...options], damage, damageLimit, modeled: own.modeled, notModeled: own.modeled ? "" : `Damage not modeled for ${model.skill.name}`, allSkills: false };
+  const figures = Object.fromEntries(Object.keys(view.figures).map((key) => [key, figure(key, own[key])]));
+  const damage = view.damage.map((item) => ({ ...item, value: figures[item.key],
+    note: item.note.replace(/^Total modeled DPS: steady state, every source/, `${model.skill.name}'s own DPS: steady state, its hits, own DoT, the ailments it inflicts and the Reaps settling them`).replace(/^Average DPS/, `${model.skill.name}'s average DPS`)
+      .replace(/^Best 5-second window/, `${model.skill.name}'s best 5-second window`).replace(/^The last 5 seconds/, `${model.skill.name}'s last 5 seconds`) }));
+  return { ...view, options: [all, ...options], damage, figures, figureRows: figureRowsOf(figures), damageLimit, modeled: own.modeled, notModeled: own.modeled ? "" : `Damage not modeled for ${model.skill.name}`, allSkills: false };
 }
 
 function sidebarTotalsModel(planner, model, format) {
@@ -90,21 +102,31 @@ function sidebarTotalsModel(planner, model, format) {
   const modeledSource = (planner.damageSources || []).some((source) => source.status === "modeled" && source.name === model.skill?.name);
   const modeled = Boolean((model.beam && planner.nativeHitCycle) || (timeline && modeledSource));
   const fiveSeconds = model.paths?.fiveSeconds?.totalDps ?? (Number.isFinite(model.dummyFiveSecondDamage) ? model.dummyFiveSecondDamage / 5 : null);
-  let recount = null;
-  try { recount = timeline ? summarizeRecount(timeline, { span: SIDEBAR_RECOUNT_SECONDS }).averageDps : null; } catch { recount = null; }
+  let summary = null;
+  try { summary = timeline ? summarizeRecount(timeline, { span: SIDEBAR_RECOUNT_SECONDS }) : null; } catch { summary = null; }
   // The four rows always show; without modeled damage each reads 0 (user request 2026-10-30), and a chosen but unmodeled
   // skill is named in the Damage heading's tooltip (`notModeled`).
   const value = (figure) => (modeled ? figure : 0);
+  // The rows read like the in-game training dummy recount (user request 2026-12-01): Sustained, then over one 60 s run starting clean
+  // the average ("Average DPS in a span of time"), the best 5 s ("Highest DPS in 5s") and the last 5 s ("Average DPS in 5s"). The first
+  // 5 s / 20 s windows are no longer rows; they stay in `figures` (and on the planner, the Calculations page's damage paths).
+  const figures = {
+    sustained: value(model.totalDps), five: value(fiveSeconds), twenty: value(model.dummyDps),
+    recount: value(summary ? summary.averageDps : null), highest: value(summary ? summary.highest5sDps : null), last: value(summary ? summary.last5sDps : null)
+  };
   const damage = [
-    { key: "sustained", label: "Sustained", value: value(model.totalDps), note: "Total modeled DPS: steady state, every source as dealt to the dummy" },
-    { key: "five", label: "5 s window", value: value(fiveSeconds), note: "Average DPS over the first 5 seconds, the dummy starting clean" },
-    { key: "twenty", label: "20 s window", value: value(model.dummyDps), note: "Average DPS over the first 20 seconds, the dummy starting clean" },
-    { key: "recount", label: `${SIDEBAR_RECOUNT_SECONDS} s recount`, value: value(recount), note: `Average DPS over ${SIDEBAR_RECOUNT_SECONDS} seconds of the dummy recount timeline` }
+    { key: "sustained", label: "Sustained", value: figures.sustained, note: "Total modeled DPS: steady state, every source as dealt to the dummy" },
+    { key: "recount", label: `${SIDEBAR_RECOUNT_SECONDS} s average`, value: figures.recount, note: `Average DPS over a ${SIDEBAR_RECOUNT_SECONDS} s run on the level 85 dummy, starting clean, like the in-game recount's average` },
+    { key: "highest", label: "Highest 5 s", value: figures.highest, note: `Best 5-second window in that ${SIDEBAR_RECOUNT_SECONDS} s run, like the in-game Highest DPS in 5s` },
+    { key: "last", label: "Last 5 s", value: figures.last, note: `The last 5 seconds of that ${SIDEBAR_RECOUNT_SECONDS} s run, like the in-game Average DPS in 5s` }
   ];
   const notModeled = !modeled && model.skill?.name ? `Damage not modeled for ${model.skill.name}` : "";
   // The game's damage limit beside the build's figures (user decision 2026-12-01): the rows stay uncapped; the hover shows what the dummy
   // takes under 3 T per 0.2 s (src/damage-limit-tooltip.js). Always the build's totals, also when one skill is picked: the limit counts all.
-  const damageLimit = modeled ? damageLimitRows(planner.dummyRecount?.damageLimit, damage) : null;
+  // The highest / last 5 s companions are computed here from the timeline (display only; the planner's damageLimit is unchanged).
+  let windowLimit = null;
+  try { windowLimit = planner.dummyRecount?.damageLimit ? recountWindowLimit(timeline, SIDEBAR_RECOUNT_SECONDS) : null; } catch { windowLimit = null; }
+  const damageLimit = modeled ? damageLimitRows(planner.dummyRecount?.damageLimit && { ...planner.dummyRecount.damageLimit, ...windowLimit }, damage) : null;
   const offence = pickRows(tabRows(panel, "offense").concat(tabRows(panel, "utility")), OFFENCE_ROWS).map(combinedSpeedRow);
   const defence = pickRows(tabRows(panel, "defense"), DEFENCE_ROWS);
   const resistances = ELEMENTS.map((element) => {
@@ -113,7 +135,7 @@ function sidebarTotalsModel(planner, model, format) {
   });
   return {
     skillName: model.skill?.name || "",
-    modeled, notModeled, damage, offence, defence, resistances, damageLimit,
+    modeled, notModeled, damage, figures, figureRows: figureRowsOf(figures), offence, defence, resistances, damageLimit,
     assumptions: (planner.assumptions || []).length,
     warnings: (planner.warnings || []).length
   };
@@ -146,7 +168,7 @@ export function sidebarSkillPickerMarkup(view, escapeHtml, icon = () => "") {
  */
 export function sidebarDamageLimitHtml(view) {
   if (!view?.damageLimit) return "";
-  const notes = (view.damage || []).map((item) => ({ label: item.key === "recount" ? t("{seconds} s recount", { seconds: SIDEBAR_RECOUNT_SECONDS }) : t(item.label), note: item.note || "" }));
+  const notes = (view.damage || []).map((item) => ({ label: item.key === "recount" ? t("{seconds} s average", { seconds: SIDEBAR_RECOUNT_SECONDS }) : t(item.label), note: item.note || "" }));
   return damageLimitTooltipHtml(view.damageLimit, { notes, recountSeconds: SIDEBAR_RECOUNT_SECONDS, wholeBuild: view.allSkills === false });
 }
 
@@ -183,7 +205,7 @@ export function statsSidebarMarkup(view, format, escapeHtml, icon) {
   // With the damage limit's figures each row opens the one damage-limit tooltip on hover or focus (it keeps the row's note); else the note
   // stays the row's native title.
   const limitSummary = damageLimitAriaSummary(view.damageLimit);
-  const rowLabel = (item) => (item.key === "recount" ? t("{seconds} s recount", { seconds: SIDEBAR_RECOUNT_SECONDS }) : t(item.label));
+  const rowLabel = (item) => (item.key === "recount" ? t("{seconds} s average", { seconds: SIDEBAR_RECOUNT_SECONDS }) : t(item.label));
   const rowHover = (item) => view.damageLimit
     ? ` data-damage-limit="${escapeHtml(item.key)}" tabindex="0" aria-describedby="planner-tooltip" aria-label="${escapeHtml(`${rowLabel(item)}: ${Number.isFinite(item.value) ? formatShortNumber(item.value) : "—"}. ${limitSummary}`)}"`
     : ` title="${escapeHtml(item.note)}"`;

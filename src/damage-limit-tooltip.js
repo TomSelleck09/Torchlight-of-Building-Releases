@@ -7,7 +7,8 @@ import { cappedSustainedDps } from "./damage-limit.js";
 import { DAMAGE_LIMIT_BUDGET, DAMAGE_LIMIT_PER_SECOND } from "./dummy-target.js";
 import { t } from "./i18n.js";
 
-const WINDOW_OF = { five: "window5", twenty: "window20", recount: "recount60" };
+// The damage rows' keys → their capped companions (planner.dummyRecount.damageLimit, the highest / last pairs from recountWindowLimit).
+const WINDOW_OF = { five: "window5", twenty: "window20", recount: "recount60", highest: "highest5s", last: "last5s" };
 // A capped figure this close to its theoretical one reads as "the same" (float noise of the ratio).
 const SAME = 1e-9;
 
@@ -45,7 +46,7 @@ export function damageLimitRows(limit, damage = []) {
   return { rows, message };
 }
 
-const rowLabel = (row, seconds) => (row.key === "recount" ? t("{seconds} s recount", { seconds }) : t(row.label));
+const rowLabel = (row, seconds) => (row.key === "recount" ? t("{seconds} s average", { seconds }) : t(row.label));
 const number = (value) => escapeHtml(formatShortNumber(value));
 
 /**

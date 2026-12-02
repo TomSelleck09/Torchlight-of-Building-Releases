@@ -3575,6 +3575,54 @@ body.recovery-mode main.recovery-screen{display:block;width:auto;max-width:680px
 .dummy-recount-mix-legend li.is-excluded{opacity:.45}
 .dummy-recount-mix-legend li.is-excluded span{text-decoration:line-through}
 .dummy-recount-mix-note{margin:0;color:#8fa1b0;font-size:.68rem}
+/* Recount panel tabs and the Damage over time chart (src/dummy-recount-panel.js; display only, 2026-12-01). */
+.dummy-recount-tabs{display:flex;align-items:stretch;gap:0 1.1rem;min-width:0}
+.dummy-recount-tab-help{display:flex;align-items:center;margin-left:-.7rem}
+.stat-sheet-banner .dummy-recount-tabs .dummy-recount-tab{margin:0;border:0;background:none;font-family:inherit;cursor:pointer;color:#8fa1b0}
+.stat-sheet-banner .dummy-recount-tabs .dummy-recount-tab:hover{color:#d7dde4}
+.stat-sheet-banner .dummy-recount-tabs .dummy-recount-tab[aria-selected="true"]{color:#fff3e2}
+.stat-sheet-banner .dummy-recount-tabs .dummy-recount-tab[aria-selected="false"]:after{display:none}
+.stat-sheet-banner .dummy-recount-tabs .dummy-recount-tab:focus-visible{outline:1px solid #f09a42;outline-offset:-2px}
+.stat-sheet-banner .dummy-recount-head .dummy-recount-duration{margin-left:auto}
+.dummy-recount-views.has-chart{min-height:calc(220px + 2.6rem)}
+.dummy-recount-views.has-chart>.dummy-recount-view:not([hidden]){display:grid;min-height:inherit}
+.dummy-recount-view[hidden]{display:none}
+.dummy-recount-chart{position:relative;display:grid;gap:.35rem;padding:.55rem 1rem .6rem;background:linear-gradient(180deg,#1a2531,#16212c)}
+.dummy-recount-chart-key{justify-self:end;display:flex;gap:1rem;margin:0;padding:0;list-style:none;color:#bfcbd5;font-size:.66rem}
+.dummy-recount-chart-key li{display:inline-flex;align-items:center;gap:.4rem}
+.dummy-recount-chart-key li:before{content:"";width:16px;height:0;border-top:2px solid #f9ca65}
+.dummy-recount-chart-key li.is-sustained:before{border-top:2.5px dashed #e6d3b3}
+.dummy-recount-chart-plot{position:relative;height:220px;padding:6px 64px 22px 50px;box-sizing:border-box;border-radius:3px}
+.dummy-recount-chart-plot:focus-visible{outline:1px solid #f09a42;outline-offset:2px}
+.dummy-recount-chart-area{position:relative;width:100%;height:100%}
+.dummy-recount-chart-svg{position:absolute;inset:0;display:block;width:100%;height:100%;overflow:visible}
+.dummy-recount-chart-grid line{stroke:#ffffff0f;stroke-width:1}
+.dummy-recount-chart-areas polygon{stroke:none}
+.dummy-recount-chart-separators polyline{fill:none;stroke:#16212c;stroke-width:1.5;stroke-linejoin:round}
+.dummy-recount-chart-average{fill:none;stroke:#f9ca65;stroke-width:2;stroke-linejoin:round}
+.dummy-recount-chart-sustained{stroke:#e6d3b3;stroke-width:2.5;stroke-dasharray:7 4}
+.stat-sheet-banner .dummy-recount-chart-area>span,.dummy-recount-chart-area>span{position:absolute;color:#8fa1b0;font-size:10px;line-height:1;font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:none}
+.dummy-recount-chart-area>.dummy-recount-chart-y{right:calc(100% + 6px);transform:translateY(-50%)}
+.dummy-recount-chart-area>.dummy-recount-chart-x{top:calc(100% + 7px);transform:translateX(-50%)}
+.dummy-recount-chart-area>.dummy-recount-chart-end{left:calc(100% + 5px);transform:translateY(-50%);font-weight:700}
+.stat-sheet-banner .dummy-recount-chart-area>.dummy-recount-chart-end.is-average,.dummy-recount-chart-area>.dummy-recount-chart-end.is-average{color:#f9ca65}
+.stat-sheet-banner .dummy-recount-chart-area>.dummy-recount-chart-end.is-sustained,.dummy-recount-chart-area>.dummy-recount-chart-end.is-sustained{color:#e6d3b3}
+.dummy-recount-chart-cross{position:absolute;top:0;bottom:0;width:0;border-left:1px solid #f9ca6599;pointer-events:none}
+.dummy-recount-chart-cross[hidden],.dummy-recount-chart-tip[hidden]{display:none}
+.dummy-recount-chart-tip{position:absolute;top:0;z-index:5;min-width:10rem;margin-left:12px;padding:9px 11px;border:1px solid #786044;border-radius:7px;background:#141a1a;box-shadow:0 8px 20px rgba(0,0,0,.45);color:#e6eaf0;font-size:.68rem;pointer-events:none;white-space:nowrap}
+.dummy-recount-chart-tip.is-left{transform:translateX(-100%);margin-left:-12px}
+.dummy-recount-chart-tip-head{padding-bottom:6px;margin-bottom:6px;border-bottom:1px solid #35404d;color:#f9ca65;font:700 .82rem/1.2 Georgia,serif}
+.dummy-recount-chart-tip-row{display:flex;align-items:center;gap:.55rem;line-height:1.55}
+.dummy-recount-chart-tip-row.is-divided{margin-top:4px;padding-top:4px;border-top:1px solid #35404d}
+.dummy-recount-chart-tip-row b{min-width:5.5rem;color:#e6eaf0;font-variant-numeric:tabular-nums}
+.dummy-recount-chart-tip-row span,.stat-sheet-banner .dummy-recount-chart-tip-row span{display:inline-flex;align-items:center;gap:.35rem;color:#aeb5c0;font-size:inherit;line-height:inherit}
+.dummy-recount-chart-swatch{display:inline-block;width:8px;height:8px;border-radius:2px;background:var(--mix-color)}
+.dummy-recount-chart-swatch.is-average{width:12px;height:0;border-radius:0;border-top:2px solid #f9ca65;background:none}
+.dummy-recount-chart-swatch.is-sustained{width:12px;height:0;border-radius:0;border-top:2.5px dashed #e6d3b3;background:none}
+.dummy-recount-chart-table{color:#b7c3cd;font-size:.7rem}
+.dummy-recount-chart-table summary{color:#8fa1b0;cursor:pointer}
+.dummy-recount-chart-table summary:hover{color:#dcebf5}
+.dummy-recount-chart-table .dummy-recount-sources{margin:.4rem 0 0;font-size:.7rem}
 .dummy-recount-foot{display:grid;gap:.3rem;margin-top:.75rem;padding:.65rem .15rem 0;border-top:1px solid #ffffff12;text-align:left}
 .dummy-recount-panel{text-align:left}
 .dummy-recount-secondary{display:flex;flex-wrap:wrap;align-items:baseline;gap:.15rem .6rem}
@@ -3596,7 +3644,7 @@ body.recovery-mode main.recovery-screen{display:block;width:auto;max-width:680px
 .dummy-recount-mix [data-recount-show-all]{margin-top:0;font-size:inherit}
 .dummy-recount-mix [data-recount-show-all]:hover,.dummy-recount-mix [data-recount-show-all]:focus-visible{color:#ffbd82;text-decoration:underline;text-underline-offset:2px}
 @media(max-width:760px){.dummy-recount-body{grid-template-columns:1fr}.dummy-recount-pair{grid-template-rows:auto;grid-template-columns:1fr 1fr;border-left:0;border-top:1px solid #ffffff14}.dummy-recount-pair .dummy-recount-row{border-bottom:0}.dummy-recount-pair .dummy-recount-row+.dummy-recount-row{border-left:1px solid #ffffff14}}
-@media(max-width:560px){.dummy-recount-pair{grid-template-columns:1fr}.dummy-recount-pair .dummy-recount-row+.dummy-recount-row{border-left:0;border-top:1px solid #ffffff14}.dummy-recount-head{padding:0 .75rem}.stat-sheet-banner .dummy-recount-flag{margin:.45rem 0 .55rem auto}.dummy-recount-hero{padding:.9rem .85rem .85rem}.dummy-recount-pair .dummy-recount-row,.dummy-recount-mix{padding-left:.85rem;padding-right:.85rem}}
+@media(max-width:560px){.dummy-recount-pair{grid-template-columns:1fr}.dummy-recount-pair .dummy-recount-row+.dummy-recount-row{border-left:0;border-top:1px solid #ffffff14}.dummy-recount-head{padding:0 .75rem}.stat-sheet-banner .dummy-recount-flag{margin:.45rem 0 .55rem auto}.dummy-recount-hero{padding:.9rem .85rem .85rem}.dummy-recount-pair .dummy-recount-row,.dummy-recount-mix,.dummy-recount-chart{padding-left:.85rem;padding-right:.85rem}}
 .stat-sheet-banner .dummy-recount-magnitude{color:#a9bac8;font-size:.72rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}.stat-sheet-banner .dummy-recount-hero .dummy-recount-magnitude{font-size:.82rem;color:#d9b48a}
 .dummy-recount-row{grid-template-columns:auto 1fr;column-gap:.5rem}.dummy-recount-row>.dummy-recount-label{grid-column:1/-1}.stat-sheet-banner .dummy-recount-row>.dummy-recount-value,.stat-sheet-banner .dummy-recount-row>.dummy-recount-magnitude{align-self:baseline}.stat-sheet-banner .dummy-recount-hero .dummy-recount-magnitude{font-size:.95rem}
 .stat-sheet-banner .dummy-recount-row>.dummy-recount-magnitude{font-size:inherit;letter-spacing:normal;text-transform:none;font-weight:700;line-height:1.2}.stat-sheet-banner .dummy-recount-hero>.dummy-recount-magnitude{color:#ffbd82;font-size:clamp(1.5rem,calc(2.9vw / var(--page-zoom)),2.5rem);line-height:1.1;letter-spacing:-.01em;text-shadow:0 0 18px rgba(255,160,80,.22)}.dummy-recount-pair .dummy-recount-row>.dummy-recount-magnitude{color:#f3e3cf;font-size:1.12rem}

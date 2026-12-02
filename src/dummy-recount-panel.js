@@ -5,9 +5,10 @@ import { chineseMagnitude, formatChineseShort, splitUnitWord, usesChineseUnits }
 import { t, tParts } from "./i18n.js";
 
 // Recount panel and "How this is calculated" details for the stat sheet's main-skill card: the in-game
-// recount fields over a fixed 10 s span of the planner's 60 s dummy timeline (planner.dummyRecount).
+// recount fields over a fixed 60 s span of the planner's 60 s dummy timeline (planner.dummyRecount), the same run the stats
+// sidebar's 60 s average / Highest 5 s / Last 5 s rows read (user request 2026-12-01; was 10 s).
 
-export const RECOUNT_SPAN_SECONDS = 10;
+export const RECOUNT_SPAN_SECONDS = 60;
 const DASH = "—";
 
 const integerFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
@@ -173,7 +174,7 @@ export function formatRecountDuration(seconds) {
 }
 
 /**
- * The three recount fields over the fixed 10 s span, labelled as in the in-game panel; null when there is
+ * The three recount fields over the fixed 60 s span, labelled as in the in-game panel; null when there is
  * no timeline. `value`/`text` are the planner's model values (no meter cap: user, 2026-10-13).
  */
 export function recountTiles(recount, { excluded = excludedSources } = {}) {
@@ -183,7 +184,7 @@ export function recountTiles(recount, { excluded = excludedSources } = {}) {
   return [
     tile("averageDps", "Average DPS in a span of time", `Average over the first ${RECOUNT_SPAN_SECONDS} seconds on the level 85 dummy, starting clean.`),
     tile("highest5sDps", "Highest DPS in 5s", `Best 5-second window in those ${RECOUNT_SPAN_SECONDS} seconds.`),
-    tile("last5sDps", "Average DPS in 5s", "The last 5 seconds, like the in-game recount.")
+    tile("last5sDps", "Average DPS in 5s", `The last 5 seconds of those ${RECOUNT_SPAN_SECONDS} seconds, like the in-game recount.`)
   ];
 }
 
@@ -204,11 +205,36 @@ export function recountTilesMarkup(recount, { excluded = excludedSources, totalM
   const row = (key, label, value, note = "", extraClass = "") => `<div class="dummy-recount-row${extraClass ? ` ${extraClass}` : ""}" data-recount-field="${key}"${note ? ` title="${escapeHtml(t(note))}"` : ""}><span class="dummy-recount-label">${escapeHtml(t(label))}</span>${toggleNumberMarkup(`recount:${key}`, value, { className: "dummy-recount-value" })}</div>`;
   const field = (item, extraClass) => row(item.key, item.label, item.value, item.note, extraClass);
   const [average, highest, last] = tiles;
-  return `<section class="dummy-recount-panel" aria-label="${t("Training dummy recount")}"><header class="dummy-recount-head"><span class="dummy-recount-tab">${t("Estimated damage (Level 85)")}</span>${qolHelpButton("recount")}<span class="dummy-recount-duration" data-recount-field="duration" title="${t("Fixed {seconds}-second dummy window", { seconds: RECOUNT_SPAN_SECONDS })}">${t("Duration")} <strong>${formatRecountDuration(RECOUNT_SPAN_SECONDS)}</strong> ${t("Seconds")}</span></header><div class="dummy-recount-body">${field(average, "dummy-recount-hero")}<div class="dummy-recount-pair">${field(highest)}${field(last)}</div></div>${recountCompositionMarkup(recount, { excluded })}</section>`;
+  // Two tabs (2026-12-01): the tiles and the Damage over time chart; the share-by-source strip below stays visible (it is the chart's legend too).
+  const chart = recountChartMarkup(recount, { excluded, sustainedDps: recountTotalModeledDps(recount, lastCard.totalModeledDps, { excluded, parts: lastCard.totalModeledParts }) });
+  const tab = chart ? recountTab() : "tiles";
+  const tabButton = (key, label) => `<button type="button" class="dummy-recount-tab" role="tab" id="dummy-recount-tab-${key}" aria-controls="dummy-recount-view-${key}" aria-selected="${tab === key}" tabindex="${tab === key ? 0 : -1}" data-recount-tab="${key}">${t(label)}</button>`;
+  const tabs = `<div class="dummy-recount-tabs" role="tablist" aria-label="${t("Training dummy recount")}">${tabButton("tiles", "Estimated damage (Level 85)")}<span class="dummy-recount-tab-help" role="none">${qolHelpButton("recount")}</span>${chart ? tabButton("chart", "Damage Chart") : ""}</div>`;
+  const view = (key, content) => `<div class="dummy-recount-view" role="tabpanel" id="dummy-recount-view-${key}" aria-labelledby="dummy-recount-tab-${key}" data-recount-view="${key}"${tab === key ? "" : " hidden"}>${content}</div>`;
+  const tilesView = view("tiles", `<div class="dummy-recount-body">${field(average, "dummy-recount-hero")}<div class="dummy-recount-pair">${field(highest)}${field(last)}</div></div>`);
+  return `<section class="dummy-recount-panel" aria-label="${t("Training dummy recount")}"><header class="dummy-recount-head">${tabs}<span class="dummy-recount-duration" data-recount-field="duration" title="${t("Fixed {seconds}-second dummy window", { seconds: RECOUNT_SPAN_SECONDS })}">${t("Duration")} <strong>${formatRecountDuration(RECOUNT_SPAN_SECONDS)}</strong> ${t("Seconds")}</span></header><div class="dummy-recount-views${chart ? " has-chart" : ""}">${tilesView}${chart ? view("chart", chart) : ""}</div>${recountCompositionMarkup(recount, { excluded })}</section>`;
 }
 
-/** Legend/bar colours by share rank (largest first), from the planner's existing accent palette. */
-const MIX_COLORS = ["#e9a362", "#6fb7d2", "#c97c70", "#9c8ac6", "#7fc9a5", "#d9c27a", "#8fa1b0"];
+/** Source colours by full-build share rank (largest first): five named slots, then "Other" gray (dark surface, validated 2026-12-01). */
+export const RECOUNT_SOURCE_COLORS = Object.freeze(["#d9772b", "#3987e5", "#b58c12", "#9085e9", "#199e70"]);
+export const RECOUNT_OTHER_COLOR = "#6b7885";
+
+/**
+ * The one colour rule for a recount source, shared by the share-by-source strip and the Damage over time chart: the source's
+ * rank in the full build (largest share over the span first; excluded sources keep their rank) picks a named slot, rank 6
+ * and later take the "Other" gray. So a source key never gets two colours.
+ */
+export function recountSourceColor(rank) {
+  return Number.isInteger(rank) && rank >= 0 && rank < RECOUNT_SOURCE_COLORS.length ? RECOUNT_SOURCE_COLORS[rank] : RECOUNT_OTHER_COLOR;
+}
+
+/** Source keys of a timeline by their full-build share over the recount span, largest first (the strip's and the chart's order). */
+export function recountSourceRank(timeline) {
+  if (!timeline?.bySource) return [];
+  const summary = summarizeRecount(timeline, { span: RECOUNT_SPAN_SECONDS });
+  const full = windowTotals(timeline, summary.span, { start: summary.startSeconds });
+  return Object.entries(full.bySource).sort(([, a], [, b]) => b.dps - a.dps).map(([key]) => key);
+}
 
 /**
  * Compact share-by-source strip for the panel foot: a stacked bar plus a legend with each source's share
@@ -220,7 +246,7 @@ export function recountCompositionMarkup(recount, { excluded = excludedSources }
   if (!shares.length) return "";
   const percent = (item) => item.excluded ? t("off") : `${(item.share * 100).toFixed(1)}%`;
   // Colours follow the full-build rank, so a source keeps its colour while others are left out.
-  const colored = shares.map((item, index) => ({ ...item, color: MIX_COLORS[index % MIX_COLORS.length] }));
+  const colored = shares.map((item, index) => ({ ...item, color: recountSourceColor(index) }));
   // Legend items and bar segments are toggle buttons; aria-pressed is "true" while the source is in the view.
   const toggle = (item, prefix = "") => `role="button" tabindex="0" data-recount-source="${escapeHtml(item.key)}" aria-pressed="${!item.excluded}" title="${escapeHtml(prefix)}${t(item.excluded ? EXCLUDED_HINT : INCLUDED_HINT)}"`;
   const bar = colored.filter((item) => !item.excluded).map((item) => `<i style="--mix-color:${item.color};width:${(item.share * 100).toFixed(2)}%" ${toggle(item, `${tParts(item.label)}: ${percent(item)}. `)} aria-label="${escapeHtml(`${tParts(item.label)}: ${percent(item)}`)}"></i>`).join("");
@@ -246,9 +272,8 @@ export function recountSourceShares(recount, { excluded = [] } = {}) {
   const full = windowOf(timeline);
   const view = excludeRecountSources(timeline, excluded);
   const totals = view === timeline ? full : windowOf(view);
-  return Object.entries(full.bySource)
-    .sort(([, a], [, b]) => b.dps - a.dps)
-    .map(([key]) => {
+  return recountSourceRank(timeline)
+    .map((key) => {
       const label = timeline.labels?.[key] || key;
       const item = totals.bySource[key];
       if (!item) return { key, label, dps: 0, share: 0, excluded: true };
@@ -274,4 +299,313 @@ export function recountDetailsMarkup(recount, { detailsOpen = false, excluded = 
   const assumptions = (recount.assumptions || []).map((item) => item?.text).filter(Boolean);
   const list = assumptions.length ? `<ul class="dummy-recount-assumptions">${assumptions.map((text) => `<li>${escapeHtml(text)}</li>`).join("")}</ul>` : "";
   return `<details class="dummy-recount-details"${detailsOpen ? " open" : ""}><summary>${t("How this is calculated")}</summary>${table}${list}<p class="damage-bucket-footnote">${t("Values are expected values; the in-game meter varies run to run.")}</p></details>`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Damage over time chart (2026-12-01): the same 60 s run the three tiles summarize, per whole second, stacked by source, with
+// the running "Average DPS in a span of time" and the build's Sustained DPS as lines. Display only: it reads the recount
+// timeline (and the excluded-source view of it) and never changes a figure.
+
+const CHART_NAMED_SOURCES = RECOUNT_SOURCE_COLORS.length;
+// SVG user units for the marks (x = seconds × 10, y = 0 … 100), stretched to the plot box; labels are HTML on top.
+const VIEW = Object.freeze({ width: 600, height: 100 });
+const OTHER_KEY = "__other";
+
+/**
+ * The chart's series over the recount span (summarizeRecount's start and span, so the same seconds as the tiles), from the
+ * timeline without the `excluded` sources: per whole second the damage of each source ÷ that second's length (DPS). Bands are
+ * the included sources among the full build's first five by share (their colour from recountSourceColor), largest at the
+ * bottom, then "Other" for every remaining included source (when any deals damage). `total` is the per-second DPS,
+ * `average[i]` the cumulative damage to the end of second i ÷ the time so far (the in-game "Average DPS in a span of time").
+ * null without a timeline.
+ */
+export function recountChartSeries(timeline, { span = RECOUNT_SPAN_SECONDS, excluded = [] } = {}) {
+  if (!timeline?.total || !timeline.bySource) return null;
+  const view = excludeRecountSources(timeline, excluded);
+  const summary = summarizeRecount(view, { span });
+  const step = view.stepSeconds;
+  const startBin = Math.round(summary.startSeconds / step);
+  const spanBins = Math.round(summary.span / step);
+  const binsPerSecond = Math.max(1, Math.round(1 / step));
+  const points = Math.ceil(spanBins / binsPerSecond);
+  const seconds = Array.from({ length: points }, (_, i) => Math.min(spanBins, (i + 1) * binsPerSecond) * step);
+  const perSecond = (series) => {
+    const out = new Float64Array(points);
+    for (let i = 0; i < points; i++) {
+      const from = i * binsPerSecond, to = Math.min(spanBins, from + binsPerSecond);
+      let damage = 0;
+      for (let b = from; b < to; b++) damage += series[startBin + b] || 0;
+      out[i] = damage / ((to - from) * step);
+    }
+    return out;
+  };
+  const rank = recountSourceRank(timeline);
+  const included = rank.filter((key) => key in view.bySource);
+  const named = included.filter((key) => rank.indexOf(key) < CHART_NAMED_SOURCES);
+  const rest = included.filter((key) => rank.indexOf(key) >= CHART_NAMED_SOURCES);
+  const bands = named.map((key) => ({ key, label: timeline.labels?.[key] || key, color: recountSourceColor(rank.indexOf(key)), values: perSecond(view.bySource[key]) }));
+  if (rest.length) {
+    const other = new Float64Array(points);
+    for (const key of rest) { const values = perSecond(view.bySource[key]); for (let i = 0; i < points; i++) other[i] += values[i]; }
+    if (other.some((value) => value !== 0)) bands.push({ key: OTHER_KEY, label: "Other", color: RECOUNT_OTHER_COLOR, values: other, other: true, keys: rest });
+  }
+  const total = perSecond(view.total);
+  const average = new Float64Array(points);
+  let damage = 0;
+  for (let i = 0; i < points; i++) {
+    const from = i * binsPerSecond, to = Math.min(spanBins, from + binsPerSecond);
+    damage += total[i] * (to - from) * step;
+    average[i] = damage / seconds[i];
+  }
+  return { span: summary.span, startSeconds: summary.startSeconds, seconds, bands, total, average, totalDamage: summary.totalDamage, averageDps: summary.averageDps };
+}
+
+/** A "nice" axis step for about `count` intervals up to `max`. */
+function niceStep(max, count = 4) {
+  const raw = max / count;
+  const power = 10 ** Math.floor(Math.log10(raw));
+  const fraction = raw / power;
+  return (fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 2.5 ? 2.5 : fraction <= 5 ? 5 : 10) * power;
+}
+
+const axisUnits = [[1e15, "Q"], [1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "K"]];
+const axisFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+/** Compact axis label: "2.5 T", "750 B"; Chinese units in Chinese ("2.5万亿"). */
+export function formatAxisNumber(value) {
+  if (!Number.isFinite(value)) return DASH;
+  if (value === 0) return "0";
+  if (usesChineseUnits()) return formatChineseShort(value);
+  const entry = axisUnits.find(([size]) => Math.abs(value) >= size);
+  return entry ? `${axisFormat.format(value / entry[0])} ${entry[1]}` : axisFormat.format(value);
+}
+
+const fixed = (value) => (Math.round(value * 100) / 100).toString();
+const pct = (value) => `${(Math.round(value * 1e4) / 100).toString()}%`;
+let lastChart = null;
+
+/**
+ * The "Damage over time" view (line key, the plot and a "Show as table" details) for the recount panel's second tab; ""
+ * without a timeline. `sustainedDps` draws the dashed Sustained line when finite. The marks are an SVG stretched to the plot
+ * box (non-scaling strokes); axis and end labels, the crosshair and the tooltip are HTML positioned in percent, so text never
+ * stretches and the width follows the panel.
+ */
+export function recountChartMarkup(recount, { excluded = excludedSources, sustainedDps } = {}) {
+  const series = recountChartSeries(recount?.timeline, { excluded: [...excluded] });
+  if (!series || !series.seconds.length) return "";
+  const sustained = Number.isFinite(sustainedDps) ? sustainedDps : null;
+  let peak = 0;
+  for (let i = 0; i < series.total.length; i++) peak = Math.max(peak, series.total[i], series.average[i]);
+  if (sustained !== null) peak = Math.max(peak, sustained);
+  if (!(peak > 0)) peak = 1;
+  const stepY = niceStep(peak, 4);
+  const maxY = Math.ceil(peak / stepY - 1e-9) * stepY;
+  lastChart = { ...series, sustained, maxY };
+  const fx = (seconds) => seconds / series.span;              // 0 … 1 across the plot
+  const fy = (value) => 1 - value / maxY;                      // 0 (top) … 1 (bottom)
+  const vx = (seconds) => fixed(fx(seconds) * VIEW.width);
+  const vy = (value) => fixed(fy(value) * VIEW.height);
+  const grid = [], labels = [];
+  for (let value = 0; value <= maxY + stepY * 1e-6; value += stepY) {
+    grid.push(`<line x1="0" x2="${VIEW.width}" y1="${vy(value)}" y2="${vy(value)}" vector-effect="non-scaling-stroke" />`);
+    labels.push(`<span class="dummy-recount-chart-y" style="top:${pct(fy(value))}">${escapeHtml(formatAxisNumber(value))}</span>`);
+  }
+  for (let seconds = 0; seconds <= series.span + 1e-9; seconds += 10) labels.push(`<span class="dummy-recount-chart-x" style="left:${pct(fx(seconds))}">${escapeHtml(t("{seconds} s", { seconds }))}</span>`);
+  // Stacked bands: each second's value at the second's end, held back to 0 s from the first second.
+  const xs = [0, ...series.seconds];
+  const at = (values, index) => values[Math.max(0, index - 1)];
+  const lower = new Float64Array(xs.length);
+  const gradients = [], areas = [], separators = [];
+  series.bands.forEach((band, bandIndex) => {
+    const upper = xs.map((_, index) => lower[index] + at(band.values, index));
+    const topEdge = xs.map((seconds, index) => `${vx(seconds)},${vy(upper[index])}`);
+    const bottomEdge = xs.map((seconds, index) => `${vx(seconds)},${vy(lower[index])}`).reverse();
+    gradients.push(`<linearGradient id="recount-band-${bandIndex}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${band.color}" stop-opacity=".9" /><stop offset="1" stop-color="${band.color}" stop-opacity=".45" /></linearGradient>`);
+    areas.push(`<polygon points="${[...topEdge, ...bottomEdge].join(" ")}" fill="url(#recount-band-${bandIndex})" />`);
+    if (bandIndex < series.bands.length - 1) separators.push(`<polyline points="${topEdge.join(" ")}" vector-effect="non-scaling-stroke" />`);
+    upper.forEach((value, index) => { lower[index] = value; });
+  });
+  const last = series.seconds.length - 1;
+  const averagePoints = series.seconds.map((seconds, index) => `${vx(seconds)},${vy(series.average[index])}`).join(" ");
+  const averageTop = fy(series.average[last]);
+  let sustainedMarks = "", sustainedLabel = "";
+  if (sustained !== null) {
+    let labelTop = fy(sustained);
+    // Keep the two end labels apart (about 12 px of the 192 px plot).
+    if (Math.abs(labelTop - averageTop) < 0.065) labelTop = averageTop + (labelTop >= averageTop ? 0.065 : -0.065);
+    sustainedMarks = `<line class="dummy-recount-chart-sustained" x1="0" x2="${VIEW.width}" y1="${vy(sustained)}" y2="${vy(sustained)}" vector-effect="non-scaling-stroke" />`;
+    sustainedLabel = `<span class="dummy-recount-chart-end is-sustained" style="top:${pct(labelTop)}">${escapeHtml(t("Sustained"))}</span>`;
+  }
+  const averageLabel = `<span class="dummy-recount-chart-end is-average" style="top:${pct(averageTop)}">${escapeHtml(t("Average"))}</span>`;
+  const peakIndex = series.total.reduce((best, value, index) => value > series.total[best] ? index : best, 0);
+  const aria = t("Damage Chart: average {average} DPS over {seconds} s, highest second {peak} at {time} s", { average: formatShortNumber(series.averageDps), seconds: fixed(series.span), peak: formatShortNumber(series.total[peakIndex]), time: fixed(series.seconds[peakIndex]) });
+  const svg = `<svg class="dummy-recount-chart-svg" viewBox="0 0 ${VIEW.width} ${VIEW.height}" preserveAspectRatio="none" aria-hidden="true" focusable="false"><defs>${gradients.join("")}</defs><g class="dummy-recount-chart-grid">${grid.join("")}</g><g class="dummy-recount-chart-areas">${areas.join("")}</g><g class="dummy-recount-chart-separators">${separators.join("")}</g>${sustainedMarks}<polyline class="dummy-recount-chart-average" points="${averagePoints}" vector-effect="non-scaling-stroke" /></svg>`;
+  const key = `<ul class="dummy-recount-chart-key"><li class="is-average">${t("Average")}</li>${sustained !== null ? `<li class="is-sustained">${t("Sustained")}</li>` : ""}</ul>`;
+  const rows = [];
+  for (let end = 10; end <= series.span + 1e-9; end += 10) {
+    const index = series.seconds.findIndex((seconds) => seconds >= end - 1e-9);
+    if (index < 0) break;
+    let damage = 0, length = 0;
+    for (let i = 0; i <= index; i++) if (series.seconds[i] > end - 10 + 1e-9) { const span = series.seconds[i] - (i ? series.seconds[i - 1] : 0); damage += series.total[i] * span; length += span; }
+    rows.push(`<tr><th scope="row">${escapeHtml(t("{seconds} s", { seconds: end - 10 }))}–${escapeHtml(t("{seconds} s", { seconds: end }))}</th><td>${escapeHtml(formatShortNumber(length > 0 ? damage / length : 0))}</td><td>${escapeHtml(formatShortNumber(series.average[index]))}</td></tr>`);
+  }
+  const table = `<details class="dummy-recount-chart-table"><summary>${t("Show as table")}</summary><table class="dummy-recount-sources"><thead><tr><th scope="col">${t("Time")}</th><th scope="col">${t("DPS")}</th><th scope="col">${t("Average so far")}</th></tr></thead><tbody>${rows.join("")}</tbody></table></details>`;
+  const plot = `<div class="dummy-recount-chart-plot" data-recount-chart tabindex="0" role="img" aria-label="${escapeHtml(aria)}"><div class="dummy-recount-chart-area">${svg}<i class="dummy-recount-chart-cross" hidden></i>${labels.join("")}${averageLabel}${sustainedLabel}<div class="dummy-recount-chart-tip" hidden></div></div></div>`;
+  return `<div class="dummy-recount-chart">${key}${plot}${table}</div>`;
+}
+
+/** Index of the second nearest to plot fraction `fraction` (0 = 0 s, 1 = the span's end). */
+function chartIndexAt(fraction) {
+  if (!lastChart) return -1;
+  const seconds = fraction * lastChart.span;
+  let best = 0;
+  lastChart.seconds.forEach((value, index) => { if (Math.abs(value - seconds) < Math.abs(lastChart.seconds[best] - seconds)) best = index; });
+  return best;
+}
+
+function showChartPoint(plot, index) {
+  const series = lastChart;
+  if (!series || index < 0 || index >= series.seconds.length) return;
+  plot.dataset.chartIndex = String(index);
+  const fraction = series.seconds[index] / series.span;
+  const cross = plot.querySelector(".dummy-recount-chart-cross");
+  if (cross) { cross.style.left = pct(fraction); cross.hidden = false; }
+  const tip = plot.querySelector(".dummy-recount-chart-tip");
+  if (!tip) return;
+  tip.replaceChildren();
+  const head = document.createElement("div");
+  head.className = "dummy-recount-chart-tip-head";
+  head.textContent = t("{seconds} s", { seconds: fixed(series.seconds[index]) });
+  tip.append(head);
+  const list = document.createElement("div");
+  list.className = "dummy-recount-chart-tip-rows";
+  const row = (value, label, { color, kind, divider } = {}) => {
+    const item = document.createElement("div");
+    item.className = `dummy-recount-chart-tip-row${divider ? " is-divided" : ""}`;
+    const strong = document.createElement("b");
+    strong.textContent = formatShortNumber(value);
+    const name = document.createElement("span");
+    if (color || kind) {
+      const swatch = document.createElement("i");
+      swatch.className = `dummy-recount-chart-swatch${kind ? ` is-${kind}` : ""}`;
+      if (color) swatch.style.setProperty("--mix-color", color);
+      name.append(swatch);
+    }
+    name.append(document.createTextNode(label));
+    item.append(strong, name);
+    list.append(item);
+  };
+  for (const band of [...series.bands].reverse()) row(band.values[index], band.other ? t("Other") : tParts(band.label), { color: band.color });
+  row(series.total[index], t("Total"), { divider: true });
+  row(series.average[index], t("Average so far"), { kind: "average" });
+  if (series.sustained !== null) row(series.sustained, t("Sustained"), { kind: "sustained" });
+  tip.append(list);
+  tip.hidden = false;
+  tip.style.left = pct(fraction);
+  tip.classList.toggle("is-left", fraction > 0.55);
+}
+
+function hideChartPoint(plot) {
+  if (!plot) return;
+  delete plot.dataset.chartIndex;
+  const cross = plot.querySelector(".dummy-recount-chart-cross");
+  if (cross) cross.hidden = true;
+  const tip = plot.querySelector(".dummy-recount-chart-tip");
+  if (tip) tip.hidden = true;
+}
+
+if (typeof document !== "undefined" && document.addEventListener) {
+  let hovered = null;
+  document.addEventListener("pointermove", (event) => {
+    const plot = event.target?.closest?.("[data-recount-chart]");
+    if (hovered && hovered !== plot && document.activeElement !== hovered) hideChartPoint(hovered);
+    hovered = plot || null;
+    if (!plot) return;
+    const rect = plot.querySelector(".dummy-recount-chart-area")?.getBoundingClientRect?.();
+    if (!rect || !(rect.width > 0)) return;
+    // Rect and pointer are in the same (zoomed) space, so the ratio needs no page-zoom correction.
+    showChartPoint(plot, chartIndexAt(Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width))));
+  });
+  document.addEventListener("pointerout", (event) => {
+    const plot = event.target?.closest?.("[data-recount-chart]");
+    if (!plot || plot.contains(event.relatedTarget) || document.activeElement === plot) return;
+    hideChartPoint(plot);
+    if (hovered === plot) hovered = null;
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight" && event.key !== "Home" && event.key !== "End") return;
+    const plot = event.target?.closest?.("[data-recount-chart]");
+    if (!plot || !lastChart) return;
+    event.preventDefault();
+    const lastIndex = lastChart.seconds.length - 1;
+    const current = plot.dataset.chartIndex === undefined ? -1 : Number(plot.dataset.chartIndex);
+    const next = event.key === "Home" ? 0 : event.key === "End" ? lastIndex
+      : current < 0 ? (event.key === "ArrowLeft" ? lastIndex : 0)
+      : Math.min(lastIndex, Math.max(0, current + (event.key === "ArrowRight" ? 1 : -1)));
+    showChartPoint(plot, next);
+  });
+  document.addEventListener("focusout", (event) => {
+    const plot = event.target?.closest?.("[data-recount-chart]");
+    if (plot && plot !== hovered) hideChartPoint(plot);
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Recount panel tabs (user request 2026-12-01): "Estimated damage (Level 85)" (the tiles) and "Damage over time" (the chart).
+// The chosen tab is a per-viewer convenience in localStorage (never the build); every access is guarded.
+
+export const RECOUNT_TAB_STORAGE_KEY = "tli-builder:recount-tab:v1";
+export const RECOUNT_TABS = Object.freeze(["tiles", "chart"]);
+let currentTab = null;
+
+/** The remembered recount tab ("tiles" by default, also when storage is missing or throws). */
+export function recountTab() {
+  if (currentTab) return currentTab;
+  let stored = null;
+  try { stored = globalThis.localStorage?.getItem(RECOUNT_TAB_STORAGE_KEY) ?? null; } catch { stored = null; }
+  currentTab = RECOUNT_TABS.includes(stored) ? stored : "tiles";
+  return currentTab;
+}
+
+/** Choose the recount tab and remember it (an unknown value is ignored). */
+export function setRecountTab(tab) {
+  if (!RECOUNT_TABS.includes(tab)) return;
+  currentTab = tab;
+  try { globalThis.localStorage?.setItem(RECOUNT_TAB_STORAGE_KEY, tab); } catch { /* storage unavailable: kept for this page only */ }
+}
+
+/** Show `tab` in a rendered panel without re-rendering it. */
+function applyRecountTab(panel, tab) {
+  for (const button of panel.querySelectorAll("[data-recount-tab]")) {
+    const selected = button.dataset.recountTab === tab;
+    button.setAttribute("aria-selected", String(selected));
+    button.tabIndex = selected ? 0 : -1;
+  }
+  for (const view of panel.querySelectorAll("[data-recount-view]")) view.hidden = view.dataset.recountView !== tab;
+  if (tab !== "chart") panel.querySelectorAll("[data-recount-chart]").forEach(hideChartPoint);
+}
+
+if (typeof document !== "undefined" && document.addEventListener) {
+  const choose = (button, focus) => {
+    const panel = button.closest(".dummy-recount-panel");
+    if (!panel) return;
+    setRecountTab(button.dataset.recountTab);
+    applyRecountTab(panel, recountTab());
+    if (focus) panel.querySelector(`[data-recount-tab="${recountTab()}"]`)?.focus();
+  };
+  document.addEventListener("click", (event) => {
+    const button = event.target?.closest?.("[data-recount-tab]");
+    if (button) choose(button, false);
+  });
+  document.addEventListener("keydown", (event) => {
+    const button = event.target?.closest?.("[data-recount-tab]");
+    if (!button) return;
+    const index = RECOUNT_TABS.indexOf(button.dataset.recountTab);
+    const next = event.key === "ArrowRight" ? (index + 1) % RECOUNT_TABS.length
+      : event.key === "ArrowLeft" ? (index - 1 + RECOUNT_TABS.length) % RECOUNT_TABS.length
+      : event.key === "Home" ? 0 : event.key === "End" ? RECOUNT_TABS.length - 1 : -1;
+    if (next < 0) return;
+    event.preventDefault();
+    const target = button.closest(".dummy-recount-panel")?.querySelector(`[data-recount-tab="${RECOUNT_TABS[next]}"]`);
+    if (target) choose(target, true);
+  });
 }

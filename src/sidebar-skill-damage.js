@@ -129,8 +129,29 @@ export function recountRows(timeline, span, reapingSources = []) {
 }
 
 /**
- * A setup's own damage in the sidebar's four windows: { sustained, five, twenty, recount, modeled, whole }. `whole`: every window is
- * wholly this setup's, so the build totals stand for it unchanged.
+ * A setup's own recount over the sidebar's span: { averageDps, highest5sDps, last5sDps } of its own per-frame series, each timeline
+ * source's series × that setup's share of the source over the span (the same span-level shares `attributedFigure` reads, so the
+ * average equals the attributed recount figure). The series keeps the full timeline's start (its first damage), so the skill's span is
+ * the build's. Null without a timeline.
+ */
+export function ownRecountSummary(timeline, span, reapingSources, baseResolve, setupKey) {
+  if (!timeline?.bySource || !timeline.total?.length) return null;
+  const rows = recountRows(timeline, span, reapingSources);
+  const resolve = windowResolver(rows, baseResolve);
+  const series = new Float64Array(timeline.total.length);
+  for (const row of rows) {
+    const share = shareOf(resolve(row.key, row.perDot), setupKey);
+    const source = timeline.bySource[row.key];
+    if (!(share > 0) || !source) continue;
+    for (let bin = 0; bin < series.length; bin++) series[bin] += (source[bin] || 0) * share;
+  }
+  return summarizeRecount({ ...timeline, total: series, bySource: {} }, { span });
+}
+
+/**
+ * A setup's own damage in the sidebar's windows: { sustained, five, twenty, recount, highest, last, modeled, whole }. `recount`,
+ * `highest` and `last` are its own 60 s recount average, best 5 s and last 5 s. `whole`: every window is wholly this setup's, so the
+ * build totals stand for it unchanged.
  */
 export function skillDamageWindows(planner, setupKey, span) {
   const resolve = sourceAttribution(planner);
@@ -138,14 +159,17 @@ export function skillDamageWindows(planner, setupKey, span) {
   const timeline = planner.dummyRecount?.timeline;
   const reapSources = paths?.sustained?.reaping?.sources || [];
   const recount = attributedFigure(recountRows(timeline, span, reapSources), resolve, setupKey);
+  let ownRecount = null;
+  try { ownRecount = ownRecountSummary(timeline, span, reapSources, resolve, setupKey); } catch { ownRecount = null; }
+  const highest = ownRecount ? ownRecount.highest5sDps : 0, last = ownRecount ? ownRecount.last5sDps : 0;
   if (paths) {
     const sustained = attributedFigure(damagePathRows(paths.sustained), resolve, setupKey);
     const five = attributedFigure(damagePathRows(paths.fiveSeconds), resolve, setupKey);
     const twenty = attributedFigure(damagePathRows(paths.twentySeconds), resolve, setupKey);
     const all = [sustained, five, twenty, recount];
-    return { sustained: sustained.value, five: five.value, twenty: twenty.value, recount: recount.value, modeled: all.some((item) => item.any), whole: all.every((item) => item.whole) };
+    return { sustained: sustained.value, five: five.value, twenty: twenty.value, recount: recount.value, highest, last, modeled: all.some((item) => item.any), whole: all.every((item) => item.whole) };
   }
   // No damage paths: an Ignite-only Scorching Beam build, whose windows are its beam, Ignite and Reaps (recount keys beam / ignite /
   // reap:N), all the beam's; anything else in the timeline is no skill's and makes the beam's figures partial.
-  return { sustained: null, five: null, twenty: null, recount: recount.value, modeled: recount.any, whole: recount.whole, pathless: true };
+  return { sustained: null, five: null, twenty: null, recount: recount.value, highest, last, modeled: recount.any, whole: recount.whole, pathless: true };
 }

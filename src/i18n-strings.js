@@ -62,6 +62,10 @@ export const ZH_CN = Object.freeze({
   "5 s window": "前 5 秒",
   "20 s window": "前 20 秒",
   "{seconds} s recount": "{seconds} 秒统计",
+  // The sidebar's recount rows, like the in-game training dummy recount (2026-12-01)
+  "{seconds} s average": "{seconds} 秒平均",
+  "Highest 5 s": "5 秒最高",
+  "Last 5 s": "最后 5 秒",
   // The damage rows' damage-limit tooltip (2026-12-01, src/damage-limit-tooltip.js)
   "Damage limit": "伤害上限",
   "The game lets at most {budget} land from you on one target per 0.2 s ({perSecond} per second). Damage past it is lost.": "游戏每 0.2 秒最多让你对同一目标造成 {budget} 伤害（每秒 {perSecond}），超出部分会被舍弃。",
@@ -387,9 +391,9 @@ export const ZH_CN = Object.freeze({
   "Average DPS in a span of time": "一段时间内的平均 DPS",
   "Highest DPS in 5s": "5 秒内最高 DPS",
   "Average DPS in 5s": "5 秒内平均 DPS",
-  "Average over the first 10 seconds on the level 85 dummy, starting clean.": "85 级木桩前 10 秒的平均值，从干净状态开始。",
-  "Best 5-second window in those 10 seconds.": "这 10 秒中最高的 5 秒窗口。",
-  "The last 5 seconds, like the in-game recount.": "最后 5 秒，与游戏内统计相同。",
+  "Average over the first 60 seconds on the level 85 dummy, starting clean.": "85 级木桩前 60 秒的平均值，从干净状态开始。",
+  "Best 5-second window in those 60 seconds.": "这 60 秒中最高的 5 秒窗口。",
+  "The last 5 seconds of those 60 seconds, like the in-game recount.": "这 60 秒的最后 5 秒，与游戏内统计相同。",
   "Share by source over {seconds} s": "{seconds} 秒内各来源占比",
   "Showing {shown} of {count} sources": "显示 {count} 个来源中的 {shown} 个",
   "Show all": "全部显示",
@@ -883,7 +887,7 @@ export const ZH_CN = Object.freeze({
   "{name} added": "{name} 已添加",
 
   // Damage path views
-  "10 s recount": "10 秒统计",
+  "60 s recount": "60 秒统计",
   "20-second average to the Lv.85 dummy": "对 85 级木桩的 20 秒平均值",
   "5 s after target": "目标承受后 5 秒",
   "Active DoT": "生效的持续伤害",
@@ -1094,5 +1098,14 @@ export const ZH_CN = Object.freeze({
   "Prism": "棱镜",
   "Selected": "已选择",
   "Locked": "已锁定",
-  "Open": "可选"
+  "Open": "可选",
+
+  // Calculations: Damage over time chart on the dummy recount panel
+  "Damage Chart": "伤害图表",
+  "Average": "平均",
+  "Average so far": "当前平均",
+  "Show as table": "以表格显示",
+  "Time": "时间",
+  "{seconds} s": "{seconds} 秒",
+  "Damage Chart: average {average} DPS over {seconds} s, highest second {peak} at {time} s": "伤害图表：{seconds} 秒内平均 {average} DPS，最高的一秒 {peak}（第 {time} 秒）"
 });

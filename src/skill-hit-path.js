@@ -72,7 +72,7 @@ export function skillHitPathModel(hit, { format: rawFormat, recountDps = null } 
     final: { label: `${hit.name} hit DPS to the Lv.85 dummy`, raw: hit.combat.dps, unit: "DPS", chainLabel: "Hit DPS" },
     windows: [
       { label: "5 s window", value: `${format(hit.combat.fiveSecondAverageDps)} DPS`, note: "whole uses from the first use at 1 / rate" },
-      recountDps != null ? { label: "10 s recount", value: `${format(recountDps)} DPS`, note: "the stat sheet's dummy figure", emphasis: true } : null,
+      recountDps != null ? { label: "60 s recount", value: `${format(recountDps)} DPS`, note: "the stat sheet's dummy figure", emphasis: true } : null,
       { label: "20 s window", value: `${format(hit.combat.twentySecondAverageDps)} DPS`, note: "whole uses" },
       { label: "Town panel", value: `${format(hit.town.dpsNoCrit)} DPS`, note: `hypothesis: average hit × hits/use × uses/s, no crit, no target layers (${format(hit.town.dps)} with the crit expectation; Flame Jet Lv16 panel read 170 vs 170.7 / 175.0)` }
     ],

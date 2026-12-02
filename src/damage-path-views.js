@@ -410,7 +410,7 @@ export function ailmentPathModel(ailment, { format: rawFormat, recountDps = null
     final: { label: `Steady-state ${ailment.name} DPS to the Lv.85 dummy`, raw: ailment.combat.steadyDps, unit: "DPS", chainLabel: "Steady DPS" },
     windows: [
       { label: "5 s window", value: `${format(ailment.combat.fiveSecondAverageDps)} DPS`, note: "average from a fresh target" },
-      recountDps != null ? { label: "10 s recount", value: `${format(recountDps)} DPS`, note: "the stat sheet's dummy figure", emphasis: true } : null,
+      recountDps != null ? { label: "60 s recount", value: `${format(recountDps)} DPS`, note: "the stat sheet's dummy figure", emphasis: true } : null,
       { label: "20 s window", value: `${format(ailment.combat.twentySecondAverageDps)} DPS`, note: "average from a fresh target" },
       { label: "Town panel", value: range({ min: ailment.town.minimumDps, max: ailment.town.maximumDps }), note: "no target layers" }
     ],
@@ -458,7 +458,7 @@ export function reapingPathModel(window, { format: rawFormat, label = "20-second
     subtitle: label,
     ariaLabel: "Reaping damage calculation",
     final: { label: `Estimated total Reaping DPS to the Lv.85 dummy · ${label}`, raw: reaping.reapingDps, unit: "DPS", chainLabel: "Reaping DPS" },
-    windows: recountDps != null ? [{ label: "10 s recount", value: `${format(recountDps)} DPS`, note: "all Reaping sources on the stat sheet", emphasis: true }] : [],
+    windows: recountDps != null ? [{ label: "60 s recount", value: `${format(recountDps)} DPS`, note: "all Reaping sources on the stat sheet", emphasis: true }] : [],
     intro: "Each Reaping source has its own trigger and recovery against the target and settles a duration of every active damage over time at once.",
     stages,
     footnotes: [`The damage over time used here is the ${escapeHtml(label)} of each ailment. Exact trigger timing is not exposed, so this is a theoretical estimate.`]
@@ -504,7 +504,7 @@ export function combinedPathModel(paths, { format: rawFormat, recountTotalDps = 
   }).filter((stage) => stage.sources.some((item) => item.value > 0));
   const windows = [
     { label: "5 s window", value: `${format(paths.fiveSeconds.totalDps)} DPS`, note: `${format(paths.fiveSeconds.totalDamage)} damage in ${paths.fiveSeconds.seconds} s` },
-    recountTotalDps != null ? { label: "10 s recount", value: `${format(recountTotalDps)} DPS`, note: "the stat sheet's dummy figure", emphasis: true } : null,
+    recountTotalDps != null ? { label: "60 s recount", value: `${format(recountTotalDps)} DPS`, note: "the stat sheet's dummy figure", emphasis: true } : null,
     { label: "20 s window", value: `${format(paths.twentySeconds.totalDps)} DPS`, note: `${format(paths.twentySeconds.totalDamage)} damage in ${paths.twentySeconds.seconds} s` },
     { label: "Steady state", value: `${format(paths.sustained.totalDps)} DPS`, note: "long-fight average" }
   ];
