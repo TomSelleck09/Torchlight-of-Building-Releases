@@ -306,11 +306,12 @@ export function compileScorchingBeamIgniteSources({ curses: resolvedCurses = nul
   ].filter((item) => item.value);
   hookInPlace("penetration", penetrationSources);
   // "For every +2% Ignite, Wilt, and Trauma Chance, +1% Ignite, Wilt, and Trauma Damage respectively" (Warlock [5,4],
-  // talent batch chunk 3): increased Ignite damage from the raw (uncapped) Ignite chance, whole steps (provisional).
+  // talent batch chunk 3): increased Ignite damage from the raw (uncapped) Ignite chance, linear (record 14855981: node 114,
+  // no GetFloorInt; town panel 2026-12-02: +120.34% at 171.91% for a +0.7 per 1% line).
   for (const line of extraSources.chanceToDamage || []) {
     const match = String(line.text).trim().match(/^For every \+(\d+(?:\.\d+)?)% Ignite, Wilt, and Trauma Chance, \+(\d+(?:\.\d+)?)% Ignite, Wilt, and Trauma Damage respectively$/i);
     const rawIgniteChance = chanceSources.reduce((sum, item) => sum + item.value, 0);
-    const value = match ? Math.floor(Math.max(0, rawIgniteChance) / Number(match[1])) * Number(match[2]) * (line.multiplier ?? 1) : 0;
+    const value = match ? Math.max(0, rawIgniteChance) / Number(match[1]) * Number(match[2]) * (line.multiplier ?? 1) : 0;
     if (value) increasedSources.push(entry(line.source, value, "Increased damage", `${Math.round(rawIgniteChance * 100) / 100}% Ignite chance`, { text: line.text, stat: "igniteDamagePercent" }));
   }
   if (extraSources.fieryFantasy) {

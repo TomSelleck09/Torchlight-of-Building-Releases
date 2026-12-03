@@ -451,8 +451,9 @@ export function calculateAilment({ ailmentKey, modifierTexts = [], shared, crit 
   const chancePercent = chance.percent;
   // Fiery Fantasy core (from the Ethereal Prism): chance above 100% becomes additional damage.
   // "For every +2% Ignite, Wilt, and Trauma Chance, +1% Ignite, Wilt, and Trauma Damage respectively" (Warlock [5,4];
-  // talent batch chunk 3): increased damage of each ailment from its own raw (uncapped) chance, whole steps of the given
-  // chance (rounding down: provisional), like Fiery Fantasy reads the uncapped sum. Uncapped chance is user-confirmed
+  // talent batch chunk 3): increased damage of each ailment from its own raw (uncapped) chance, linear in it (record 14855981:
+  // node 114 from the chance field, no GetFloorInt; the user's town panel 2026-12-02 reads +120.34% at 171.91% for a +0.7 per 1%
+  // line, not the whole-step 119%), like Fiery Fantasy reads the uncapped sum. Uncapped chance is user-confirmed
   // (2026-10-12: "The chance is not capped").
   // Ignite takes it from the Ignite ledger (src/theoretical-sources.js), which every Ignite path shares.
   const chanceToDamage = ailmentKey === "ignite" ? [] : inputs ? (inputs.chanceToDamage || []) : modifierTexts.map((line) => {
@@ -460,7 +461,7 @@ export function calculateAilment({ ailmentKey, modifierTexts = [], shared, crit 
     return match ? { source: line.source, text: line.text, per: Number(match[1]), value: Number(match[2]) * (line.multiplier ?? 1) } : null;
   }).filter(Boolean);
   for (const line of chanceToDamage) {
-    const value = Math.floor(Math.max(0, rawChancePercent) / line.per) * line.value;
+    const value = Math.max(0, rawChancePercent) / line.per * line.value;
     if (value) typed.increased.push({ source: line.source, text: `${line.text} (${Math.round(rawChancePercent * 100) / 100}% ${definition.name} chance)`, value, ...(line.recipe ? { recipe: line.recipe } : {}) });
   }
   if (fieryFantasy && rawChancePercent > 100) typed.additional.push({ source: "Core talent: Fiery Fantasy", text: `+3% additional ${definition.name} Damage per +1% chance above 100% (${Math.round(rawChancePercent * 100) / 100}% chance)`, value: Math.min(150, 3 * (rawChancePercent - 100)) });

@@ -914,6 +914,7 @@ function clauseStatus(text, planner, { allowGeneric = true } = {}) {
   // Residual (C) wordings that cannot change dummy damage (src/line-families.js RESIDUAL_C_RULES).
   const residual = residualNonDamageStatus(text);
   if (residual && heldMovementSpeedRead(text, planner)) return "In calc";
+  if (residual && maxChargesLineRead(text, planner)) return "In calc";
   if (residual) return residual.status;
   // "Precise: X gains an additional base effect: …" acts only while the Precise: X aura is active (residual batch P10: it read
   // In calc without Fearless, judged by its stripped body). No reader adds the effect to the aura yet: Not modeled when active.
@@ -958,14 +959,7 @@ function clauseStatus(text, planner, { allowGeneric = true } = {}) {
   // A plain "+N Max Charges" (record 139226: field 2006020, no tag; G5, user decision 2026-11-30): In calc where Mass Effect's per-charge
   // Effect reads it below its cap, on Aim (src/aim-model.js chargeSources `untagged`, cap 3 charges) or on an Empower skill
   // (src/empower-effects.js `chargeLines`); elsewhere the family's badge stands.
-  const plainCharges = normalizePercentageText(text).replace(/\s+/g, " ").trim().match(/^\+?\d+ Max Charges$/i);
-  if (plainCharges && planner) {
-    const aim = planner.aim;
-    const aimReads = aim?.active && aim.chargesSource !== "manual" && (aim.sources || []).some((item) => item.source === "Support: Mass Effect")
-      && (aim.chargeSources || []).some((item) => item.untagged) && (aim.chargeSources || []).filter((item) => !item.untagged).reduce((sum, item) => sum + (Number(item.value) || 0), 0) < 3;
-    const empowerReads = (planner.empowerEffects?.entries || []).some((entry) => entry.active !== false && (entry.sources || []).some((item) => item.chargeLines?.length));
-    if (aimReads || empowerReads) return "In calc";
-  }
+  if (maxChargesLineRead(text, planner)) return "In calc";
   // Plain "±X% Skill Effect Duration" / "±X% Cooldown Recovery Speed": Aim reads both (src/aim-model.js: its duration, and the
   // recast at cooldown end), so they are In calc where they change Aim's derived uptime; otherwise the other readers decide
   // (Activation Medium / Wind Rhythm cadence) or the stat sheet counts them (survey 2026-10-13 §4.1: Counted in stats on Selena
@@ -1003,6 +997,14 @@ function clauseStatus(text, planner, { allowGeneric = true } = {}) {
   // lengthens The Cycle I Resist's T (src/selena-dance.js resolveCycleResist): In calc while that Reap is active. Both read
   // "Not modeled" before (Kismet: Growth Ring; pact badge audit 2026-10-13).
   if (/^[+-]?[\d.]+% Terra Charge (?:Recovery|Restoration) Speed$/i.test(text) && planner?.danceOfTheDeep) return planner.danceOfTheDeep.mainIsTerra ? "In calc" : "Inactive";
+  // Demolisher Charge Restoration Speed (field 2403020; 3.5 T Groundshaker audit G4, src/skill-hit-model.js demolisherRecoveryLines): In calc
+  // where a modeled Demolisher skill hit reads its charge cadence (the hammer form only while a hammer is held), else Inactive.
+  const demolisherRecovery = text.match(/^\+[\d.]+% Demolisher Charge (?:Restoration|Recovery) Speed( when wielding a hammer)?$/i);
+  if (demolisherRecovery && planner?.skillHits) {
+    const reader = planner.skillHits.some((hit) => hit.modeled !== false && Number.isFinite(hit.rate?.demolisherEverySeconds));
+    const hammer = [planner.weaponAttack?.mainHand?.weapon ? planner.weaponAttack.mainHand.type : null, planner.weaponAttack?.offHand?.weapon ? planner.weaponAttack.offHand.type : null].some((type) => /Hammer$/.test(type || ""));
+    return reader && (!demolisherRecovery[1] || hammer) ? "In calc" : "Inactive";
+  }
   // Kingly Armor's "set to N% of the default value" replaces those lines (src/selena-dance.js RECOVERY_SET).
   if (/^Terra Charge ?'s Restoration Speed is set to [\d.]+ ?% of the default value$/i.test(text) && planner?.danceOfTheDeep) return planner.danceOfTheDeep.mainIsTerra ? "In calc" : "Inactive";
   if (/^\+[\d.]+% Terra Skill Duration$/i.test(text) && planner?.cycleResist?.active) return "In calc";
@@ -2020,6 +2022,23 @@ function maxAfflictionFireStatus(text, planner) {
 // The Scorching Beam's hits take both Magmaskull lines (per-path badge check F1, 2026-11-30; src/planner.js beamAfflictionFire): the beam is no
 // skill hit, so its entries sit on afflictionFireHits.beam.
 const beamTakes = (planner, key) => Boolean(planner?.afflictionFireHits?.beam?.entries?.some((entry) => entry.key === key && entry.applied));
+// A Max Charges line (src/max-charges.js; G5 2026-11-30 for the plain "+N Max Charges", since 2026-12-03 also "+N Max <Tag> Skill Charges" and
+// "+N Max Charges for <Skill>", user decision): read where Mass Effect's per-charge Effect reads it below its cap, on Aim (src/aim-model.js
+// chargeSources `untagged`; Mass Effect counts the charges gained, not Aim's base) or on an Empower skill (src/empower-effects.js `chargeLines`).
+function maxChargesLineRead(text, planner) {
+  if (!planner) return false;
+  const lineText = normalizePercentageText(String(text ?? "")).replace(/\s+/g, " ").trim();
+  const plainCharges = /^\+?\d+ Max Charges$/i.test(lineText);
+  const scopedCharges = !plainCharges && /^\+?\d+ Max (?:[A-Za-z]+ Skill Charges|Charges for (?!the supported skill).+)$/i.test(lineText);
+  if (!plainCharges && !scopedCharges) return false;
+  const aim = planner.aim;
+  const aimReads = plainCharges && aim?.active && aim.chargesSource !== "manual" && (aim.sources || []).some((item) => item.source === "Support: Mass Effect")
+    && (aim.chargeSources || []).some((item) => item.untagged) && (aim.chargeSources || []).filter((item) => !item.untagged && item.source !== "Aim base").reduce((sum, item) => sum + (Number(item.value) || 0), 0) < 3;
+  const norm = (value) => normalizePercentageText(String(value ?? "")).replace(/\s+/g, " ").trim();
+  const empowerReads = (planner.empowerEffects?.entries || []).some((entry) => entry.active !== false && (entry.sources || []).some((item) => (item.chargeLines || []).some((line) => plainCharges || norm(line.text).split(/\s*\|\s*/).includes(lineText))));
+  return Boolean(aimReads || empowerReads);
+}
+
 export function refineCoverage(status, text, planner = context, baseForClause = null) {
   // A plain "+X% Attack Speed" with no reader on the board (15 T Homing Frost Bolt audit B12: Fallen Starlight's on a Spell-only board read In
   // calc, ×1 on leave-one-out): no modeled attack-speed use, Sentry, Spell Burst Attack Speed share, Vendetta or Rehan; it does not reach

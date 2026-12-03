@@ -1,3 +1,4 @@
+import { HERO_TRAIT_SUPPORT_SLOTS } from "./hero-trait-slot-supports.js";
 import { additionalDamagePathSources } from "./damage-path-sources.js";
 import { neutralStatuses, refineCoverage, setCoverageContext, dazeStatus, coreLinesCoverage } from "./line-coverage.js";
 import { damagePathPanelMarkup } from "./damage-path-panel.js";
@@ -24,7 +25,9 @@ import { coverageBadge, gearCopyReason, gearJoinedLineParts, gearLineCoverage, g
 import { scorchingBeamBaseHits, strippedBeamHitCoefficient } from "./scorching-beam-base-hit.js";
 import { damagePathControlsMarkup, renderStatSheet } from "./stat-sheet.js";
 import { selectStatTab } from "./stat-sheet-tabs.js";
-import { ALL_SKILLS, fitSidebarSpacing, sidebarDamageLimitHtml, statsSidebarMarkup, statsSidebarModel } from "./stats-sidebar.js";
+import { ALL_SKILLS, fitSidebarSpacing, sidebarDamageLimitHtml, sidebarKillTimeInputs, statsSidebarMarkup, statsSidebarModel } from "./stats-sidebar.js";
+import { readKillTimePrefs, writeKillTimePrefs } from "./kill-time.js";
+import { killTimeBossTooltipHtml, killTimeTooltipHtml, sidebarKillTime } from "./kill-time-tooltip.js";
 import { skillUptimeHtml } from "./skill-uptime.js";
 import { minionSkillRatesHtml, summonMinionSkillRates } from "./minion-skill-rates.js";
 import { fireHitMitigation, mitigateScorchingBeamCycle } from "./target-hit-mitigation.js";
@@ -132,7 +135,7 @@ import { normalizeSunsEmbraceItem } from "./suns-embrace-normalization.js";
 import { legendaryModifierSignature, reconcileLegendaryModifiers } from "./legendary-modifier-signature.js";
 import { applyLegendaryEditorEdits, editableLegendarySlots, legendaryEditorModel, legendarySourceForItem, legendaryTierForText, rollValuesFromText } from "./legendary-editor-model.js";
 import { legendaryLineTiers, legendaryTierTemplate } from "./legendary-affix-tiers.js";
-import { MEMORY_RARITIES, craftTierChoices, memoryRarityLabel, memoryRevivalFlag, memoryRevivalOptions, memoryTierEligibility, revivedAffixRevivalOption } from "./affix-tier-eligibility.js";
+import { MEMORY_RARITIES, craftTierChoices, memoryAffixSlotFlag, memoryAffixSlots, memoryRarityLabel, memoryRevivalFlag, memoryRevivalOptions, memoryTierEligibility, revivedAffixRevivalOption, trimMemoryDraftToRarity } from "./affix-tier-eligibility.js";
 import { allPlaceholderTemplates, keywordRollParts, placeholderOption, placeholderOptionForText, placeholderOptionTemplate, placeholderPool } from "./legendary-placeholder-pools.js";
 import { itemCardRarity } from "./graft-legendaries.js";
 import { upgradeLegacyCapturedCorrosion } from "./legacy-corrosion-migration.js";
@@ -1040,6 +1043,11 @@ for (const type of ["click", "dblclick", "pointerdown", "mousedown", "contextmen
 let sidebarSkillName = "";
 // The last rendered sidebar view: the damage rows' damage-limit tooltip reads it (sidebarDamageLimitHtml).
 let sidebarDamageView = null;
+// The Timemark kill-time indicator (src/kill-time.js): per-viewer tier / boss / map-modifier choices in localStorage (display only, never
+// the build), and its last rendered view for the two dropdowns' hovers.
+const killTimeStorage = (() => { try { return window.localStorage; } catch { return null; } })();
+let killTimePrefs = readKillTimePrefs(killTimeStorage);
+let sidebarKillTimeView = null;
 function renderStatsSidebar() {
   const sidebar = $("#stats-sidebar");
   if (!sidebar) return;
@@ -1049,7 +1057,8 @@ function renderStatsSidebar() {
   const sidebarModel = statsSidebarModel(planner, selectedStatSheetSkill, characterResources(planner), format);
   sidebarSkillName = sidebarModel.skillName || "";
   sidebarDamageView = sidebarModel;
-  sidebar.innerHTML = statsSidebarMarkup(sidebarModel, format, escapeHtml, (name) => artwork(tliArt.skills[name], "", "skill-glyph sidebar-skill-icon"));
+  try { sidebarKillTimeView = sidebarModel.options.length ? sidebarKillTime(planner, { ...sidebarKillTimeInputs(planner, sidebarModel), prefs: killTimePrefs }) : null; } catch { sidebarKillTimeView = null; }
+  sidebar.innerHTML = statsSidebarMarkup(sidebarModel, format, escapeHtml, (name) => artwork(tliArt.skills[name], "", "skill-glyph sidebar-skill-icon"), sidebarKillTimeView);
   for (const details of sidebar.querySelectorAll("details[data-sidebar-section]")) if (sidebarClosedSections.has(details.dataset.sidebarSection)) details.open = false;
   fitSidebarSpacing(sidebar);
 }
@@ -1119,6 +1128,74 @@ $("#stats-sidebar").addEventListener("keydown", (event) => {
   setSidebarSkillActive(options[Math.max(0, Math.min(options.length - 1, next))]);
 });
 document.addEventListener("click", (event) => { if (!event.target.closest?.(".sidebar-skill-picker")) closeSidebarSkillList({ focus: false }); });
+// Kill-time dropdowns (tier, boss) in the Main skill heading: the same listbox pattern as the Main skill picker; the tier popover also
+// holds the map-modifier switch. A choice re-renders the sidebar only (display only) and keeps the focus on its button.
+function killTimePopover(kind) { return $(`#killtime-${kind}-popover`); }
+function setKillTimeActive(list, option) {
+  if (!list || !option) return;
+  for (const item of list.querySelectorAll("[role=option]")) item.classList.toggle("active", item === option);
+  list.setAttribute("aria-activedescendant", option.id);
+}
+function closeKillTimeLists({ focus = null } = {}) {
+  for (const kind of ["tier", "boss"]) {
+    const popover = killTimePopover(kind);
+    if (popover && !popover.hidden) { popover.hidden = true; $(`#killtime-${kind}`)?.setAttribute("aria-expanded", "false"); if (focus === kind) $(`#killtime-${kind}`)?.focus(); }
+  }
+}
+function openKillTimeList(kind, focusLast = false) {
+  closeKillTimeLists();
+  closeSidebarSkillList({ focus: false });
+  hidePlannerTooltip();
+  const popover = killTimePopover(kind), list = $(`#killtime-${kind}-list`);
+  if (!popover || !list) return;
+  popover.hidden = false;
+  $(`#killtime-${kind}`)?.setAttribute("aria-expanded", "true");
+  const options = [...list.querySelectorAll("[role=option]")];
+  setKillTimeActive(list, focusLast ? options.at(-1) : list.querySelector("[aria-selected=true]") || options[0]);
+  list.focus();
+}
+function setKillTimePrefs(change, focusSelector) {
+  killTimePrefs = { ...killTimePrefs, ...change };
+  writeKillTimePrefs(killTimeStorage, killTimePrefs);
+  runGuardedRender(() => renderStatsSidebar());
+  if (focusSelector) $(focusSelector)?.focus();
+}
+$("#stats-sidebar").addEventListener("click", (event) => {
+  const option = event.target.closest("[data-killtime-list] [role=option]");
+  if (option) { const kind = option.closest("[data-killtime-list]").dataset.killtimeList; setKillTimePrefs({ [kind]: option.dataset.killtimeValue }, `#killtime-${kind}`); return; }
+  if (event.target.closest("[data-killtime-mapmods]")) { setKillTimePrefs({ mapModifiers: !killTimePrefs.mapModifiers }, "#killtime-tier"); return; }
+  const toggle = event.target.closest("[data-killtime-toggle]");
+  if (toggle) { const kind = toggle.dataset.killtimeToggle; if (killTimePopover(kind)?.hidden) openKillTimeList(kind); else closeKillTimeLists({ focus: kind }); }
+});
+$("#stats-sidebar").addEventListener("keydown", (event) => {
+  const toggle = event.target.closest?.("[data-killtime-toggle]");
+  if (toggle) {
+    if (["ArrowDown", "ArrowUp", "Enter", " "].includes(event.key)) { event.preventDefault(); openKillTimeList(toggle.dataset.killtimeToggle, event.key === "ArrowUp"); }
+    return;
+  }
+  const popover = event.target.closest?.(".killtime-popover");
+  if (!popover) return;
+  const kind = popover.id.replace(/^killtime-|-popover$/g, "");
+  if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeKillTimeLists({ focus: kind }); return; }
+  const list = event.target.closest("[data-killtime-list]");
+  if (event.key === "Tab") {
+    // In the tier popover Tab moves between the list and the map-modifier switch; elsewhere it closes the popover.
+    const mapSwitch = popover.querySelector("[data-killtime-mapmods]");
+    if (mapSwitch && list && !event.shiftKey) { event.preventDefault(); mapSwitch.focus(); return; }
+    if (mapSwitch && !list && event.shiftKey) { event.preventDefault(); popover.querySelector("[data-killtime-list]")?.focus(); return; }
+    closeKillTimeLists();
+    return;
+  }
+  if (!list) return;
+  const options = [...list.querySelectorAll("[role=option]")];
+  const index = options.findIndex((item) => item.classList.contains("active"));
+  if (event.key === "Enter" || event.key === " ") { event.preventDefault(); const value = options[index]?.dataset.killtimeValue; if (value) setKillTimePrefs({ [kind]: value }, `#killtime-${kind}`); return; }
+  const next = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: options.length - 1 }[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  setKillTimeActive(list, options[Math.max(0, Math.min(options.length - 1, next))]);
+});
+document.addEventListener("click", (event) => { if (!event.target.closest?.(".killtime-picker")) closeKillTimeLists(); });
 
 function renderCandidateViews() {
   if (renderWouldCalculate()) { scheduleCandidateRender(); return; }
@@ -1843,10 +1920,8 @@ function renderCarinoAmmoSelector(){
   $("#carino-ammo-options").innerHTML=options.map((entry)=>`<button type="button" class="sage-scent-option carino-ammo-option ${installed.includes(entry.name)?"installed":""}" data-select-carino-ammo="${escapeHtml(entry.name)}" ${installed.includes(entry.name)?"disabled":""}>${artwork(entry.icon,entry.name,"support-art")}<span><strong>${currentLanguage()==="en"?escapeHtml(entry.name.replace(/ \((Magnificent|Noble)\)$/,"")):gameName("support",entry.name)}</strong><small><i>${escapeHtml(t(titleCase(entry.category)))}</i><i>${entry.exclusiveFor?gameName("skill",entry.exclusiveFor):escapeHtml(t("Projectile compatible"))}</i></small><small>${(entry.effects||[]).map((effect)=>gameLineHtml("support",effect)).join(" ")}</small></span></button>`).join("")||'<p class="hero-selector-empty">No matching Projectile supports.</p>';
 }
 
-const heroTraitSupportConfig = {
-  "rosa-high-court-chariot": { hero:"High Court Chariot", skill:"Holy Domain" },
-  "moto-charge-calling": { hero:"Charge Calling", skill:"Charge Calling" }
-};
+// The hero-trait support slots, shared with the calculation (src/hero-trait-slot-supports.js; user decision 2026-12-02).
+const heroTraitSupportConfig = HERO_TRAIT_SUPPORT_SLOTS;
 
 function heroTraitSupportOptions(){
   return refdataSupportCatalogSs13.filter((support)=>!support.passiveOnly&&["regular","magnificent","noble","activation"].includes(support.category));
@@ -2239,11 +2314,20 @@ function memoryRevivalControls(draft){
   const tiers=revivedAffixTiers(draft.revivedAffix),active=tiers.find((entry)=>entry.tier===draft.revivedTier)||tiers[0],range=revivedAffixRollRange(active?.effect),roll=range?Math.max(range.min,Math.min(range.max,draft.revivedRoll??range.max)):null;
   return `<h3>${t("Memory Revival")}</h3><label class="memory-wax"><span>Wax and Wane (${waxAndWaneLabel(draft.rarity,draft.enhancementLevel)})</span><input type="checkbox" data-memory-field="waxAndWane" ${draft.waxAndWane?"checked":""} ${allowed.waxAndWane||draft.waxAndWane?"":"disabled"}></label>${draft.waxAndWane?flag("waxAndWane","Wax and Wane"):""}<label class="memory-wax"><span>${t("Rising Moon (T0 fixed affixes)")}</span><input type="checkbox" data-memory-field="risingMoon" ${draft.risingMoon?"checked":""} ${allowed.risingMoon||draft.risingMoon?"":"disabled"}></label>${draft.risingMoon?flag("risingMoon","Rising Moon"):""}<label>${t("Revived Affix")}<select data-memory-field="revivedAffix" aria-label="${t("Revived affix")}"><option value="">${t("None")}</option>${regular?`<optgroup label="Regular Revived Affixes">${regular}</optgroup>`:""}${lunar?`<optgroup label="Lunar Phase">${lunar}</optgroup>`:""}${saved}</select></label>${revivedFlag}${active?`<div class="memory-revived-controls"><span class="memory-tier-row">${tiers.map((entry)=>`<button type="button" class="${entry.tier===active.tier?"active":""}" data-revived-tier="${entry.tier}">T${entry.tier}</button>`).join("")}</span>${range?`<div class="memory-roll-controls"><input type="range" min="${range.min}" max="${range.max}" value="${roll}" data-memory-field="revivedRoll" aria-label="${t("Revived affix roll slider")}"><input type="number" min="${range.min}" max="${range.max}" step="1" value="${roll}" data-memory-field="revivedRoll" aria-label="${t("Revived affix roll value")}"></div>`:""}</div>`:""}`;
 }
+// Affix slots by rarity (src/affix-tier-eligibility.js memoryAffixSlots; user 2026-12-03: Normal 0, Magic and Rare 1, Epic and Ultimate 2 of each): the
+// rarity's slots, plus a slot past them that still holds a saved affix, flagged "Kept as saved" (the calculation reads it as stored).
+function memoryAffixSlotControls(group,count,entries,label){
+  return memoryDraft[group].map((value,index)=>{
+    if(index>=count&&!value)return "";
+    const flag=memoryAffixSlotFlag(group,index,memoryDraft.rarity);
+    return `${memoryAffixControl(group,index,value,entries,`${label} ${index+1}`)}${flag?`<small class="affix-level-warning" data-memory-slot-flag="${group}.${index}">Kept as saved: ${escapeHtml(flag)}</small>`:""}`;
+  }).join("");
+}
 function renderHeroMemoryCraft(){
   const draft=memoryDraft,maxEnhancement=memoryMaxEnhancementForRarity(draft.rarity),pool=(kind)=>{const base=heroMemoryAffixesSs13.filter((entry)=>entry.type===draft.type&&entry.kind===kind);return kind==="Fixed Affix"&&draft.risingMoon?[...base,...heroMemoryFixedT0AffixesSs13.filter((entry)=>entry.type===draft.type&&!base.some((item)=>memoryAffixKey(item.effect)===memoryAffixKey(entry.baseEffect))).map((entry)=>({...entry,effect:entry.baseEffect}))]:base;}, select=(field,value,entries,label)=>`<select data-memory-field="${field}" aria-label="${label}"><option value="">${t("None")}</option>${entries.map((entry)=>`<option value="${escapeHtml(entry.effect)}" ${value===entry.effect?"selected":""}>${escapeHtml(displayGameTemplate("memory",entry.label||entry.effect))}</option>`).join("")}</select>`;
-  const baseContext=draftBaseTraitContext();
+  const baseContext=draftBaseTraitContext(),slots=memoryAffixSlots(draft.rarity);
   $("#hero-memory-title").textContent=editingMemoryId?"Edit Memory":"Craft Memory";
-  $("#hero-memory-content").innerHTML=`<div class="hero-memory-craft"><section class="hero-memory-form"><label>${t("Memory Type")}</label><div class="hero-memory-choice-row memory-types">${Object.values(memoryTypesByTier).map((type)=>`<button type="button" class="${draft.type===type?"active":""}" data-memory-type="${type}"><img src="${heroMemoryIcon(type)}" alt="">${type}</button>`).join("")}</div><label>Crafting Rarity *</label><div class="hero-memory-choice-row rarities">${MEMORY_RARITIES.map(({key,label})=>`<button type="button" class="memory-rarity-${key} ${draft.rarity===key?"active":""}" data-memory-rarity="${key}">${escapeHtml(t(label))}</button>`).join("")}</div><label>Base Stat *${select("baseStat",draft.baseStat,pool("Base Stats").map((entry)=>({...entry,label:memoryBaseStatLabel(entry.effect)})),"Base stat")}</label><label>Enhancement Level <strong>Lv.${draft.enhancementLevel}</strong><span class="memory-roll-controls memory-enhancement-controls"><input type="range" min="1" max="${maxEnhancement}" value="${draft.enhancementLevel}" data-memory-field="enhancementLevel" aria-label="${t("Enhancement level slider")}"><input type="number" min="1" max="${maxEnhancement}" step="1" value="${draft.enhancementLevel}" data-memory-field="enhancementLevel" aria-label="${t("Enhancement level value")}"></span></label>${memoryRevivalControls(draft)}<h3>Fixed Affixes (${draft.fixedAffixes.filter(Boolean).length}/2)</h3>${draft.fixedAffixes.map((value,index)=>memoryAffixControl("fixedAffixes",index,value,pool("Fixed Affix"),`Fixed ${index+1}`)).join("")}<h3>Random Affixes (${draft.randomAffixes.filter(Boolean).length}/2)</h3>${draft.randomAffixes.map((value,index)=>memoryAffixControl("randomAffixes",index,value,pool("Random Affix"),`Random ${index+1}`)).join("")}</section><aside><span>${t("Preview")}</span><div class="hero-memory-preview memory-rarity-${escapeHtml(draft.rarity||"normal")}">${draft.baseStat?`<header><img src="${heroMemoryIcon(draft.type)}" alt=""><div><strong>${gameName("memory",draft.type)}</strong><small>${currentLanguage()==="en"?escapeHtml(draft.rarity||"normal"):escapeHtml(t(memoryRarityLabel(draft.rarity||"normal")))} · ${escapeHtml(t("HERO MEMORY"))}</small></div></header>${memoryRevivalBadge(draft)}<p><span data-memory-enhancement-preview>Enhancement Level ${draft.enhancementLevel}/${maxEnhancement}</span><br><span data-memory-trait-preview>Trait Level ${draftMemoryTraitLevelText()}</span>${baseContext?`<br>${baseTraitSlotNoteHtml(baseContext.fit,baseContext.slotReduction)}`:""}</p><h4>${t("Implicit")}</h4><div class="memory-implicit ${draft.waxAndWane?"wax-applied":""}">${draftImplicitHtml()}</div>${draft.waxAndWane?`<h4>${t("Memory Revival")}</h4><div>Wax and Wane · ${waxAndWaneLabel(draft.rarity,draft.enhancementLevel)}</div>`:""}${draft.revivedAffix?`<h4>Revived Affix${lunarPhaseRevivedAffixesSs13.includes(draft.revivedAffix)?" · Lunar Phase":""}</h4>${memoryRevivedAffixMarkup(draft)}`:""}${draft.fixedAffixes.some(Boolean)?`<h4>${t("Fixed Affixes")}</h4>${draft.fixedAffixes.map((value,index)=>value?`<div data-memory-preview-affix="fixedAffixes.${index}">${escapeHtml(memoryResolvedAffix("fixedAffixes",index))}</div>`:"").join("")}`:""}${draft.randomAffixes.some(Boolean)?`<h4>${t("Random Affixes")}</h4>${draft.randomAffixes.map((value,index)=>value?`<div data-memory-preview-affix="randomAffixes.${index}">${escapeHtml(memoryResolvedAffix("randomAffixes",index))}</div>`:"").join("")}`:""}`:'<p class="hero-memory-preview-empty">Select a base stat to preview memory</p>'}</div><div class="hero-memory-craft-actions"><button type="button" class="button button-secondary" data-back-hero-memory>${t("Cancel")}</button><button type="button" class="button" data-save-crafted-memory ${draft.rarity&&draft.baseStat?"":"disabled"}>${editingMemoryId?"Save Changes":"Craft"}</button></div></aside></div>`;
+  $("#hero-memory-content").innerHTML=`<div class="hero-memory-craft"><section class="hero-memory-form"><label>${t("Memory Type")}</label><div class="hero-memory-choice-row memory-types">${Object.values(memoryTypesByTier).map((type)=>`<button type="button" class="${draft.type===type?"active":""}" data-memory-type="${type}"><img src="${heroMemoryIcon(type)}" alt="">${type}</button>`).join("")}</div><label>Crafting Rarity *</label><div class="hero-memory-choice-row rarities">${MEMORY_RARITIES.map(({key,label})=>`<button type="button" class="memory-rarity-${key} ${draft.rarity===key?"active":""}" data-memory-rarity="${key}">${escapeHtml(t(label))}</button>`).join("")}</div><label>Base Stat *${select("baseStat",draft.baseStat,pool("Base Stats").map((entry)=>({...entry,label:memoryBaseStatLabel(entry.effect)})),"Base stat")}</label><label>Enhancement Level <strong>Lv.${draft.enhancementLevel}</strong><span class="memory-roll-controls memory-enhancement-controls"><input type="range" min="1" max="${maxEnhancement}" value="${draft.enhancementLevel}" data-memory-field="enhancementLevel" aria-label="${t("Enhancement level slider")}"><input type="number" min="1" max="${maxEnhancement}" step="1" value="${draft.enhancementLevel}" data-memory-field="enhancementLevel" aria-label="${t("Enhancement level value")}"></span></label>${memoryRevivalControls(draft)}${slots.fixed||draft.fixedAffixes.some(Boolean)?`<h3>Fixed Affixes (${draft.fixedAffixes.filter(Boolean).length}/${slots.fixed})</h3>${memoryAffixSlotControls("fixedAffixes",slots.fixed,pool("Fixed Affix"),"Fixed")}`:""}${slots.random||draft.randomAffixes.some(Boolean)?`<h3>Random Affixes (${draft.randomAffixes.filter(Boolean).length}/${slots.random})</h3>${memoryAffixSlotControls("randomAffixes",slots.random,pool("Random Affix"),"Random")}`:""}${!slots.fixed&&!slots.random?`<p class="muted memory-no-affix-slots">${escapeHtml(t("Normal memories have no Fixed or Random affixes"))}</p>`:""}</section><aside><span>${t("Preview")}</span><div class="hero-memory-preview memory-rarity-${escapeHtml(draft.rarity||"normal")}">${draft.baseStat?`<header><img src="${heroMemoryIcon(draft.type)}" alt=""><div><strong>${gameName("memory",draft.type)}</strong><small>${escapeHtml(t(memoryRarityLabel(draft.rarity||"normal")))} · ${escapeHtml(t("HERO MEMORY"))}</small></div></header>${memoryRevivalBadge(draft)}<p><span data-memory-enhancement-preview>Enhancement Level ${draft.enhancementLevel}/${maxEnhancement}</span><br><span data-memory-trait-preview>Trait Level ${draftMemoryTraitLevelText()}</span>${baseContext?`<br>${baseTraitSlotNoteHtml(baseContext.fit,baseContext.slotReduction)}`:""}</p><h4>${t("Implicit")}</h4><div class="memory-implicit ${draft.waxAndWane?"wax-applied":""}">${draftImplicitHtml()}</div>${draft.waxAndWane?`<h4>${t("Memory Revival")}</h4><div>Wax and Wane · ${waxAndWaneLabel(draft.rarity,draft.enhancementLevel)}</div>`:""}${draft.revivedAffix?`<h4>Revived Affix${lunarPhaseRevivedAffixesSs13.includes(draft.revivedAffix)?" · Lunar Phase":""}</h4>${memoryRevivedAffixMarkup(draft)}`:""}${draft.fixedAffixes.some(Boolean)?`<h4>${t("Fixed Affixes")}</h4>${draft.fixedAffixes.map((value,index)=>value?`<div data-memory-preview-affix="fixedAffixes.${index}">${escapeHtml(memoryResolvedAffix("fixedAffixes",index))}</div>`:"").join("")}`:""}${draft.randomAffixes.some(Boolean)?`<h4>${t("Random Affixes")}</h4>${draft.randomAffixes.map((value,index)=>value?`<div data-memory-preview-affix="randomAffixes.${index}">${escapeHtml(memoryResolvedAffix("randomAffixes",index))}</div>`:"").join("")}`:""}`:'<p class="hero-memory-preview-empty">Select a base stat to preview memory</p>'}</div><div class="hero-memory-craft-actions"><button type="button" class="button button-secondary" data-back-hero-memory>${t("Cancel")}</button><button type="button" class="button" data-save-crafted-memory ${draft.rarity&&draft.baseStat?"":"disabled"}>${editingMemoryId?"Save Changes":"Craft"}</button></div></aside></div>`;
   const traitPreview=$("#hero-memory-content [data-memory-trait-preview]");
   if(traitPreview)traitPreview.innerHTML=`Trait Level <b class="memory-trait-bonus">${draftMemoryTraitLevelText()}</b>`;
   $("#hero-memory-content").querySelectorAll("[data-memory-preview-affix]").forEach((preview)=>{
@@ -2459,7 +2543,7 @@ function renderInventoryItemDialog(){
   if(inventoryItemEditing){
     $("#inventory-item-dialog").classList.add("gear-editor-dialog");
     const weaponType=itemWeaponType(item), sequenceEntries=towerSequencesForType(weaponType);
-    $("#inventory-item-body").innerHTML=`<div class="gear-edit-layout"><section><div class="gear-edit-selected"><img src="${gearIcon(item)}" alt=""><span><strong>${gameName("item",item.name)}</strong><small>${escapeHtml(item.base||titleCase(item.slot))}${isTransformedAember(item)?` <em class="aember-origin-chip">${t("From First Aember · Corroded")}</em>`:""}</small></span><button type="button" data-change-edit-item>${t("Change")}</button></div><div class="gear-edit-pair"><label>${t("Item level")}<input type="number" min="1" max="100" data-inventory-edit-level value="${item.level||100}"></label>${equipmentEnergyAllowed(item.slot)?`<label>${t("Equipment Energy")}<input type="number" min="0" data-inventory-edit-energy value="${item.energy||0}"></label>`:""}</div><label>${t("Base item")}<input data-inventory-edit-base value="${escapeHtml(item.base||"")}"></label>${item.slot==="belt"?`<label>${t("Belt Blend")}<select data-edit-belt-blend>${beltBlendOptions(item.beltBlendId)}</select></label>`:""}${sequenceEntries.length?`<label>${t("TOWER Sequence")}<select data-edit-tower-sequence>${towerSequenceOptions(weaponType,item.towerSequenceId)}</select></label>`:""}<label>${t("Corrosion Implicit")}<select data-edit-corrosion>${editCorrosionOptions(item)}</select></label><h3>${t(item.rarity==="legendary"?"Legendary Mods":legendaryEditorSource(item)?"Legendary affixes":"Prefixes and Suffixes")}</h3><div class="gear-mod-editor">${(legendaryEditorSource(item)?editableLegendarySlots(inventoryLegendaryModel(item),legendaryEditorSource(item)).map((slot)=>modifierEditorControl(item,slot.text,slot.catalogIndex)):modifiersWithoutSpecials(item).map((modifier,index)=>modifierEditorControl(item,modifier,index))).join("")||"<p>No modifiers configured.</p>"}${editCorrosionRows(item)}</div></section><aside><small>${t("Preview")}</small>${equipmentPreview(inventoryEditingPreview(item))}</aside></div>`;
+    $("#inventory-item-body").innerHTML=`<div class="gear-edit-layout"${legendaryEditorSource(item)?` data-legendary-item-id="${escapeHtml(legendaryEditorSource(item).id)}"${isTransformedAember(item)?` data-legendary-aember="true"`:""}`:""}><section><div class="gear-edit-selected ${item.rarity==="vorax"?"rarity-vorax":`rarity-${itemCardRarity("legendary",item)}`}"><img src="${gearIcon(item)}" alt=""><span><strong>${gameName("item",item.name)}</strong><small>${escapeHtml(item.base||titleCase(item.slot))}${isTransformedAember(item)?` <em class="aember-origin-chip">${t("From First Aember · Corroded")}</em>`:""}</small></span><button type="button" data-change-edit-item>${t("Change")}</button></div><div class="gear-edit-pair"><label>${t("Item level")}<input type="number" min="1" max="100" data-inventory-edit-level value="${item.level||100}"></label>${equipmentEnergyAllowed(item.slot)?`<label>${t("Equipment Energy")}<input type="number" min="0" data-inventory-edit-energy value="${item.energy||0}"></label>`:""}</div><label>${t("Base item")}<input data-inventory-edit-base value="${escapeHtml(item.base||"")}"></label>${item.slot==="belt"?`<label>${t("Belt Blend")}<select data-edit-belt-blend>${beltBlendOptions(item.beltBlendId)}</select></label>`:""}${sequenceEntries.length?`<label>${t("TOWER Sequence")}<select data-edit-tower-sequence>${towerSequenceOptions(weaponType,item.towerSequenceId)}</select></label>`:""}<label>${t("Corrosion Implicit")}<select data-edit-corrosion>${editCorrosionOptions(item)}</select></label><h3>${t(item.rarity==="legendary"?"Legendary Mods":legendaryEditorSource(item)?"Legendary affixes":"Prefixes and Suffixes")}</h3><div class="gear-mod-editor">${(legendaryEditorSource(item)?editableLegendarySlots(inventoryLegendaryModel(item),legendaryEditorSource(item)).map((slot)=>modifierEditorControl(item,slot.text,slot.catalogIndex)):modifiersWithoutSpecials(item).map((modifier,index)=>modifierEditorControl(item,modifier,index))).join("")||"<p>No modifiers configured.</p>"}${editCorrosionRows(item)}</div></section><aside><small>${t("Preview")}</small>${equipmentPreview(inventoryEditingPreview(item))}</aside></div>`;
     $("#inventory-item-dialog footer").innerHTML='<button class="button button-secondary" type="button" data-close-inventory-item>Cancel</button><button class="button" type="button" data-save-inventory-item>Save Changes</button>';
     $("#inventory-item-dialog footer").hidden=false;
   } else {
@@ -2694,7 +2778,7 @@ function renderEquipmentCrafter(){
     const entries=legendaryGearSs13.filter((entry)=>!equipmentSearch||`${gameSearchText("legendary",entry.name)} ${entry.modifiers.join(" ")}`.toLowerCase().includes(equipmentSearch.toLowerCase())); const selected=legendaryGearSs13[selectedLegendaryIndex];
     const baseOptions=selected?baseTypesForSlot(selected.slot):[], corrosionPool=selected?corrosionImplicitsForBase(selectedLegendaryBase):[], corrosion=corrosionPool[selectedCorrosionIndex], corrosionText=corrosion?interpolateCorrosionRoll(corrosion,100):"";
     const aember=craftAemberItem(selected), transformed=Boolean(aember&&isTransformedAember(aember));
-    body.innerHTML=selected?`<div class="legendary-config-layout"><section><div class="gear-edit-selected"><img src="${selected.icon}" alt=""><span><strong>${gameName("legendary",selected.name)}</strong><small>${transformed?gameName("item",selectedLegendaryBase):titleCase(selected.slot)}${transformed?` <em class="aember-origin-chip">${t("From First Aember · Corroded")}</em>`:""}</small></span><button type="button" data-change-legendary>${t("Change")}</button></div>${transformed?"":`<label>${t("Base")}<select data-legendary-base>${baseOptions.map((base)=>`<option value="${escapeHtml(base)}" ${base===selectedLegendaryBase?"selected":""}>${gameName("item",base)}</option>`).join("")}</select></label>`}${selected.slot==="belt"?`<label>${t("Belt Blend")}<select data-legendary-belt-blend>${beltBlendOptions(selectedLegendaryBeltBlendId)}</select></label>`:""}${equipmentEnergyAllowed(selected.slot)?`<label>${t("Equipment Energy")}<input data-legendary-energy type="number" min="0" value="${maxEquipmentEnergy(100,selected.slot,selectedLegendaryBase)}"></label>`:""}${towerSequenceAllowed(selectedLegendaryBase)?`<label>${t("TOWER Sequence")}<select data-legendary-tower-sequence>${towerSequenceOptions(selectedLegendaryBase,selectedLegendaryTowerSequenceId)}</select></label>`:""}${aember?`<div class="aember-section" data-aember-section>${aemberEditorHtml(aember)}</div>`:`<label>${t("Corrosion Implicit")}<select data-legendary-corrosion><option value="-1">${t("None")}</option>${corrosionPool.map((entry,index)=>`<option value="${index}" ${index===selectedCorrosionIndex?"selected":""}>${gameLineHtml("affix",entry.label)}</option>`).join("")}</select></label>${corrosion?`<div class="fixed-mod corrosion-affix"><b>${t("Corroded")}</b><span data-corrosion-text>${gameLineHtml("affix",corrosionText)}</span>${corrosion.min!==corrosion.max?`<input type="range" min="0" max="100" value="100" data-corrosion-roll>`:""}</div>`:""}`}<h3>${t("Legendary Mods")}</h3><div class="gear-mod-editor">${selected.modifiers.map((_,index)=>legendaryModifierControl(selected,index)).join("")}</div>${transformed?`<button type="button" class="aember-revert" data-aember-revert>${t("Revert to First Aember")}</button>`:""}</section><aside id="legendary-config-preview"><small>${t("Preview")}</small>${equipmentPreview(legendaryCraftItem([...maxRolledLegendaryModifiers(selected),...(beltBlendById(selectedLegendaryBeltBlendId)?[beltBlendById(selectedLegendaryBeltBlendId).modifier]:[]),...(towerSequenceById(selectedLegendaryTowerSequenceId)?[towerSequenceById(selectedLegendaryTowerSequenceId).modifier]:[])]))}</aside></div>`:`<div class="legendary-craft-layout"><section><label class="gear-search">⌕<input type="search" data-legendary-search value="${escapeHtml(equipmentSearch)}" placeholder="${t("Search legendary or @Mod…")}"></label><div class="legendary-results">${entries.slice(0,120).map((entry)=>`<button type="button" class="legendary-choice" data-legendary-id="${entry.id}"><img src="${entry.icon}" alt=""><span><strong>${gameName("legendary",entry.name)}</strong><small>${t(titleCase(entry.slot))} · Lv.${entry.level}</small></span></button>`).join("")}</div><small>${t("{count} legendary gear available", { count: entries.length })}${entries.length>120?` · ${t("refine the search to see more")}`:""}</small></section><aside><p>${t("Select a legendary item to configure it.")}</p></aside></div>`;
+    body.innerHTML=selected?`<div class="legendary-config-layout" data-legendary-item-id="${escapeHtml(selected.id)}" data-legendary-item-base="${escapeHtml(selectedLegendaryBase||"")}" data-legendary-item-level="100"${aember?` data-legendary-aember="true"`:""}><section><div class="gear-edit-selected rarity-${itemCardRarity("legendary",selected)}"><img src="${selected.icon}" alt=""><span><strong>${gameName("legendary",selected.name)}</strong><small>${transformed?gameName("item",selectedLegendaryBase):titleCase(selected.slot)}${transformed?` <em class="aember-origin-chip">${t("From First Aember · Corroded")}</em>`:""}</small></span><button type="button" data-change-legendary>${t("Change")}</button></div>${transformed?"":`<label>${t("Base")}<select data-legendary-base>${baseOptions.map((base)=>`<option value="${escapeHtml(base)}" ${base===selectedLegendaryBase?"selected":""}>${gameName("item",base)}</option>`).join("")}</select></label>`}${selected.slot==="belt"?`<label>${t("Belt Blend")}<select data-legendary-belt-blend>${beltBlendOptions(selectedLegendaryBeltBlendId)}</select></label>`:""}${equipmentEnergyAllowed(selected.slot)?`<label>${t("Equipment Energy")}<input data-legendary-energy type="number" min="0" value="${maxEquipmentEnergy(100,selected.slot,selectedLegendaryBase)}"></label>`:""}${towerSequenceAllowed(selectedLegendaryBase)?`<label>${t("TOWER Sequence")}<select data-legendary-tower-sequence>${towerSequenceOptions(selectedLegendaryBase,selectedLegendaryTowerSequenceId)}</select></label>`:""}${aember?`<div class="aember-section" data-aember-section>${aemberEditorHtml(aember)}</div>`:`<label>${t("Corrosion Implicit")}<select data-legendary-corrosion><option value="-1">${t("None")}</option>${corrosionPool.map((entry,index)=>`<option value="${index}" ${index===selectedCorrosionIndex?"selected":""}>${gameLineHtml("affix",entry.label)}</option>`).join("")}</select></label>${corrosion?`<div class="fixed-mod corrosion-affix"><b>${t("Corroded")}</b><span data-corrosion-text>${gameLineHtml("affix",corrosionText)}</span>${corrosion.min!==corrosion.max?`<input type="range" min="0" max="100" value="100" data-corrosion-roll>`:""}</div>`:""}`}<h3>${t("Legendary Mods")}</h3><div class="gear-mod-editor">${selected.modifiers.map((_,index)=>legendaryModifierControl(selected,index)).join("")}</div>${transformed?`<button type="button" class="aember-revert" data-aember-revert>${t("Revert to First Aember")}</button>`:""}</section><aside id="legendary-config-preview"><small>${t("Preview")}</small>${equipmentPreview(legendaryCraftItem([...maxRolledLegendaryModifiers(selected),...(beltBlendById(selectedLegendaryBeltBlendId)?[beltBlendById(selectedLegendaryBeltBlendId).modifier]:[]),...(towerSequenceById(selectedLegendaryTowerSequenceId)?[towerSequenceById(selectedLegendaryTowerSequenceId).modifier]:[])]))}</aside></div>`:`<div class="legendary-craft-layout"><section><label class="gear-search">⌕<input type="search" data-legendary-search value="${escapeHtml(equipmentSearch)}" placeholder="${t("Search legendary or @Mod…")}"></label><div class="legendary-results">${entries.slice(0,120).map((entry)=>`<button type="button" class="legendary-choice" data-legendary-id="${entry.id}"><img src="${entry.icon}" alt=""><span><strong>${gameName("legendary",entry.name)}</strong><small>${t(titleCase(entry.slot))} · Lv.${entry.level}</small></span></button>`).join("")}</div><small>${t("{count} legendary gear available", { count: entries.length })}${entries.length>120?` · ${t("refine the search to see more")}`:""}</small></section><aside><p>${t("Select a legendary item to configure it.")}</p></aside></div>`;
   } else {
     const types=equipmentCraftMode==="vorax"?voraxItemTypes.filter(([name])=>name===selectedVoraxBaseName):craftItemTypes;
     const initialBases=equipmentCraftMode==="rare"?rareBaseOptions(types[0][0]):`<option value="${escapeHtml(types[0][0])}">${gameName("itemType",types[0][0])}</option>`;
@@ -3612,7 +3696,7 @@ $("#damage-path").addEventListener("keydown", (event) => {
   selectDamagePathTab(tabs[next].dataset.damagePathTab, { focus: true });
 });
 
-const tooltipSelector = "[data-damage-source],[data-damage-limit],.talent-node,.core-talent,.equipment-item,.inventory-item,.skill-setup,.support-card:not(.add-support-card),[data-skill-tooltip],[data-support-tooltip],.skill-primary-socket:not(.empty-skill-slot),[data-hero-trait-support-id],[data-hero-trait-tooltip],[data-tree-extra-row-tooltip],[data-sage-scent-tooltip],.hero-memory-socket.filled,.hero-memory-item,.pactspirit,.kismet-toggle,.micro-quantity,.slate-chip,.slate-piece,.crafted-slate-item,[data-pactspirit-name],[data-pact-node-tooltip],[data-follower-skill-tooltip],[data-follower-tooltip],[data-qol-help]";
+const tooltipSelector = "[data-damage-source],[data-kill-time],[data-damage-limit],.talent-node,.core-talent,.equipment-item,.inventory-item,.skill-setup,.support-card:not(.add-support-card),[data-skill-tooltip],[data-support-tooltip],.skill-primary-socket:not(.empty-skill-slot),[data-hero-trait-support-id],[data-hero-trait-tooltip],[data-tree-extra-row-tooltip],[data-sage-scent-tooltip],.hero-memory-socket.filled,.hero-memory-item,.pactspirit,.kismet-toggle,.micro-quantity,.slate-chip,.slate-piece,.crafted-slate-item,[data-pactspirit-name],[data-pact-node-tooltip],[data-follower-skill-tooltip],[data-follower-tooltip],[data-qol-help]";
 let tooltipAnchorX=0,tooltipAnchorY=0;
 let tooltipAnchorElement=null;
 function savedMemoryAffix(memory,group,index){
@@ -3738,7 +3822,7 @@ function gearTooltipContent(element) {
   const impact=currentEquipmentImpact();
   const corrodedIndices=new Set(item.corrodedModifierIndices||[]), kindCodes={Implicit:"I","Implicit · Corroded":"I","Base Affix":"BA","Belt Blend":"BL","TOWER Sequence":"TS",Prefix:"P",Suffix:"S","Legendary Mod":"L","Corrosion Implicit":"C",Affix:"A"};
   const sections=itemModifierSections(item).map((section)=>({...section,entries:section.entries.map((entry)=>{ const corroded=entry.tone==="corrosion"||corrodedIndices.has(entry.index), legendary=entry.tone==="legendary"||entry.badge==="L"; const status=gearLineCoverage(item,entry.text,active,currentPlanner().block,currentPlanner().lowResources,currentPlanner().blurEffects), curseReason=active?curseLineLeftOutReason(entry.text,item):"", coreReason=active&&(status==="Inactive"||status==="No DPS effect")?gearLineCoverageReason(item,entry.text):(active?gearCopyReason(item,entry.text):"");const parts=keywordRollParts(String(entry.text??"").replace(/(\d)\s+%/g,"$1%"))?null:gearJoinedLineParts(item,entry.text,active,currentPlanner().block,currentPlanner().lowResources,currentPlanner().blurEffects);return {...entry,legendary,status,parts,curseReason,coreReason,tone:corroded?"corrosion":status==="In calc"?"calculated":"pending",kind:corroded?"C":kindCodes[section.label]||"A"}; })}));
-  return {title:item.name,rarity:rarity.toLowerCase(),sixAffix:hasSixCraftAffixes(item),priceless:Boolean(pricelessClass(item)),itemLevel100:Boolean(itemLevel100Class(item)),html:`${aemberOriginBadge(item)}<div class="gear-tooltip-head"><img src="${gearIcon(item)}" alt=""><strong>${gameName("item",item.name)}</strong><div><span>${gameName("itemType",item.base||titleCase(item.slot))}</span><em class="${rarity.toLowerCase()}">${escapeHtml(t(rarity))}</em></div></div><div class="gear-tooltip-body">${curseLimitNoteHtml(sections.flatMap((section)=>section.entries).find((row)=>row.curseReason)?.curseReason)}<span class="gear-level">${escapeHtml(t("Require Lv {level}",{level:item.level||1}))}</span>${item.energy&&equipmentEnergyAllowed(item.slot)?`<span class="gear-energy">${item.energy} ${escapeHtml(t("Equipment Energy"))}</span>`:""}<div class="tooltip-mod-sections">${sections.map((section)=>`<section><h4>${escapeHtml(t(section.label))}${section.detail?`<small>${gameLineHtml("item",section.detail)}</small>`:""}</h4>${section.entries.length?`<ul>${section.entries.map((row)=>`<li class="${row.legendary?"legendary-affix ":""}${row.tone==="corrosion"?"corrosion-affix":""}">${row.badge?affixTierBadge(row.badge):`<i>${row.kind}</i>`}${row.parts?`<span>${gearJoinedPartsMarkup(row.parts)}</span>`:`<span>${modifierTextMarkup(row.text,(line)=>gearLineCoverage(item,line,active,currentPlanner().block,currentPlanner().lowResources,currentPlanner().blurEffects))}</span><b class="${row.status==="In calc"?"calculated":neutralStatuses.has(row.status)?"neutral":"pending"}"${row.curseReason||row.coreReason?` title="${escapeHtml(`${t(row.status)}: ${row.curseReason||row.coreReason}`)}"`:""}>${escapeHtml(t(row.status))}</b>`}</li>`).join("")}</ul>`:""}</section>`).join("")||`<p>${t("No modifiers configured")}</p>`}</div></div><small>${t(inventoryId?"Click to manage · Right-click to equip":"Click to inspect · Right-click to unequip")}</small>`};
+  return {title:item.name,rarity:itemCardRarity(rarity.toLowerCase(),item).split(" ")[0],sixAffix:hasSixCraftAffixes(item),priceless:Boolean(pricelessClass(item)),itemLevel100:Boolean(itemLevel100Class(item)),html:`${aemberOriginBadge(item)}<div class="gear-tooltip-head"><img src="${gearIcon(item)}" alt=""><strong>${gameName("item",item.name)}</strong><div><span>${gameName("itemType",item.base||titleCase(item.slot))}</span><em class="${rarity.toLowerCase()}">${escapeHtml(t(rarity))}</em></div></div><div class="gear-tooltip-body">${curseLimitNoteHtml(sections.flatMap((section)=>section.entries).find((row)=>row.curseReason)?.curseReason)}<span class="gear-level">${escapeHtml(t("Require Lv {level}",{level:item.level||1}))}</span>${item.energy&&equipmentEnergyAllowed(item.slot)?`<span class="gear-energy">${item.energy} ${escapeHtml(t("Equipment Energy"))}</span>`:""}<div class="tooltip-mod-sections">${sections.map((section)=>`<section><h4>${escapeHtml(t(section.label))}${section.detail?`<small>${gameLineHtml("item",section.detail)}</small>`:""}</h4>${section.entries.length?`<ul>${section.entries.map((row)=>`<li class="${row.legendary?"legendary-affix ":""}${row.tone==="corrosion"?"corrosion-affix":""}">${row.badge?affixTierBadge(row.badge):`<i>${row.kind}</i>`}${row.parts?`<span>${gearJoinedPartsMarkup(row.parts)}</span>`:`<span>${modifierTextMarkup(row.text,(line)=>gearLineCoverage(item,line,active,currentPlanner().block,currentPlanner().lowResources,currentPlanner().blurEffects))}</span><b class="${row.status==="In calc"?"calculated":neutralStatuses.has(row.status)?"neutral":"pending"}"${row.curseReason||row.coreReason?` title="${escapeHtml(`${t(row.status)}: ${row.curseReason||row.coreReason}`)}"`:""}>${escapeHtml(t(row.status))}</b>`}</li>`).join("")}</ul>`:""}</section>`).join("")||`<p>${t("No modifiers configured")}</p>`}</div></div><small>${t(inventoryId?"Click to manage · Right-click to equip":"Click to inspect · Right-click to unequip")}</small>`};
 }
 function sageScentTooltipContent(element){
   const kind=element.dataset.sageScentTooltip, isElixir=kind==="elixir"||kind==="specialElixir";
@@ -3875,6 +3959,9 @@ function plannerTooltipContent(element) {
   if(element.matches("[data-tree-extra-row-tooltip]"))return {traitHtml:treeExtraRowTooltipHtml()};
   if(element.matches("[data-qol-help]"))return {qolHtml:qolHelpTooltipHtml(element.dataset.qolHelp)};
   // The stats sidebar's damage rows: one damage-limit tooltip in the skill tooltip's slate look (user decision 2026-12-01).
+  // The kill-time dropdowns' own hovers (src/kill-time-tooltip.js): the tier box shows the tier's checks, the boss box the chosen boss
+  // (the damage rows keep their damage-limit hover); hidden while a kill-time dropdown is open.
+  if(element.matches("[data-kill-time]")){if(document.querySelector(".killtime-popover:not([hidden])"))return null;const html=element.dataset.killTime==="boss"?killTimeBossTooltipHtml(sidebarKillTimeView):killTimeTooltipHtml(sidebarKillTimeView);return html?{skillHtml:html,damageLimit:true}:null;}
   if(element.matches("[data-damage-limit]")){const html=sidebarDamageLimitHtml(sidebarDamageView);return html?{skillHtml:html,damageLimit:true}:null;}
   if(element.matches("[data-damage-source]"))return damageSourceTooltipContent(element);
   if(element.matches("[data-sage-scent-tooltip]"))return sageScentTooltipContent(element);
@@ -3990,7 +4077,7 @@ function positionPlannerTooltip(x, y) {
   tooltipAnchorX=x;tooltipAnchorY=y;
   const tooltip = $("#planner-tooltip");
   // The damage-limit tooltip sits beside the sidebar's damage block, not over its rows (it is one tooltip for the block).
-  const damageBlock=tooltipAnchorElement?.matches?.("[data-damage-limit]")&&tooltipAnchorElement.closest(".dummy-recount-panel");
+  const damageBlock=tooltipAnchorElement?.matches?.("[data-damage-limit],[data-kill-time]")&&tooltipAnchorElement.closest(".dummy-recount-panel");
   if(damageBlock){
     const box=damageBlock.getBoundingClientRect(),width=tooltip.offsetWidth,viewWidth=toPagePx(window.innerWidth),viewHeight=toPagePx(window.innerHeight);
     const right=toPagePx(box.right)+12,below=toPagePx(box.bottom)+8;
@@ -4027,7 +4114,7 @@ function scheduleTooltipPosition(x, y) {
 let damageSourceTooltipHideTimer;
 function showPlannerTooltip(element, x, y) {
   clearTimeout(damageSourceTooltipHideTimer);
-  if (!document.body.classList.contains("unified-planner") && !element.matches("[data-damage-source],[data-qol-help]") && !element.matches("[data-damage-limit]")) return;
+  if (!document.body.classList.contains("unified-planner") && !element.matches("[data-damage-source],[data-qol-help]") && !element.matches("[data-damage-limit],[data-kill-time]")) return;
   const previousRenderPass = renderPassPlanner;
   renderPassPlanner = currentPlanner();
   let content;
@@ -4812,7 +4899,7 @@ document.addEventListener("click", (event) => {
     return;
   }
   const memoryRarityButton=event.target.closest("[data-memory-rarity]");
-  if(memoryRarityButton){ memoryDraft.rarity=memoryRarityButton.dataset.memoryRarity; memoryDraft.enhancementLevel=clampMemoryEnhancement(memoryDraft.enhancementLevel,memoryDraft.rarity); memoryDraft.traitLevelBonus=traitLevelBonusForEnhancement(memoryDraft.enhancementLevel); renderHeroMemoryCraft(); return; }
+  if(memoryRarityButton){ const rarityChanged=memoryDraft.rarity!==memoryRarityButton.dataset.memoryRarity; memoryDraft.rarity=memoryRarityButton.dataset.memoryRarity; if(rarityChanged)trimMemoryDraftToRarity(memoryDraft); memoryDraft.enhancementLevel=clampMemoryEnhancement(memoryDraft.enhancementLevel,memoryDraft.rarity); memoryDraft.traitLevelBonus=traitLevelBonusForEnhancement(memoryDraft.enhancementLevel); renderHeroMemoryCraft(); return; }
   const revivedTierButton=event.target.closest("[data-revived-tier]");
   if(revivedTierButton){
     memoryDraft.revivedTier=Number(revivedTierButton.dataset.revivedTier);
@@ -6417,6 +6504,5 @@ document.addEventListener("click",(event)=>{
 });
 
 markLoadedStateClean();
-
-
-
+// Hero Memory Craft cost box (src/hero-memory-cost-panel.js; display only): reads the open Craft / Edit Memory draft.
+import("./hero-memory-cost-panel.js").then(({ installHeroMemoryCostPanel })=>installHeroMemoryCostPanel(document,{getDraft:()=>memoryDraft&&document.querySelector("#hero-memory-content .hero-memory-craft")?{draft:memoryDraft,icon:heroMemoryIcon(memoryDraft.type)}:null})).catch((error)=>console.error(error));

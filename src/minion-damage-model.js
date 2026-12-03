@@ -1033,7 +1033,7 @@ function calculateMinionOnce({ profile, level = 20, modifierTexts = [], traitLin
     // (reference data glossary: one extra attack per 100% chance, +20% Attack Speed during Multistrikes; the k-th repeat deals +k × increment,
     // provisional reading of "increasing damage"). One use deals the whole sequence (×damagePerCycle) and lasts its cycle
     // (×cycleIntervals use times). Mobility, Channeled and Sentry skills cannot Multistrike; no Minion skill carries those tags.
-    const multistrike = msChance > 0 && entry.kind === "hit" && !entry.buffOnly && !entry.noMultistrike && skillTags.has("Attack") ? multistrikeSequence({ chancePercent: msChance, incrementPercent: msIncrement, incrementAdditionalPercent: msIncrementAdditional }) : null;
+    const multistrike = msChance > 0 && entry.kind === "hit" && !entry.buffOnly && !entry.noMultistrike && skillTags.has("Attack") ? multistrikeSequence({ chancePercent: msChance, incrementPercent: msIncrement, incrementAdditionalPercent: msIncrementAdditional, speedPool: { poolPercent: sum(lines.speed.filter((line) => line.attack && !line.additional)), multistrikeIncreasedPercent: 0 } }) : null;
     const useTime = timing ? timing.useTime / speed * (multistrike?.cycleIntervals ?? 1) : null;
     if (!timing) warnings.push(`${resolved.minion}: ${entry.name} has no use time (no Split file linked and no reference data fallback), so it is left out of the cycle.`);
     if (entry.basis === "provisional") assumptions.push({ id: `minionSkill:${entry.name}`, value: "best case", text: `${entry.name}: ${entry.note}.` });

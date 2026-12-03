@@ -14,7 +14,7 @@ import { namedGearAffixLines } from "./named-gear-affixes.js";
 import { MAX_BLOCK_CHANCE_PERCENT } from "./game-attribute-defaults.js";
 import { withoutSlateCoreName } from "./granted-core-lines.js";
 import { slateTalentLines } from "./nether-king-authority.js";
-import { NO_DUAL_WIELD_SPEED } from "./weapon-damage-model.js";
+import { NO_DUAL_WIELD_SPEED, weaponHands, weaponTypeOf } from "./weapon-damage-model.js";
 import { statAt } from "./stat-pool.js";
 
 const oneHandedWeaponTypes = new Set(["Claw", "Dagger", "One-Handed Sword", "One-Handed Hammer", "One-Handed Axe", "Wand", "Rod", "Scepter", "Cane", "Pistol"]);
@@ -45,6 +45,15 @@ export function parseDualWieldBlockModifiers(text) {
   const parts = stripped.replace(DUAL_WIELD_CONDITION, "").split(/\s+and\s+(?=[+-]\d)/).map((part) => part.trim().replace(/^([+-][\d.]+\s*%\s+(?:Attack and Spell|Attack|Spell) Block)$/i, "$1 Chance"));
   const parsed = parts.map(parsePlainBlockModifier);
   return parsed.length && parsed.every(Boolean) ? parsed : null;
+}
+
+// A Block Ratio (or Upper Limit) body behind "when holding a Shield"; null for any other line (Block Chance bodies included).
+const SHIELD_CONDITION = /\s+when holding a Shield$/i;
+export function parseShieldBlockRatio(text) {
+  const stripped = normalizePercentageText(text).replace(/^.*:\s*/, "").replace(/^\[[^\]]+\]\s*/, "").trim();
+  if (!SHIELD_CONDITION.test(stripped)) return null;
+  const parsed = parsePlainBlockModifier(stripped.replace(SHIELD_CONDITION, ""));
+  return parsed && ["ratio", "ratioCap", "ratioAndCap"].includes(parsed.stat) ? parsed : null;
 }
 
 export function parseBlockModifier(text) {
@@ -84,6 +93,7 @@ export function collectBlockSources({ equipment, talents = [], slates = [], memo
   const mainHand = equipment?.candidateItems?.find(item => item.slot === "mainHand");
   const secondaryHand = equipment?.candidateItems?.find(item => item.slot === "secondaryHand");
   const dualWielding = isOneHandedWeapon(mainHand) && isOneHandedWeapon(secondaryHand);
+  const shieldHeld = Boolean(secondaryHand) && weaponHands(weaponTypeOf(secondaryHand)) === "shield";
   // The Dual Wielding status (config_char_buff 352, added by 103250026 on the Dual Wielding state 4000530) holds affix 101010050 [30], "+30%
   // Attack Block Chance while Dual Wielding" (attr 4800 mod 1), beside 200000423 (its additional Attack Speed). Twinblade Onslaught's first line
   // (record 493575840, "No additional Attack Speed bonus is granted while Dual Wielding …": node 625 mode 2 on buff 352) puts the buff on its
@@ -101,6 +111,15 @@ export function collectBlockSources({ equipment, talents = [], slates = [], memo
           if (dualWielding) sources.push({ source, text: clause, ...parsed, value: parsed.value * multiplier, held: "while Dual Wielding" });
           else conditionalSources.push({ source, text: clause, ...parsed, value: parsed.value * multiplier, condition: "dualWielding" });
         }
+        continue;
+      }
+      // "+X% Block Ratio when holding a Shield" (record 101080183: field 2006460 on the Shield tag 5000611; 3.5 T Groundshaker audit G8,
+      // 2026-12-02): a Block Ratio body held while a Shield is in the off-hand (the town panel's Damage Block Ratio 60). The "… Block Chance
+      // when holding a Shield" bodies stay the static held bodies' (src/static-held-stats.js), so they are not read here.
+      const shieldRatio = parseShieldBlockRatio(clause);
+      if (shieldRatio) {
+        if (shieldHeld) sources.push({ source, text: clause, ...shieldRatio, value: shieldRatio.value * multiplier, held: "when holding a Shield" });
+        else conditionalSources.push({ source, text: clause, ...shieldRatio, value: shieldRatio.value * multiplier, condition: "shield" });
         continue;
       }
       const parsed = parseBlockModifier(clause);
@@ -174,7 +193,7 @@ export function collectBlockSources({ equipment, talents = [], slates = [], memo
 /** The block walk's reduction: the block totals and the "Blocked recently" damage / rating lines, from the walk's three lists. */
 export function blockFromSources({ sources = [], conditionalSources = [], unsupported = [] } = {}, { blockedRecently = false } = {}) {
   const damageSources = [], ratingSources = [];
-  const { attackChance, spellChance, ratioCap, ratio, blockedHitTakenFactor } = summarizeBlock(sources);
+  const { attackChance, spellChance, attackRaw, spellRaw, ratioCap, ratio, blockedHitTakenFactor } = summarizeBlock(sources);
   const recentlyActive = blockedRecently && (attackChance > 0 || spellChance > 0);
   for (const line of unsupported) {
     const damage = line.text.match(/^\+([\d.]+)\s*%\s+damage if you have Blocked recently$/i);
@@ -182,7 +201,7 @@ export function blockFromSources({ sources = [], conditionalSources = [], unsupp
     if (recentlyActive && damage) damageSources.push({ ...line, value: Number(damage[1]) * line.multiplier, stat: "damagePercent" });
     if (recentlyActive && rating) ratingSources.push({ ...line, value: Number(rating[1]) * line.multiplier, stat: "spellCriticalStrikeRatingPercent" });
   }
-  return { sources, conditionalSources, unsupported: unsupported.filter(line => !/^\+[\d.]+\s*%\s+(?:damage|Critical Strike Rating) if you have Blocked recently$/i.test(line.text)), damageSources, ratingSources, attackChance, spellChance, ratioCap, ratio, blockedHitTakenFactor, blockedHitMitigationPercent: (1 - blockedHitTakenFactor) * 100, averageAttackMitigationPercent: attackChance * (1 - blockedHitTakenFactor), averageSpellMitigationPercent: spellChance * (1 - blockedHitTakenFactor), recentlyActive };
+  return { sources, conditionalSources, unsupported: unsupported.filter(line => !/^\+[\d.]+\s*%\s+(?:damage|Critical Strike Rating) if you have Blocked recently$/i.test(line.text)), damageSources, ratingSources, attackChance, spellChance, attackRaw, spellRaw, ratioCap, ratio, blockedHitTakenFactor, blockedHitMitigationPercent: (1 - blockedHitTakenFactor) * 100, averageAttackMitigationPercent: attackChance * (1 - blockedHitTakenFactor), averageSpellMitigationPercent: spellChance * (1 - blockedHitTakenFactor), recentlyActive };
 }
 
 // reference data Block (help text, read 2026-10-13): Block Chance 0% by default, up to 100%; Block Ratio 30% by default; "the maximum
@@ -199,7 +218,11 @@ function summarizeBlock(sources) {
   const ratio = sum("zeroRatio") ? 0 : clamp(uncappedRatio, ratioCap);
   const additionalFactor = sources.filter(source => source.stat === "additionalBlocked").reduce((factor, source) => factor * (1 - clamp(source.value, 100) / 100), 1);
   const blockedHitTakenFactor = (1 - ratio / 100) * additionalFactor;
-  return { attackChance, spellChance, ratioCap, ratio, uncappedRatio, blockedHitTakenFactor };
+  // The uncapped Attack / Spell Block Chance (GetAttr 4800 / 4801: the plain read has no Max Block Chance cap; the client applies 4804 only in the
+  // block roll, 0x141fcac30; research/wield-my-sword-cap-2026-12-02.md, proven): the per-Block-Chance damage readers read these.
+  const attackRaw = sum("cannotAttack") ? 0 : Math.max(0, sum("attackChance") + sum("bothChance"));
+  const spellRaw = sum("cannotSpell") ? 0 : Math.max(0, sum("spellChance") + sum("bothChance"));
+  return { attackChance, spellChance, attackRaw, spellRaw, ratioCap, ratio, uncappedRatio, blockedHitTakenFactor };
 }
 
 /**
@@ -256,7 +279,10 @@ function combatBlockFrom(block, active, added, rosa, held) {
   const cap = (value) => Math.max(0, Math.min(MAX_BLOCK_CHANCE_PERCENT, value));
   const attack = block.attackChance === 0 && (block.sources || []).some((item) => item.stat === "cannotAttack") ? 0 : cap((combatBlock.attackChance || 0) + rosa + (held.attack || 0));
   const spell = block.spellChance === 0 && (block.sources || []).some((item) => item.stat === "cannotSpell") ? 0 : cap((combatBlock.spellChance || 0) + rosa + (held.spell || 0));
-  return { combatBlock, attack, spell };
+  // The uncapped chances beside them (Wield My Sword and the other per-Block-Chance readers; the cap stays for the roll and the panel).
+  const attackRaw = block.attackChance === 0 && (block.sources || []).some((item) => item.stat === "cannotAttack") ? 0 : Math.max(0, (combatBlock.attackRaw ?? combatBlock.attackChance ?? 0) + rosa + (held.attack || 0));
+  const spellRaw = block.spellChance === 0 && (block.sources || []).some((item) => item.stat === "cannotSpell") ? 0 : Math.max(0, (combatBlock.spellRaw ?? combatBlock.spellChance ?? 0) + rosa + (held.spell || 0));
+  return { combatBlock, attack, spell, attackRaw, spellRaw };
 }
 const firstSum = (items) => items.reduce((sum, item, index) => (index ? sum + item.value : item.value), 0);
 /**

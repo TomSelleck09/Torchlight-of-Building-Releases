@@ -120,6 +120,15 @@ function ruleAccepts(rule, ids, excludeIds = ids) {
   return rule.include.some(full(ids)) && !rule.exclude.some(full(excludeIds));
 }
 
+/**
+ * Whether the game's filter lets a support support a stone with these own tag ids (a skill the catalog does not list, such as a
+ * hero Trait Skill: src/hero-trait-slot-supports.js). Null when the support has no linked filter.
+ */
+export function supportFitsTagIds(name, ids) {
+  const rule = supportEligibilitySs13[name];
+  return rule ? ruleAccepts(rule, ids instanceof Set ? ids : new Set(ids)) : null;
+}
+
 /** The game's eligibility rule of a support ({ text, include, exclude, addsTags?, removesTags?, ... }), or null. */
 export function supportEligibilityRule(name) {
   return supportEligibilitySs13[name] || null;

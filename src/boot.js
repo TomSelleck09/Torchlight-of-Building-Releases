@@ -24,6 +24,15 @@ async function boot() {
     await showRecovery({ reason: "error", error });
     return;
   }
+  // Craft cost panel in the Craft gear dialog (src/craft-cost-panel.js; display only).
+  import("./craft-cost-panel.js").then(({ installCraftCostPanel }) => installCraftCostPanel(document))
+    // Corrosion cost box for legendaries (src/legendary-corrosion-panel.js; display only), in Craft Legendary and the item editor.
+    .then(() => import("./legendary-corrosion-panel.js"))
+    .then(({ installLegendaryCorrosionPanel }) => {
+      installLegendaryCorrosionPanel(document);
+      installLegendaryCorrosionPanel(document, { dialogId: "inventory-item-dialog", bodyId: "inventory-item-body" });
+    })
+    .catch((error) => console.error(error));
   // Desktop update banner (src/update-banner.js); only the Electron preload provides the bridge.
   if (globalThis.tliDesktop?.updates) import("./update-banner.js").then(({ installUpdateBanner }) => installUpdateBanner(document)).catch((error) => console.error(error));
   // The planner's top-level code (first render included) has finished. Clear in

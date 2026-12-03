@@ -17,7 +17,7 @@
 // triggerBusLayer, placeHitGains, paralysisLayer, frostbiteLayer; the timed corrections on the DoT, beam and Minion paths).
 import { TICK_LAYERS, TICK_LAYER_KEYS, compileYougaProgram, yougaCoreHit } from "./tick-youga-layers.js";
 import { GENERAL_LAYERS, GENERAL_ORDER, addTarget, createLayerContext, dotStateGates, finishTarget, generalHeldLayers, minionTypeModifiers } from "./tick-layers.js";
-import { compilePlainProgram, ownPerUse, plainUseKind, repeatEffects, timerField } from "./tick-plain-skills.js";
+import { compilePlainProgram, lingerReactivationLayer, ownPerUse, plainUseKind, repeatEffects, timerField } from "./tick-plain-skills.js";
 import { usesPerPlacement } from "./tick-engine.js";
 import { compileAilmentProgram } from "./tick-ailments.js";
 import { compileMinionProgram } from "./tick-minions.js";
@@ -64,7 +64,8 @@ function compileParts(hit, { ownUse = false } = {}) {
       base: perUse / (increased * additional), increasedPercent: (increased - 1) * 100, perHit: component.perHit, perUse,
       // Psionic Missile: Emission's pulse lands one frame after the cast's last explosion (user decision 2026-11-23; src/support-hit-count-batch5.js):
       // the part's damage that many frames later, at the value read at the hit (the hit's trigger-bus events stay on the cast's frame).
-      ...(component.afterLastLanding > 0 ? { delayFrames: component.afterLastLanding } : {})
+      ...(component.afterLastLanding > 0 ? { delayFrames: component.afterLastLanding } : {}),
+      ...(component.lingerReactivation ? { lingerReactivation: true } : {})
     });
   });
   // Per-use damage outside the components (Spell Ripple, Sweeping Fury) stays one static part. Deterioration is its own part, dealt when its
@@ -76,8 +77,17 @@ function compileParts(hit, { ownUse = false } = {}) {
   const perUse = ownUse ? ownPerUse(hit) : hit.combat.perUse;
   let rest = perUse - inParts;
   const deterioration = hit.deterioration;
+  // The Deterioration of the hits re-activated from entities earlier casts left (Groundshaker: Collapse; hit.deterioration.rampedPerUse) is
+  // its own part, so the entities' layer (src/tick-plain-skills.js lingerReactivationLayer) builds it from zero with the hits: at the
+  // expiry beside the rest, or at the hit for a ticking instance (Ruinous Star).
+  const ramped = deterioration?.rampedPerUse > 0 && Math.abs(rest) > 1e-9 * perUse ? Math.min(deterioration.rampedPerUse, rest) : 0;
+  const deteriorationDelay = deterioration?.heldSeconds > 0 && !deterioration.ticking ? { delayFrames: Math.max(1, Math.round(deterioration.heldSeconds * 30)) } : {};
+  if (ramped > 0) {
+    parts.push({ key: "deterioration:reactivated", label: "Deterioration of the re-activated hits", type: null, hitsPerUse: 1, base: ramped, increasedPercent: 0, additionalFactor: 1, perUse: ramped, lingerReactivation: true, ...deteriorationDelay });
+    rest -= ramped;
+  }
   if (deterioration?.perUse > 0 && deterioration.heldSeconds > 0 && !deterioration.ticking && Math.abs(rest) > 1e-9 * perUse) {
-    const share = Math.min(deterioration.perUse, rest);
+    const share = Math.min(deterioration.perUse - ramped, rest);
     parts.push({ key: "deterioration", label: "Deterioration (at its expiry)", type: null, hitsPerUse: 1, base: share, increasedPercent: 0, additionalFactor: 1, perUse: share, delayFrames: Math.max(1, Math.round(deterioration.heldSeconds * 30)) });
     rest -= share;
   }
@@ -250,12 +260,17 @@ export function compileTickLedger(planner, { seconds = 54, live = TICK_LAYER_KEY
   const contextActions = program ? program.actions : general?.actions || [];
   // A static stream (a triggered skill, a trigger rate) takes its layers too: the layered path, its on-use and on-hit events, and what lands after
   // the hit (True Flame Immolation's consume and refill).
+  // Entities a cast left that a later cast re-activates (Groundshaker: Collapse) build from zero on the loop (src/tick-plain-skills.js
+  // lingerReactivationLayer), on a static stream too (Groundshaker triggered by an Activation Medium).
   const layeredStream = (hit) => {
     const live = layered.get(hit.key);
-    if (!live) return hitActions(hit);
-    paths[hit.key] = live.path;
-    const strike = (effect) => ({ ...effect, ...(live.onHit.length ? { onHit: [...(effect.onHit || []), ...live.onHit] } : {}) });
-    return hitActions(hit).map((action) => ({ ...action, effects: [...live.onUse, ...action.effects.map((effect) => effect.kind === "hit" ? strike(effect) : effect), ...live.after] }));
+    const lingering = lingerReactivationLayer(hit, live ? live.path : paths[hit.key]);
+    if (!live && !lingering) return hitActions(hit);
+    paths[hit.key] = lingering ? lingering.path : live.path;
+    if (lingering) assumptions.push({ id: `tick:lingering:${hit.setupKey ?? hit.key}`, value: lingering.report.events, text: `${lingering.report.label}: ${lingering.report.events} (provisional: open question groundshaker-collapse).` });
+    const onHit = live?.onHit || [], onUse = live?.onUse || [], after = [...(live?.after || []), ...(lingering?.after || [])];
+    const strike = (effect) => ({ ...effect, ...(onHit.length ? { onHit: [...(effect.onHit || []), ...onHit] } : {}) });
+    return hitActions(hit).map((action) => ({ ...action, effects: [...onUse, ...action.effects.map((effect) => effect.kind === "hit" ? strike(effect) : effect), ...after] }));
   };
   const allActions = [...hits.flatMap((hit) => hit === core ? contextActions : placed.has(hit) ? [] : layeredStream(hit)), ...(core ? [] : contextActions), ...(plain?.actions || []), ...(ailmentProgram?.actions || []), ...(minions?.actions || [])];
   const allPeriodics = [...(general?.periodics || []), ...(plain?.periodics || []), ...(ailmentProgram?.periodics || [])];

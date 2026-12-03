@@ -101,22 +101,27 @@ export function barrierGainRate({ modifierTexts = [], guardSources = [], moving 
  *     every frame (the being-hit best case);
  *   - the cooldown is an elapsed check on whole frames (ceil), as the tick engine's timers;
  *   - the rate is the steady state: the casts in the second `seconds` of a run twice as long (no opening).
- * @returns {{ castsPerSecond: number, gainsPerSecond: number, lostPerSecond: number }}
+ * `spellBurstFillSeconds` (the full Spell Burst charge time T; user decision 2026-12-02, research/spell-burst-rounding-2026-12-02.md): Spell
+ * Burst activates only at a cast that finds the charge full (gate 0x142081b20; the charge caps at full; the Spell Burst step's only caller is
+ * the cast routine), so on these same cast frames an activation is the first cast at least ceil(30 T) frames after the previous one
+ * (`activationsPerSecond`; null without it).
+ * @returns {{ castsPerSecond: number, gainsPerSecond: number, lostPerSecond: number, activationsPerSecond: number|null }}
  */
-export function barrierBurstCastRate({ sources = [], cooldownSeconds = 0, damageEverySeconds = 1 / 30, removalSeconds = 0.1, seconds = 60 } = {}) {
+export function barrierBurstCastRate({ sources = [], cooldownSeconds = 0, damageEverySeconds = 1 / 30, removalSeconds = 0.1, seconds = 60, spellBurstFillSeconds = null } = {}) {
   const FPS = 30, frames = Math.round(seconds * FPS), runFrames = 2 * frames;
   const periodic = sources.filter((source) => Number(source.perSecond) > 0).map((source) => ({ period: FPS / Number(source.perSecond), fixedPhase: Boolean(source.fixedPhase) }));
-  if (!periodic.length || frames <= 0) return { castsPerSecond: 0, gainsPerSecond: 0, lostPerSecond: 0 };
+  const fillFrames = Number(spellBurstFillSeconds) > 0 ? Math.max(1, Math.ceil(Number(spellBurstFillSeconds) * FPS - 1e-9)) : null;
+  if (!periodic.length || frames <= 0) return { castsPerSecond: 0, gainsPerSecond: 0, lostPerSecond: 0, activationsPerSecond: fillFrames ? 0 : null };
   const cdFrames = Math.max(0, Math.ceil(cooldownSeconds * FPS - 1e-9));
   const tickFrames = Math.max(1, Math.round(damageEverySeconds * FPS));
   const removalFrames = Math.max(0, Math.round(removalSeconds * FPS));
   const free = periodic.filter((source) => !source.fixedPhase);
   // Phase combinations: each free source steps through up to 30 offsets in its period (offsets of several free sources move together).
   const steps = free.length ? Math.max(1, Math.min(30, Math.round(Math.max(...free.map((source) => source.period))))) : 1;
-  let casts = 0, gains = 0, lost = 0;
+  let casts = 0, gains = 0, lost = 0, activations = 0;
   for (let step = 0; step < steps; step++) {
     const schedule = periodic.map((source) => ({ period: source.period, next: source.fixedPhase ? source.period : source.period * step / steps }));
-    let held = false, removeAt = -1, lastCast = -Infinity;
+    let held = false, removeAt = -1, lastCast = -Infinity, lastActivation = -Infinity;
     for (let frame = 0; frame < runFrames; frame++) {
       const counted = frame >= frames;
       if (frame === removeAt) { held = false; removeAt = -1; }
@@ -126,12 +131,17 @@ export function barrierBurstCastRate({ sources = [], cooldownSeconds = 0, damage
           source.next += source.period;
         }
       }
-      if (held && removeAt < 0 && frame % tickFrames === 0 && frame - lastCast >= cdFrames) { if (counted) casts++; lastCast = frame; removeAt = frame + removalFrames; if (removalFrames === 0) { held = false; removeAt = -1; } }
+      if (held && removeAt < 0 && frame % tickFrames === 0 && frame - lastCast >= cdFrames) {
+        if (counted) casts++;
+        if (fillFrames && frame - lastActivation >= fillFrames) { if (counted) activations++; lastActivation = frame; }
+        lastCast = frame; removeAt = frame + removalFrames; if (removalFrames === 0) { held = false; removeAt = -1; }
+      }
     }
   }
   const total = steps * frames / FPS;
-  return { castsPerSecond: casts / total, gainsPerSecond: gains / total, lostPerSecond: lost / total };
+  return { castsPerSecond: casts / total, gainsPerSecond: gains / total, lostPerSecond: lost / total, activationsPerSecond: fillFrames ? activations / total : null };
 }
+
 
 /** The shortest "Takes N True Damage every X s" interval among the lines (record 969115264's form), or null. */
 export function selfDamageIntervalSeconds(modifierTexts = []) {

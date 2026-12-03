@@ -29,6 +29,7 @@ import { skillProgressionSs13 } from "./data/skills/skill-progression-ss13.gener
 import { gameLevelValue } from "./game-skill-data.js";
 import { normalizePercentageText } from "./percentage-text.js";
 import { warcryShares } from "./storm-command.js";
+import { bankedBuffPoints, bankedCastTimes } from "./max-charges.js";
 
 const N = "([+-]?\\d+(?:\\.\\d+)?)";
 const round = (value) => Math.round(value * 10000) / 10000;
@@ -71,15 +72,19 @@ const useTimeOf = (name) => { const value = Number(skillTimingSs13[name]?.useTim
  * @param {object|null} p.item an item's chance trigger { chancePercent, cooldownSeconds, hitsPerSecond, source } or interval trigger
  *   { intervalSeconds, source }
  * @param {number} p.refreshPerSecond duration refreshes per second (Burst of Anger's Elite hits): the chain lasts (e^{λD} − 1) ÷ λ
+ * @param {number|null} p.effectiveCooldownSeconds the skill's whole effective cooldown where another model already settled it (the hit model's
+ *   cooldown for a setup with a modeled hit: every Cooldown Recovery Speed line, tag-scoped share and hero cooldown divisor it reads; the
+ *   Warcry engine's cooldown); it replaces the cooldown read from the lines here, so no line is applied twice (2026-12-03, cooldown note G1 / G4)
  */
-export function buffTiming({ name, clauses = [], modifierTexts = [], durationSeconds = 6, cooldownSeconds = null, extraCooldownLines = [], multistrikeEventsPerSecond = null, item = null, refreshPerSecond = 0, useTimeSeconds = null } = {}) {
+export function buffTiming({ name, clauses = [], modifierTexts = [], durationSeconds = 6, cooldownSeconds = null, extraCooldownLines = [], multistrikeEventsPerSecond = null, item = null, refreshPerSecond = 0, useTimeSeconds = null, effectiveCooldownSeconds = null } = {}) {
   const cooldownLines = item ? [] : [
     ...clauses.filter((clause) => clause.family === "cooldown" && Number.isFinite(clause.value)).map((clause) => ({ source: clause.source, text: clause.text, value: clause.value, additional: Boolean(clause.additional) })),
     ...modifierTexts.filter((line) => line.origin !== "derived").flatMap((line) => { const match = clean(line.text).match(PLAIN_COOLDOWN); return match ? [{ source: line.source, text: line.text, value: Number(match[1]) * (line.multiplier ?? 1), additional: Boolean(match[2]) }] : []; }),
     ...extraCooldownLines
   ];
   const cooldownFactor = Math.max(1e-9, 1 + cooldownLines.filter((line) => !line.additional).reduce((sum, line) => sum + line.value, 0) / 100) * cooldownLines.filter((line) => line.additional).reduce((product, line) => product * (1 + line.value / 100), 1);
-  const cooldown = item ? (item.cooldownSeconds ?? null) : cooldownSeconds > 0 ? cooldownSeconds / cooldownFactor : null;
+  const settled = !item && cooldownSeconds > 0 && effectiveCooldownSeconds > 0;
+  const cooldown = item ? (item.cooldownSeconds ?? null) : settled ? effectiveCooldownSeconds : cooldownSeconds > 0 ? cooldownSeconds / cooldownFactor : null;
   // Multi-Coupling Equation (recipe 359477504): attr 3402 mod 3 on the Empower state tag 5100311, summed with the duration clauses.
   const traitDurationLines = modifierTexts.filter((line) => line.origin !== "derived").flatMap((line) => { const match = clean(line.text).match(/^([+-]?[\d.]+)% Empower and Defensive Skill Effect Duration$/i); return match ? [{ source: line.source, text: line.text, value: Number(match[1]) * (line.multiplier ?? 1), additional: false }] : []; });
   // General Skill Effect Duration (attr 3402, no tag; 2026-11-01): every Empower buff record (45 of 45 with tag 5100311) and the four
@@ -235,11 +240,28 @@ const MODELED_KINDS = new Set(["damage", "speed", "tagSpeed", "minion", "mark", 
 const HELD_SECONDS = 3600;
 
 /**
+ * Stored charges at engagement (user decision 2026-12-03; src/max-charges.js): skills start ready (user decision 2026-10-22), so a skill
+ * opens the fight with all its Max Charges stored, recovering one at a time (one per effective cooldown). A buff cast whenever ready, whose cooldown is longer
+ * than its duration, is recast from the bank as each cast's buff ends until the bank is empty, then on each recovered charge; the long-run
+ * uptime stays duration ÷ cooldown (the sustained figure). A trigger casts it on its own events (an Activation Medium, an item: nothing
+ * banked here; a whenever-ready trigger spends each charge as it recovers). Returns null when nothing is banked.
+ */
+function storedChargeSchedule({ charges = null, timing = null, item = null, clauses = [] } = {}) {
+  if (item || !timing || !charges || charges.chargingProgress || !(charges.total > 1)) return null;
+  if (clauses.some((clause) => clause.family === "trigger" && clause.kind && clause.kind !== "eventSource" && clause.kind !== "eventDetail")) return null;
+  const cooldown = Number(timing.cooldownSeconds), duration = Number(timing.durationSeconds);
+  if (!(cooldown > duration) || !(duration > 0) || timing.triggerIntervalSeconds != null) return null;
+  const casts = bankedCastTimes({ charges: charges.total, cooldownSeconds: cooldown, holdSeconds: duration, firstSeconds: Number(timing.firstUseSeconds) || 0 });
+  if (casts.length < 2) return null;
+  return { casts: casts.filter((time) => time < 60).length, schedule: { kind: "steps", points: bankedBuffPoints(casts, duration), sustained: Math.min(1, duration / Math.max(1e-9, Number(timing.periodSeconds) || cooldown)) } };
+}
+
+/**
  * One Empower buff entry: the timing, the lines at full strength and their averages, the derived lines and timed parts.
  * @param {object} p { name, level, levels (an item-triggered skill's { baseLevel, addedLevels }: the label "Lv.20 +9"), setup, clauses, effect ({ factor, sources }),
  *   empowerScaled, modifierTexts, ctx, item, multistrikeEventsPerSecond, setupKey }
  */
-export function empowerBuffEntry({ name, level, levels = null, clauses = [], effect = { factor: 1, sources: [] }, empowerScaled = true, modifierTexts = [], ctx = {}, item = null, multistrikeEventsPerSecond = null, setupKey = null }) {
+export function empowerBuffEntry({ name, level, levels = null, clauses = [], effect = { factor: 1, sources: [] }, empowerScaled = true, modifierTexts = [], ctx = {}, item = null, multistrikeEventsPerSecond = null, setupKey = null, charges = null }) {
   const definition = EMPOWER_BUFF_SPECS[name];
   if (!definition) return null;
   const read = definition.effects(level, ctx) || {};
@@ -247,7 +269,11 @@ export function empowerBuffEntry({ name, level, levels = null, clauses = [], eff
   const factor = (empowerScaled ? effect.factor : 1) * extraFactor;
   const refresh = definition.refresh ? (skillBuffValue(name, definition.refresh.id, level) ?? 10) / 100 * (Number(ctx.hitsPerSecond) || 0) : 0;
   const durationSeconds = definition.durationSeconds ?? (read.held ? HELD_SECONDS : null);
-  const timing = durationSeconds == null ? null : buffTiming({ name, clauses, modifierTexts, durationSeconds, cooldownSeconds: item || definition.recastOnExpiry ? null : cooldownOf(name), multistrikeEventsPerSecond, item, refreshPerSecond: refresh });
+  // A board setup with a modeled hit has its whole effective cooldown in the hit model (`ctx.hitCooldowns`, the hit pass's per-setup cooldown:
+  // the Movement Speed share of record 256691184 on a Mobility skill, Clockwork Core's per-crit reduction, its own supports' and the build's
+  // lines); the buff is cast on that cooldown (cooldown note G1, user decision 2026-12-03). Before the hit pass: the lines read here.
+  const hitCooldown = item || !setupKey ? null : Number(ctx.hitCooldowns?.get?.(setupKey)) || null;
+  const timing = durationSeconds == null ? null : buffTiming({ name, clauses, modifierTexts, durationSeconds, cooldownSeconds: item || definition.recastOnExpiry ? null : cooldownOf(name), multistrikeEventsPerSecond, item, refreshPerSecond: refresh, effectiveCooldownSeconds: hitCooldown });
   const uptime = timing?.uptime ?? 0;
   // Growth sets the Spirit Magus Stage, a step (Stage = ⌊Growth ÷ 100⌋): a part-time Growth gain is not averaged as Growth; it is
   // applied only when the buff is always up (open question empower-buff-nourishment).
@@ -265,7 +291,8 @@ export function empowerBuffEntry({ name, level, levels = null, clauses = [], eff
   const lucky = lines.find((line) => line.kind === "lucky");
   if (lucky) lucky.active = uptime >= 1 - 1e-9;
   const derived = lines.filter((line) => ["damage", "speed", "minion", "growth", "mark", "command"].includes(line.kind) && line.average !== 0).map((line) => ({ text: line.text, source: sourceOf(line), origin: "buff", multiplier: 1, empower: true, empowerBuff: name, kind: line.kind, derivedFrom: sourceOf(line), lineEffect: { conditional: true, key: "empowerBuff", conditionText: `${name} up ${uptime} of the time (time-averaged; provisional)`, provisional: true } }));
-  const timed = lines.filter((line) => line.kind === "damage" && line.full !== 0 && timing).map((line) => ({ percent: line.full, reach: line.reach, sourcePrefix: label(line), schedule: { kind: "periodic", durationSeconds: timing.durationSeconds, periodSeconds: timing.periodSeconds, startSeconds: timing.firstUseSeconds } }));
+  const bank = storedChargeSchedule({ charges, timing, item, clauses });
+  const timed = lines.filter((line) => line.kind === "damage" && line.full !== 0 && timing).map((line) => ({ percent: line.full, reach: line.reach, sourcePrefix: label(line), schedule: bank?.schedule || { kind: "periodic", durationSeconds: timing.durationSeconds, periodSeconds: timing.periodSeconds, startSeconds: timing.firstUseSeconds } }));
   const unmodeled = read.unmodeled || [];
   const modeled = lines.filter((line) => MODELED_KINDS.has(line.kind) && (line.kind !== "lucky" || line.active));
   const active = !read.inactive && modeled.length > 0 && uptime > 0;
@@ -274,7 +301,7 @@ export function empowerBuffEntry({ name, level, levels = null, clauses = [], eff
   const lineText = lines.map((line) => line.kind === "lucky" ? (line.active ? "Lucky Damage (persistent: uptime 1)" : `Lucky Damage only while persistent (uptime ${uptime} < 1): not applied`) : `${line.fullText} for ${line.scope} → ${line.text} on average`).join("; ");
   const text = read.inactive ? `${name}${item ? ` (${item.source})` : ""} ${levelText(level, levels)}: inactive (${read.inactive}).`
     : `${name}${item ? ` (${item.source})` : ""} ${levelText(level, levels)} Euphoria${factorText}: ${lineText || "nothing modeled"}${timing ? `; lasts ${read.held ? "while Mana lasts" : `${timing.durationSeconds} s`}${timing.refreshPerSecond ? ` (6 s, refreshed by ${round(timing.refreshPerSecond)} Elite-hit refreshes/s)` : ""} (${definition.durationSource}); ${timing.cadence}; uptime min(1, ${timing.durationSeconds} ÷ ${timing.periodSeconds}) = ${uptime}; first use at ${timing.firstUseSeconds} s in the 5 s / 20 s windows` : ""}${(read.notes || []).length ? `; ${read.notes.join("; ")}` : ""}${unmodeled.length ? `; not modeled: ${unmodeled.join("; ")}` : ""} (provisional).`;
-  return { setupKey, skill: name, kind: "euphoria", ...levelFields(levels), projectileFixed: Boolean(read.projectileFixed) && uptime >= 1 - 1e-9, item: item ? { source: item.source, chancePercent: item.chancePercent ?? null, cooldownSeconds: item.cooldownSeconds ?? item.intervalSeconds ?? null, text: item.text } : null, level, base: lines[0]?.value ?? 0, factor: round(factor), value: lines[0]?.average ?? 0, full: lines[0]?.full ?? 0, uptime, active, status, reason: text, empowerScaled, sources: effect.sources || [], euphoria: timing ? { ...timing, level, base: lines[0]?.value ?? 0, value: lines[0]?.full ?? 0, average: lines[0]?.average ?? 0 } : null, lines, derived, timed, unmodeled, marks: Boolean(definition.marks) && active, text };
+  return { setupKey, skill: name, kind: "euphoria", ...levelFields(levels), ...(charges && charges.total > 1 ? { maxCharges: { base: charges.base, extra: charges.extra, total: charges.total, ...(bank ? { storedCasts: bank.casts } : {}) } } : {}), projectileFixed: Boolean(read.projectileFixed) && uptime >= 1 - 1e-9, item: item ? { source: item.source, chancePercent: item.chancePercent ?? null, cooldownSeconds: item.cooldownSeconds ?? item.intervalSeconds ?? null, text: item.text } : null, level, base: lines[0]?.value ?? 0, factor: round(factor), value: lines[0]?.average ?? 0, full: lines[0]?.full ?? 0, uptime, active, status, reason: text, empowerScaled, sources: effect.sources || [], euphoria: timing ? { ...timing, level, base: lines[0]?.value ?? 0, value: lines[0]?.full ?? 0, average: lines[0]?.average ?? 0 } : null, lines, derived, timed, unmodeled, marks: Boolean(definition.marks) && active, text };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -288,8 +315,11 @@ export const WARCRY_BUFF_SPECS = Object.freeze({
   ] },
   "Raging Warcry": { durationSeconds: 3.5, lines: (level) => [
     { value: skillBuffValue("Raging Warcry", 974303424, level), text: (v) => `+${v}% additional Demolisher Skill Damage`, reach: "hit", scope: "Demolisher skills' hits" },
-    { value: skillBuffValue("Raging Warcry", 146702464, level), text: (v) => `+${v}% additional Ailment Damage dealt by Demolisher Skills`, reach: "dot", scope: "ailments a Demolisher skill inflicts" }
-  ], unmodeled: (level) => [`+${skillBuffValue("Raging Warcry", 975432, level)}% Demolisher Charge Recovery Speed per enemy affected (the Demolisher Charge cadence does not read it)`] },
+    { value: skillBuffValue("Raging Warcry", 146702464, level), text: (v) => `+${v}% additional Ailment Damage dealt by Demolisher Skills`, reach: "dot", scope: "ailments a Demolisher skill inflicts" },
+    // Row 975432 (field 2403020 on the Demolisher tag, per enemy affected × GetEffectScale; 3.5 T Groundshaker audit G4, 2026-12-02): read by a
+    // Demolisher skill's charge cadence (src/skill-hit-model.js demolisherRecoveryLines) at the buff's uptime.
+    { value: skillBuffValue("Raging Warcry", 975432, level), text: (v) => `+${v}% Demolisher Charge Restoration Speed`, reach: "demolisher", scope: "a Demolisher skill's Charge restoration" }
+  ] },
   // Charging Warcry (chunk 9): buff 10340, record 809656064, one write of additional damage and one of Ailment Damage on the Shadow Strike tag 6001210.
   // reference data's catalog text prints the Tracking Area line twice and drops this one.
   "Charging Warcry": { durationSeconds: 3, lines: (level) => [
@@ -367,22 +397,55 @@ export function warcryEnemiesAffected(modifierTexts = [], warcriesHeld = 1) {
  * @param {object} p { name, level, levels (an item-triggered skill's { baseLevel, addedLevels }), setupKey, clauses (the setup's support clauses), modifierTexts, effect
  *   (warcryEffectFactor), item ({ intervalSeconds, source }), warcriesHeld }
  */
-export function warcryBuffEntry({ name, level, levels = null, setupKey = null, clauses = [], modifierTexts = [], effect = { factor: 1, sources: [] }, item = null, warcriesHeld = 1 }) {
+export function warcryBuffEntry({ name, level, levels = null, setupKey = null, clauses = [], modifierTexts = [], effect: baseEffect = { factor: 1, sources: [] }, item = null, warcriesHeld = 1, hastyHowl = null, charges = null }) {
   const definition = WARCRY_BUFF_SPECS[name];
   if (!definition) return null;
   const enemies = warcryEnemiesAffected(modifierTexts, warcriesHeld);
   const extra = warcryCooldownLines(modifierTexts);
   // The Warcry engine's cooldown (src/storm-command.js warcryShares: 8 s, or the game record) with the Warcry-scoped lines.
   const share = item ? null : warcryShares({ warcries: [{ name, setupKey, cooldownClauses: [...clauses.filter((clause) => clause.family === "cooldown" && Number.isFinite(clause.value)).map((clause) => ({ source: clause.source, text: clause.text, value: clause.value, additional: Boolean(clause.additional) })), ...extra] }], modifierTexts, windowSeconds: definition.durationSeconds })[0];
-  const timing = buffTiming({ name, clauses: clauses.filter((clause) => clause.family === "duration"), modifierTexts, durationSeconds: definition.durationSeconds, cooldownSeconds: share?.cooldownSeconds ?? null, item, useTimeSeconds: useTimeOf(name) || 0.8 });
+  // The Warcry engine's cooldown already holds the build's plain Cooldown Recovery Speed lines: buffTiming takes it whole, not the lines a second
+  // time (cooldown note G4, user decision 2026-12-03).
+  const timing = buffTiming({ name, clauses: clauses.filter((clause) => clause.family === "duration"), modifierTexts, durationSeconds: definition.durationSeconds, cooldownSeconds: share?.cooldownSeconds ?? null, item, useTimeSeconds: useTimeOf(name) || 0.8, effectiveCooldownSeconds: share?.cooldownSeconds ?? null });
+  // Amplification: Hasty Howl on the follower's Origin Fearless Warcry (src/follower-model.js followerHastyHowl; user decision 2026-12-02): buff 11992
+  // on you adds +5% × the follower's counter increased Warcry Effect (record 14233589, attr 3401 mod 3 on the Warcry tag), read by each of your
+  // Warcry casts while it is up and kept for that cast's buff (inferred). The sustained figure takes the long-run mean at your casts; the windows a
+  // steps schedule whose level at each cast is that cast's factor ÷ the mean factor (hasty.points).
+  const hasty = hastyHowl && Number.isFinite(timing.periodSeconds) && timing.periodSeconds > 0 ? hastyHowlCasts(hastyHowl, timing, baseEffect) : null;
+  const effect = hasty ? hasty.effect : baseEffect;
   const lines = definition.lines(level).filter((line) => Number.isFinite(line.value)).map((line) => { const full = round(line.value * enemies * effect.factor); const average = round(full * timing.uptimeExact); return { ...line, full, average, text: line.text(average), fullText: line.text(full) }; });
   const unmodeled = definition.unmodeled ? definition.unmodeled(level) : [];
   const sourceOf = (line) => `${name}: Warcry buff (${round(line.value)}% × ${enemies} enemy affected × ${round(effect.factor)} Warcry Effect × ${timing.uptime} uptime${item ? `; ${item.source}` : ""})`;
   const derived = lines.filter((line) => line.average !== 0).map((line) => ({ text: line.text, source: sourceOf(line), origin: "buff", multiplier: 1, warcryBuff: name, kind: line.minion ? "minion" : "damage", derivedFrom: sourceOf(line), lineEffect: { conditional: true, key: "empowerBuff", conditionText: `${name} up ${timing.uptime} of the time (time-averaged; provisional)`, provisional: true } }));
-  const timed = lines.filter((line) => !line.minion && line.full !== 0).map((line) => ({ percent: line.full, reach: line.reach, sourcePrefix: `${name}: Warcry buff`, schedule: { kind: "periodic", durationSeconds: timing.durationSeconds, periodSeconds: timing.periodSeconds, startSeconds: timing.firstUseSeconds } }));
+  const periodic = { kind: "periodic", durationSeconds: timing.durationSeconds, periodSeconds: timing.periodSeconds, startSeconds: timing.firstUseSeconds };
+  // Stored charges (src/max-charges.js; "+N Max Warcry Skill Charges", the untagged lines): the bank opens the windows (storedChargeSchedule).
+  const bank = hasty ? null : storedChargeSchedule({ charges, timing, item, clauses });
+  const schedule = hasty ? { kind: "steps", points: hasty.points, sustained: sustainedPeriodic(periodic) } : bank ? bank.schedule : periodic;
+  const timed = lines.filter((line) => !line.minion && line.reach !== "demolisher" && line.full !== 0).map((line) => ({ percent: line.full, reach: line.reach, sourcePrefix: `${name}: Warcry buff`, schedule, ...(hasty ? { uptimeSchedule: periodic } : {}) }));
   const cooldownText = item ? timing.cadence : `cast whenever its ${timing.cooldownSeconds} s cooldown is ready (${share?.cooldownSourced ? "game skill data" : "no game cooldown record: read as 8 s"}; best case, switch "Warcries cast on cooldown")`;
-  const text = `${name}${item ? ` (${item.source})` : ""} ${levelText(level, levels)}: ${lines.map((line) => `${line.fullText} for ${line.scope}`).join("; ")} (per enemy affected: ${enemies} on the dummy) × Warcry Effect ${round(effect.factor)}; lasts ${timing.durationSeconds} s (skill text); ${cooldownText}; uptime ${timing.uptime} → ${lines.map((line) => line.text).join("; ")} on average; first cast at ${timing.firstUseSeconds} s in the 5 s / 20 s windows${unmodeled.length ? `; not modeled: ${unmodeled.join("; ")}` : ""} (provisional).`;
-  return { setupKey, skill: name, kind: "warcry", ...levelFields(levels), item: item ? { source: item.source, intervalSeconds: item.intervalSeconds, text: item.text } : null, level, base: lines[0]?.value ?? 0, factor: round(effect.factor), value: lines[0]?.average ?? 0, full: lines[0]?.full ?? 0, uptime: timing.uptime, active: lines.length > 0 && timing.uptime > 0, status: unmodeled.length ? "Partly modeled" : "In calc", empowerScaled: false, sources: effect.sources, euphoria: timing, lines, derived, timed, unmodeled, text };
+  const text = `${name}${item ? ` (${item.source})` : ""} ${levelText(level, levels)}: ${lines.map((line) => `${line.fullText} for ${line.scope}`).join("; ")} (per enemy affected: ${enemies} on the dummy) × Warcry Effect ${round(effect.factor)}; lasts ${timing.durationSeconds} s (skill text); ${cooldownText}; uptime ${timing.uptime} → ${lines.map((line) => line.text).join("; ")} on average; first cast at ${timing.firstUseSeconds} s in the 5 s / 20 s windows${hasty ? `; ${hasty.text}` : ""}${unmodeled.length ? `; not modeled: ${unmodeled.join("; ")}` : ""} (provisional).`;
+  return { setupKey, skill: name, kind: "warcry", ...levelFields(levels), item: item ? { source: item.source, intervalSeconds: item.intervalSeconds, text: item.text } : null, level, base: lines[0]?.value ?? 0, factor: round(effect.factor), value: lines[0]?.average ?? 0, full: lines[0]?.full ?? 0, uptime: timing.uptime, active: lines.length > 0 && timing.uptime > 0, status: unmodeled.length ? "Partly modeled" : "In calc", empowerScaled: false, sources: effect.sources, euphoria: timing, lines, derived, timed, unmodeled, ...(hasty ? { hastyHowl: { meanPercent: hasty.meanPercent, casts: hasty.casts } } : {}), text };
+}
+
+// The long-run level of a periodic schedule (src/timed-effects.js sustainedLevel's periodic case).
+const sustainedPeriodic = (schedule) => schedule.durationSeconds > 0 ? (schedule.periodSeconds > 0 ? Math.min(1, schedule.durationSeconds / schedule.periodSeconds) : 1) : 0;
+const HASTY_HORIZON_SECONDS = 120;
+/** Hasty Howl's increased Warcry Effect at each of your casts of one Warcry: the mean factor, and the steps level (cast factor ÷ mean factor while its buff lasts). */
+function hastyHowlCasts(hastyHowl, timing, effect) {
+  const first = Number(timing.firstUseSeconds) || 0, period = Number(timing.periodSeconds), duration = Number(timing.durationSeconds) || 0;
+  const meanPercent = hastyHowl.meanAtCasts(first, period);
+  const additional = Number(effect.additionalFactor) || 1, increased = Number(effect.increasedPercent) || 0;
+  const factorAt = (extra) => (1 + (increased + extra) / 100) * additional;
+  const meanFactor = factorAt(meanPercent);
+  const points = [[0, 0]], casts = [];
+  for (let at = first; at < HASTY_HORIZON_SECONDS; at += period) {
+    const extra = hastyHowl.incrementAt(at), level = factorAt(extra) / meanFactor;
+    if (casts.length < 12) casts.push([round(at), round(extra)]);
+    points.push([at, level]);
+    if (duration < period - 1e-9) points.push([at + duration, 0]);
+  }
+  const source = { source: "Follower: Amplification: Hasty Howl (Origin Tartarus: Fearless Warcry)", text: `+${round(meanPercent)}% Warcry Effect (mean at this Warcry's casts)`, value: round(meanPercent), reading: "increased, at your casts while buff 11992 is up (time-varying; provisional)" };
+  return { meanPercent, casts, points: points.filter(([at]) => at < HASTY_HORIZON_SECONDS), effect: { ...effect, factor: meanFactor, increasedPercent: round(increased + meanPercent), sources: [...(effect.sources || []), source] }, text: `${hastyHowl.text}: +${round(meanPercent)}% Warcry Effect on average at this Warcry's casts` };
 }
 
 /**

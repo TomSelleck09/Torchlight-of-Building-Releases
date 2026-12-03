@@ -55,6 +55,7 @@
 import { normalizePercentageText } from "./percentage-text.js";
 import { maxChanneledStacksLine, maxChanneledStacksReadings } from "./channeled-stack-lines.js";
 import { statAt } from "./stat-pool.js";
+import { traitSlotSupportRead } from "./hero-trait-slot-supports.js";
 
 export const CHARIOT = "rosa-high-court-chariot";
 export const UNSULLIED = "rosa-unsullied-blade";
@@ -158,6 +159,9 @@ const plainSum = (modifierTexts, pattern) => modifierTexts.filter((line) => line
 }, 0);
 const MAX_INTENT = /^\+(\d+(?:\.\d+)?) (?:to )?Max Murderous Intent$|^Murderous Intent upper limit \+(\d+(?:\.\d+)?)$/i;
 const BLOCK_RATIO = /^\+(\d+(?:\.\d+)?)% Block Ratio$/i;
+// "+X% Block Ratio when holding a Shield" (record 101080183: field 2006460 on the Shield tag 5000611; 3.5 T Groundshaker audit G8, 2026-12-02):
+// joins the Block Ratio while a Shield is held (the town panel's Damage Block Ratio 60 = 30 + 25 + 5).
+const BLOCK_RATIO_SHIELD = /^\+(\d+(?:\.\d+)?)% Block Ratio when holding a Shield$/i;
 const BLOCK_RATIO_UPPER = /^\+(\d+(?:\.\d+)?)% Block Ratio Upper Limit$/i;
 const NO_GUARD_EFFECT = /^\+(\d+(?:\.\d+)?)% No Guard Effect$/i;
 const MAX_CHANNELED = /^\+(\d+) (?:to )?Max Channeled Stacks?$/i;
@@ -230,7 +234,13 @@ export function mercuryCycle({ manaLocked = true, usesPerSecond = 0, maxPts = 10
     mysticSeconds: cycles > 0 ? round((sum.time - sum.realm) / cycles) : stalled ? Infinity : 0, realmSeconds: cycles > 0 ? round(sum.realm / cycles) : realm ? Infinity : 0, baptismsPerSecond: round(sum.baptisms / time) };
 }
 
-function chariotState(lines, modifierTexts, requestedConditions, statReader = null) {
+/** Desperation is picked: both its lines (the channel and the No Guard recast) are among the active trait lines (chariotState's rule). */
+export function chariotDesperation(modifierTexts = []) {
+  const lines = linesOf(modifierTexts, CHARIOT);
+  return all(lines, "despNoGuard").length > 0 && all(lines, "despChannel").length > 0;
+}
+
+function chariotState(lines, modifierTexts, requestedConditions, statReader = null, inputs = {}) {
   const one = (key) => all(lines, key)[0] || null;
   const has = (key) => Boolean(one(key));
   const cast = one("cast"), regen = one("regen");
@@ -255,7 +265,7 @@ function chariotState(lines, modifierTexts, requestedConditions, statReader = nu
   const repentOn = Boolean(repentLine) && held && desperation;
   const repentPercent = repentOn && blocks ? KEYWORDS.repent.blockRatioPerBlock * KEYWORDS.repent.maxStacks : 0;
   const upper = Math.min(KEYWORDS.blockRatio.hardCap, KEYWORDS.blockRatio.upperLimit + plainSum(modifierTexts, BLOCK_RATIO_UPPER) + invPercent + repentPercent);
-  const rawBlockRatio = KEYWORDS.blockRatio.base + plainSum(modifierTexts, BLOCK_RATIO) + invPercent + repentPercent;
+  const rawBlockRatio = KEYWORDS.blockRatio.base + plainSum(modifierTexts, BLOCK_RATIO) + (inputs.shield ? plainSum(modifierTexts, BLOCK_RATIO_SHIELD) : 0) + invPercent + repentPercent;
   const blockRatio = round(Math.min(upper, rawBlockRatio));
   // No Guard (Desperation; 475417344): 10 × (2 + field 2006050 "+N Max Channeled Stacks") × (1 + Block Ratio × p0 / 100). The channel
   // recasts the Domain at max stacks: +100% effect for the first 2 stacks lost, +100% for each further one. The field read has no cap.
@@ -276,7 +286,7 @@ function chariotState(lines, modifierTexts, requestedConditions, statReader = nu
   const noGuard = desperation ? { active: held, maxStacks, lostIncrease, increasedPercent: noGuardIncrease, perRatio, blockRatio: round(rawBlockRatio), additionalPercent: round(perRatio * rawBlockRatio),
     takenPercent: held ? round(KEYWORDS.noGuard.takenPercent * (1 + noGuardIncrease / 100) * (1 + perRatio * rawBlockRatio / 100)) : 0, seconds: Number(one("despNoGuard").match[1]) } : null;
   const why = !domainLines ? "the Holy Domain or Murderous Intent line is not in the build" : "the Trait Skill switch is off: the Holy Domain is never cast";
-  const state = { domainLines, pressed, held, why, maxIntent, cost, regenPerSecond, intent: round(intent), intentAtMax, intentSwitchOn, desperation, blocks, bossCount, enemies, blockRatio, upper, invPercent, repent: repentLine ? { on: repentOn, percent: repentPercent, seconds: Number(repentLine.match[1]) } : null, noGuard };
+  const state = { traitSlot: inputs.traitSlot || null, domainLines, pressed, held, why, maxIntent, cost, regenPerSecond, intent: round(intent), intentAtMax, intentSwitchOn, desperation, blocks, bossCount, enemies, blockRatio, upper, invPercent, repent: repentLine ? { on: repentOn, percent: repentPercent, seconds: Number(repentLine.match[1]) } : null, noGuard };
   // "For every N Murderous Intent you currently have, +X% Holy Domain radius and +Y% Attack and Spell Block Chance" (record 5623221: attr
   // 4800 / 4801 from GetFemaleKnightEnergy ÷ p0 × p2, no floor): the Block Chance at the held Murderous Intent, read by the planner's
   // combat block for the block readers (wiring fix W6b, 2026-11-03).
@@ -362,7 +372,7 @@ export function rosaState({ heroId = "", modifierTexts = [], requestedConditions
   if (!ROSA_HEROES.has(heroId)) return null;
   const lines = linesOf(modifierTexts, heroId);
   if (heroId === CHARIOT) {
-    const chariot = chariotState(lines, modifierTexts, requestedConditions, statReader);
+    const chariot = chariotState(lines, modifierTexts, requestedConditions, statReader, inputs);
     return { heroId, chariot, mercury: null, needsRates: false, switches: chariot.switches, assumptions: chariot.assumptions };
   }
   const mercury = unsullied(lines, modifierTexts, requestedConditions, facts, inputs);
@@ -414,7 +424,7 @@ function chariotRead(key, match, c) {
     case "advanceKill": return notOnDummy("the dummy is never defeated");
     case "invBlock": return !held ? inactive(why) : c.noGuard ? inCalc(`+${match[1]}% Block Ratio inside the Holy Domain: Block Ratio ${c.blockRatio}% (upper limit ${c.upper}%), read by Desperation's No Guard Effect`) : neutral(`Block Ratio ${c.blockRatio}%: only Desperation's No Guard Effect and the Murderous Intent restoration read it, and neither changes a figure here`);
     case "invRestore": return neutral(`${atMax}: restoration only shortens refills, which changes no dummy figure`);
-    case "slot": return neutral("the Holy Domain deals no damage and is already held at uptime 1, so a support installed in this slot changes no dummy figure");
+    case "slot": return traitSlotSupportRead(c.traitSlot, { skill: "Holy Domain", emptyReason: "the slot is empty; the Holy Domain deals no damage and is already held at uptime 1", barrierReaders: c.traitSlot?.barrierReaders || [] });
     case "divine": {
       const value = round(Number(match[1]) * c.intent);
       const body = `+${value}% additional damage`;

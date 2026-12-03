@@ -42,7 +42,7 @@ function windowLevel(schedule, horizon) {
 const scheduleWindows = (schedule) => ({ window5: windowLevel(schedule, 5), window20: windowLevel(schedule, 20), window60: windowLevel(schedule, 60) });
 
 function windowsOf(entry) {
-  const periodic = (entry?.timed || []).map((part) => part?.schedule).find((schedule) => schedule?.kind === "periodic");
+  const periodic = (entry?.timed || []).map((part) => part?.uptimeSchedule ?? part?.schedule).find((schedule) => schedule?.kind === "periodic");
   if (!periodic) return {};
   return scheduleWindows(periodic);
 }

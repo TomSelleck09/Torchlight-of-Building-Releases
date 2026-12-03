@@ -15,9 +15,9 @@ export function baseTraitReductionLabel(reduction) {
   return `${value < 0 ? "−" : value > 0 ? "+" : ""}${Math.abs(value)}%`;
 }
 
-/** The small "(−57%)" tag after a reduced line. */
+/** The small "(−57%)" tag after a reduced line, on the same line: a non-breaking space keeps it with the line's last word. */
 export function baseTraitReductionTagHtml(reduction) {
-  return `<span class="memory-base-reduction-tag" title="Base Trait Slot reduction">(${baseTraitReductionLabel(reduction)})</span>`;
+  return `&nbsp;<span class="memory-base-reduction-tag" title="Base Trait Slot reduction">(${baseTraitReductionLabel(reduction)})</span>`;
 }
 
 /** A line as the slot shows it: reduced, with its tag, or as given when there is no reduction (null). */

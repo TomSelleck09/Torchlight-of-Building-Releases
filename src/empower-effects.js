@@ -5,6 +5,7 @@ import { normalizePercentageText } from "./percentage-text.js";
 import { empowerAdditionalLines } from "./storm-command.js";
 import { EMPOWER_BUFF_SPECS, EMPOWER_BUFF_NAMES, WARCRY_BUFF_NAMES, buffTiming, empowerBuffEntry, warcryBuffEntry, warcryCastsRecently, warcryEffectFactor, parseChanceTriggerPair, skillBuffValue } from "./empower-buffs.js";
 import { itemTriggerEvent, parseItemTrigger } from "./item-triggered-skills.js";
+import { maxChargeCount, setupTagsWithSupportChanges } from "./max-charges.js";
 
 // Empower Skill effects that reach the build's other damage (frost-terra audit 2026-10-13;
 // research/frost-terra-30t-audit-2026-10-13.md). Before this module, Ice Bond's Euphoria never reached another skill and
@@ -136,7 +137,7 @@ export function empowerEffectFactor(clauses = [], { globalIncreasedPercent = 0, 
     sources.push({ source: item.source, text: item.text, value: item.value, reading: "additional (multiplies; core audit B8)" });
   }
   const chargeBonus = empower.filter((clause) => clause.kind === "charges").reduce((sum, clause) => sum + (clause.value || 0), 0) + globalCharges.reduce((sum, line) => sum + (line.value || 0), 0);
-  const chargeText = globalCharges.length ? ` (the supports' own + ${globalCharges.map((line) => `${line.source} +${line.value}`).join(", ")}: untagged field 2006020, record 139226)` : "";
+  const chargeText = globalCharges.length ? ` (the supports' own + ${globalCharges.map((line) => `${line.source} +${line.value}`).join(", ")}: field 2006020${[...new Set(globalCharges.map((line) => line.record ?? 139226))].map((record) => `, record ${record}`).join("")}; the base charge not counted: src/max-charges.js)` : " (the base charge not counted: src/max-charges.js)";
   for (const clause of empower) {
     if (clause.kind === "perCharge") {
       const value = Math.min(clause.cap ?? Infinity, clause.value * chargeBonus / (clause.per || 1));
@@ -231,13 +232,15 @@ export function resolveEmpowerEffects({ setups = [], activeNames = new Set(), da
   }
   const namedGlobal = (name) => { const own = namedSources.get(name) || []; return { globalIncreasedPercent: globalIncreasedPercent + own.reduce((sum, item) => sum + item.value, 0), globalSources: own.length ? [...globalSources, ...own] : globalSources }; };
   const globalAdditional = empowerAdditionalLines(modifierTexts);
-  const globalCharges = untaggedMaxChargeLines(modifierTexts);
   const frostbitten = buffs ? buffs.holds("Frostbite") || buffs.holds("Frozen") : enemyAilments.some((name) => FROSTBITTEN.has(name));
   for (const setup of setups) {
     if (setup.enabled === false || !activeNames.has(setup.name)) continue;
     const clauses = setup.supportEffects?.clauses || [];
     const empowerTag = (setup.tags || []).includes("Empower") || clauses.some((clause) => clause.family === "empower" && clause.kind === "becomes");
-    const effect = empowerEffectFactor(clauses, { ...namedGlobal(setup.name), prebuiltSelfBuffs, globalAdditional, globalCharges });
+    // The setup's Max Charges (src/max-charges.js): the supports' own, the untagged lines, its tags' and its name's (Speed Phantom's "+N Max
+    // Mobility Skill Charges", "+3 Max Charges for Dark Gate"); Mass Effect counts the extra charges, the bank opens the windows.
+    const charges = maxChargeCount({ name: setup.name, tags: setupTagsWithSupportChanges(setup.tags || [], setup), clauses, modifierTexts });
+    const effect = empowerEffectFactor(clauses, { ...namedGlobal(setup.name), prebuiltSelfBuffs, globalAdditional, globalCharges: charges.lines });
     const factorText = `Empower Effect ×${round(effect.factor)} = (1 + ${effect.increasedPercent}%) × ${effect.additionalFactor}`;
     if (setup.name === "Ice Bond") {
       const base = iceBondEuphoriaPercent(setup.effectiveLevel);
@@ -249,11 +252,11 @@ export function resolveEmpowerEffects({ setups = [], activeNames = new Set(), da
       if (active) lines.push({ text: `+${value}% additional Cold Damage`, source: `Ice Bond: Euphoria (+${base}% × ${round(factor)} Empower Effect; other skills, Frostbitten dummy)`, origin: "derived", multiplier: 1, exceptSetupKey: setup.setupKey, empower: true });
     }
     if (EMPOWER_BUFF_SPECS[setup.name]) {
-      const entry = empowerBuffEntry({ name: setup.name, level: Math.floor(setup.effectiveLevel || 20), clauses, effect, empowerScaled: empowerTag, modifierTexts, ctx: buffContext, multistrikeEventsPerSecond, setupKey: setup.setupKey });
+      const entry = empowerBuffEntry({ name: setup.name, level: Math.floor(setup.effectiveLevel || 20), clauses, effect, empowerScaled: empowerTag, modifierTexts, ctx: buffContext, multistrikeEventsPerSecond, setupKey: setup.setupKey, charges });
       if (entry) buffCandidates.push(entry);
     }
     if (WARCRY_BUFF_NAMES.includes(setup.name) && (setup.tags || []).includes("Warcry")) {
-      if (warcriesOnCooldown) buffCandidates.push(warcryBuffEntry({ name: setup.name, level: Math.floor(setup.effectiveLevel || 20), setupKey: setup.setupKey, clauses, modifierTexts, effect: warcryEffect, warcriesHeld: setups.filter((item) => item.enabled !== false && activeNames.has(item.name) && (item.tags || []).includes("Warcry")).length }));
+      if (warcriesOnCooldown) buffCandidates.push(warcryBuffEntry({ name: setup.name, level: Math.floor(setup.effectiveLevel || 20), setupKey: setup.setupKey, clauses, modifierTexts, effect: warcryEffect, charges, warcriesHeld: setups.filter((item) => item.enabled !== false && activeNames.has(item.name) && (item.tags || []).includes("Warcry")).length, hastyHowl: buffContext.followerHastyHowl || null }));
       else entries.push({ setupKey: setup.setupKey, skill: setup.name, kind: "warcry", active: false, status: "Inactive", value: 0, uptime: 0, lines: [], derived: [], timed: [], text: `${setup.name}: not cast (best-case switch "Warcries cast on cooldown" off).` });
     }
     const profile = hitProfiles.get(setup.setupKey);
@@ -298,7 +301,7 @@ export function resolveEmpowerEffects({ setups = [], activeNames = new Set(), da
     if (trigger?.name && WARCRY_BUFF_NAMES.includes(trigger.name) && trigger.intervalSeconds > 0 && !trigger.unmodeled && !trigger.notOnDummy) {
       const hits = trigger.event !== "hit" || buffContext.anyHit;
       const levels = itemLevels(trigger.name, trigger.level, line);
-      if (hits && warcriesOnCooldown !== false) buffCandidates.push(warcryBuffEntry({ name: trigger.name, level: levels.effectiveLevel, levels, modifierTexts, effect: warcryEffect, item: { intervalSeconds: trigger.intervalSeconds, source: line.source, text: line.text }, setupKey: `item-warcry:${line.source}:${trigger.name}` }));
+      if (hits && warcriesOnCooldown !== false) buffCandidates.push(warcryBuffEntry({ name: trigger.name, level: levels.effectiveLevel, levels, modifierTexts, effect: warcryEffect, item: { intervalSeconds: trigger.intervalSeconds, source: line.source, text: line.text }, setupKey: `item-warcry:${line.source}:${trigger.name}`, hastyHowl: buffContext.followerHastyHowl || null }));
     }
     // An Empower on a stated interval: Arcane Shield's Secret Origin Unleash (670766272: a 6 s gate, then a cast), Mind Infusion's Dark Gate and Dazzling Bloom (723410752,
     // 11486053: moving, then a cooldown gate). The same buff at the triggered skill's level, as the chance pairs above (chunk 12).

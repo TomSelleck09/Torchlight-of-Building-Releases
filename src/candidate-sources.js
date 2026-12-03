@@ -19,6 +19,24 @@ const maxOneDivinityKeys = new Set([
   ...netherKingNodesSs14.filter((node) => node.maxDivinityEffect === 1).map((node) => divinityKey(`Nether King: ${node.name}: ${node.effect}`))
 ]);
 
+// Viewed-player panel reading (panel tools and panel-equality tests only; research/judgment-smc-captures-2026-12-02.md): a viewed
+// player's panel (Hero Ranking / ViewPlayer) is built by the client (AttributeMgr:AddFriendInfo, proven), which adds each Judgment-linked
+// talent a second time at DevilLineBoostInfluence − 100 (−60%: a 40% copy beside the 100% one). For a "(Max Active Divinity: 1)" talent
+// hyperlink 15000401's stronger-effect rule keeps the 100% copy (native handler inferred, open question viewed-panel-max-active-judgment),
+// so such a panel shows linked Max Active talents unboosted. The calculation (combat and the own panel) boosts them; nothing in the
+// planner or the app sets this: only `asViewedPlayerPanel` does, for the length of one synchronous call.
+let viewedPlayerPanel = false;
+/** Runs `fn` (a synchronous calculatePlanner call) with the viewed-player panel reading of Judgment-linked Max Active talents. */
+export function asViewedPlayerPanel(fn) {
+  const previous = viewedPlayerPanel;
+  viewedPlayerPanel = true;
+  try { return fn(); } finally { viewedPlayerPanel = previous; }
+}
+/** A "(Max Active Divinity: 1)" slate talent (any Judgment scaling: numbers are masked). */
+export const isMaxActiveDivinityAffix = (affix) => maxOneDivinityKeys.has(divinityKey(affix));
+/** True while a viewed-player panel reading runs (asViewedPlayerPanel). */
+export const isViewedPlayerPanelReading = () => viewedPlayerPanel;
+
 // Only exact, unconditional phrases are parsed (the shared table, src/talent-text-effects.js). Unrecognized
 // mechanics stay visible. Numeric keys add per rank; flag keys (true) are once-per-node effects.
 export function parseTalentEffects(description = "") {
@@ -114,7 +132,13 @@ export function resolveSlateCandidate(captured, equippedIds, state = {}) {
     const judgmentContext = { linked, linkPercent, ownAuthority: Boolean(isActiveJudgment(slate) && effectiveIds.includes(slate.id) && placements?.[slate.id]) };
     const fixed = state.affixOverrides?.[slate.id] ?? slate.fixed ?? [];
     const brands = slate.brands || [];
-    const scaled = (affix) => scaleJudgmentAffix(affix, sourcePercent, judgmentAffixTargetPercent(slate, affix, judgmentContext));
+    // A viewed-player panel shows a linked Max Active talent unboosted (asViewedPlayerPanel): its link's positive target goes; Judgment's own
+    // Brands keep their Authority's −30% (a TalentIdInfluence, not a second copy).
+    const targetOf = (affix) => {
+      const target = judgmentAffixTargetPercent(slate, affix, judgmentContext);
+      return viewedPlayerPanel && linked && target > 0 && maxOneDivinityKeys.has(divinityKey(affix)) ? 0 : target;
+    };
+    const scaled = (affix) => scaleJudgmentAffix(affix, sourcePercent, targetOf(affix));
     const baseTalentAffixes = [...fixed, ...brands].map(affix => scaleJudgmentAffix(affix, sourcePercent, 0));
     const candidate = { ...slate, baseTalentAffixes, fixed: fixed.map(scaled), brands: brands.map(scaled), ...(linked ? { judgmentLinkPercent: linkPercent } : {}) };
     return candidate;

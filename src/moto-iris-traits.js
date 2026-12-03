@@ -62,6 +62,7 @@
 // - Heroic Sacrifice: node 114 divides with no whole steps.
 
 import { normalizePercentageText } from "./percentage-text.js";
+import { traitSlotSupportRead } from "./hero-trait-slot-supports.js";
 import { originEffectFactor, originGrants, originTextAt } from "./origin-of-spirit-magus.js";
 
 export const ORDER_CALLING = "moto-order-calling";
@@ -272,7 +273,7 @@ export const nourishmentEffectFactor = ({ empowerFactor = 1, empowerSharePercent
  * @param {object} p.facts { cooldownRecoverySpeedPercent, additionalCooldownRecoverySpeedPercent, skillEffectDurationPercent } (the trait skills' clocks)
  * @param {number} p.playerHitsPerSecond your own hits per second (Machine's Joy), from the hit pass
  */
-export function motoIrisState({ heroId = "", modifierTexts = [], requestedConditions = {}, command = null, stats = {}, castSpeedPercent = 0, minions = [], traitSupports = {}, facts = {}, playerHitsPerSecond = 0 } = {}) {
+export function motoIrisState({ heroId = "", modifierTexts = [], requestedConditions = {}, command = null, stats = {}, castSpeedPercent = 0, minions = [], traitSupports = {}, traitSlot = null, facts = {}, playerHitsPerSecond = 0 } = {}) {
   if (!B6_HEROES.has(heroId)) return null;
   const lines = linesOf(modifierTexts, heroId);
   const M = MOTO_PATTERNS, I = IRIS_PATTERNS;
@@ -282,7 +283,7 @@ export function motoIrisState({ heroId = "", modifierTexts = [], requestedCondit
   const hasMinion = minions.length > 0, hasTroop = TROOP_FAMILIES.some((family) => families.has(family)), hasMagus = families.has("spirit-magus");
   const readTexts = new Set();
   for (const line of lines) if (b6ClauseKey(heroId, line.clean)) readTexts.add(line.clean);
-  const out = { heroId, readTexts, prebuilt, traitPressed, hasMinion, hasTroop, hasMagus, overload: null, chargeCalling: null, growing: null, vigilant: null, chargeCallingSupport: heroId === CHARGE_CALLING ? String(traitSupports?.[CHARGE_CALLING] || "") : "" };
+  const out = { heroId, readTexts, prebuilt, traitPressed, hasMinion, hasTroop, hasMagus, overload: null, chargeCalling: null, growing: null, vigilant: null, chargeCallingSupport: heroId === CHARGE_CALLING ? String(traitSupports?.[CHARGE_CALLING] || "") : "", ...(heroId === CHARGE_CALLING && traitSlot?.heroId === CHARGE_CALLING ? { traitSlot } : {}) };
   const empower = playerEmpowerEffect(modifierTexts);
   const pools = overloadPools(modifierTexts);
   const cooldownAdditional = facts.additionalCooldownRecoverySpeedPercent ? [Number(facts.additionalCooldownRecoverySpeedPercent)] : [];
@@ -595,7 +596,8 @@ export function b6LineStatus(heroId, text, state) {
       case "chargeMoon": return !chosen.length ? inactive(none) : parts ? { status: "Not modeled", reason: `recipe 12301445 writes attr 57191 with no Minion tag on a buff on you: your own damage, not the explosions (the text says Minion Damage), and your own hits are not read here; the Skill Area part has no DPS effect` } : inactive("no Mechanical Part drops (Unstoppable Wave's drop chance)");
       case "partDrop": case "partPickup": return !chosen.length ? inactive(none) : parts ? inCalc(`${c.parts.chancePercent}% × ${round(sd.startsPerSecond ?? sd.rate)} Self-Destruct starts/s (every summoned troop, record 41414 on gaining buff 81841; a cast at the cap summons none, so the starts are the explosions) = ${round(sd.partsPerSecond)} Mechanical Parts/s, picked up at the dummy where they drop; each pick-up its own ${RECENTLY_SECONDS} s layer (buff 81842: subtype 2, no refresh): ${round(sd.partStacks)} held on average`) : inactive("no Mechanical Part is picked up");
       case "partDamage": return !chosen.length ? inactive(none) : parts ? inCalc(`${round(sd.partStacks)} Mechanical Parts picked up recently × ${c.parts.perPartPercent}% (cap ${c.parts.partCap}) additional Minion Damage on the explosions`) : inactive("no Mechanical Part is picked up");
-      case "traitSlot": return state.chargeCallingSupport ? { status: "Not modeled", reason: `the support in Charge Calling's slot (${state.chargeCallingSupport}) is not read: Charge Calling deals no damage of its own and is held at uptime 1` } : neutral("the slot is empty; Charge Calling deals no damage of its own and is held at uptime 1");
+      // The installed support as a support of Charge Calling (src/hero-trait-slot-supports.js, user decision 2026-12-02), the one reader both heroes share.
+      case "traitSlot": return traitSlotSupportRead(state.traitSlot, { skill: "Charge Calling", emptyReason: "the slot is empty; Charge Calling deals no damage of its own and is held at uptime 1", barrierReaders: state.traitSlot?.barrierReaders || [] });
       case "heroic": return !chosen.length ? inactive(none) : sd.heroicPercent > 0 ? inCalc(`Synthetic Troop Life ${round(sd.troopLife)} (${sd.troopLifeText || "5 × Base Damage"}${c.peril.lifePercent ? ` + ${c.peril.lifePercent}% of your Max Life` : ""})${sd.troopShield ? ` + Energy Shield ${round(sd.troopShield)}` : ""} ÷ ${c.heroic.per} = +${sd.heroicPercent}% additional Self-Destruct damage (record 996398784: the troop's final Max Life, its Minion Max Life lines and its summon's support Life lines included)`) : inactive("the troops' Life and Energy Shield give no step");
       case "guerilla": return !chosen.length ? inactive(none) : sd.guerillaStacks > 0 ? inCalc(`${round(sd.guerillaStacks)} Mechanical Parts collected recently: +${round(c.parts.guerilla.speedPercent * sd.guerillaStacks)}% additional Charge Speed (shorter charge: ${round(sd.life)} s) and +${round(c.parts.guerilla.damagePercent * sd.guerillaStacks)}% additional Self-Destruct damage`) : inactive("no Mechanical Part is picked up (Unstoppable Wave)");
       case "fuelWar": {

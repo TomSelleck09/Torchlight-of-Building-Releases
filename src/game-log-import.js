@@ -1586,10 +1586,13 @@ function resolveMemoryAffix(affix, type, kind, idMap) {
   return { label, tier, roll };
 }
 
+// Game and catalog names can differ in case only ("Incarnation of the Gods" vs "Incarnation of The Gods").
+const sameName = (a, b) => typeof a === "string" && typeof b === "string" && a.toLowerCase() === b.toLowerCase();
+
 function resolveHero(tree, idMap, report, state) {
   const player = tree.player || {};
   const purchase = idMap.heroPurchases[heroPurchaseIdOf(tree)];
-  const hero = purchase && heroCatalogSs13.find((entry) => entry.trait === purchase[1] && purchase[0].includes(entry.name));
+  const hero = purchase && heroCatalogSs13.find((entry) => sameName(entry.trait, purchase[1]) && String(purchase[0] || "").toLowerCase().includes(String(entry.name).toLowerCase()));
   if (player.Level) { state.hero.characterLevel = clampLevel(player.Level); add(report, "character", "imported", `Level ${state.hero.characterLevel}`); }
   if (!hero) { if (purchase || !report.gaps.has("player")) add(report, "character", purchase ? "unresolved" : "missing", purchase ? `Hero ${purchase[0]}` : "Hero", purchase ? "not in the planner's hero catalog" : "the player section is not in this dump or another dump of the character"); return; }
   state.hero.selectedHeroId = hero.id;
@@ -1601,7 +1604,7 @@ function resolveHero(tree, idMap, report, state) {
   const traitTree = heroTraitTree(hero.id), treePicks = [];
   for (const traitId of entries(overview?.pointOverView?.activeId)) {
     const name = idMap.heroTraits[traitId];
-    const trait = traits.find((entry) => entry.name === name && entry.level > 1);
+    const trait = traits.find((entry) => sameName(entry.name, name) && entry.level > 1);
     if (!trait) { add(report, "hero", "unresolved", `Hero trait ${traitId}`, name ? `${name} is not a ${hero.trait} trait in the planner` : "no name for this id"); continue; }
     if (traitTree) { treePicks.push(trait.name); add(report, "hero", "imported", `Trait path: ${trait.name}`); continue; }
     state.hero.selectedTraits[`level${trait.level}`] = trait.name;

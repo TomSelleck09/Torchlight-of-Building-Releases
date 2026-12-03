@@ -6,6 +6,7 @@ import { ALL_SKILLS, skillDamageWindows } from "./sidebar-skill-damage.js";
 import { displayGameText, t } from "./i18n.js";
 import { damageLimitAriaSummary, damageLimitRows, damageLimitTooltipHtml } from "./damage-limit-tooltip.js";
 import { recountWindowLimit } from "./damage-limit.js";
+import { killTimePickersMarkup } from "./kill-time-tooltip.js";
 
 export { ALL_SKILLS };
 
@@ -150,9 +151,10 @@ const levelText = (option) => Number.isFinite(option.baseLevel) ? `Lv.${option.b
  * and level with a gold ▾ that opens a listbox (icon + name + level per option). `icon(name)` returns the skill icon markup.
  * Keyboard and selection are wired in src/app.js (aria-haspopup=listbox, arrow keys, Home / End, Enter, Esc).
  */
-export function sidebarSkillPickerMarkup(view, escapeHtml, icon = () => "") {
+export function sidebarSkillPickerMarkup(view, escapeHtml, icon = () => "", killTime = null) {
   const selected = view.options.find((option) => option.selected) || view.options[0];
-  const frame = (inner) => `<div class="stat-sheet-banner sidebar-damage sidebar-skill-picker"><section class="dummy-recount-panel"><header class="dummy-recount-head"><span class="dummy-recount-tab" id="sidebar-skill-label">${t("Main skill")}</span></header><div class="sidebar-skill-body">${inner}</div></section></div>`;
+  // The Timemark kill-time dropdowns (src/kill-time-tooltip.js) sit right of the tab when the app passes its view (display only).
+  const frame = (inner) => `<div class="stat-sheet-banner sidebar-damage sidebar-skill-picker"><section class="dummy-recount-panel"><header class="dummy-recount-head${killTime ? " killtime-head" : ""}"><span class="dummy-recount-tab" id="sidebar-skill-label">${t("Main skill")}</span>${killTime ? killTimePickersMarkup(killTime.prefs) : ""}</header><div class="sidebar-skill-body">${inner}</div></section></div>`;
   // No skill on the board (user request 2026-10-30): the box opens the skill board's picker for Active skill slot 1, the Main
   // Skill slot (src/app.js, data-sidebar-skill-add).
   if (!selected) return frame(`<button type="button" id="sidebar-skill" class="sidebar-skill-button sidebar-skill-add" aria-label="${t("Choose a main skill")}" data-sidebar-skill-add><span id="sidebar-skill-button-text" class="sidebar-skill-current"><span class="sidebar-skill-icon sidebar-skill-empty" aria-hidden="true">+</span><span class="sidebar-skill-text"><strong>${t("Choose a main skill")}</strong></span></span></button>`);
@@ -160,6 +162,15 @@ export function sidebarSkillPickerMarkup(view, escapeHtml, icon = () => "") {
   const body = (option) => `${option.all ? (option.iconName ? icon(option.iconName) : '<span class="sidebar-skill-icon sidebar-skill-all" aria-hidden="true">Σ</span>') : icon(option.name)}<span class="sidebar-skill-text"><strong>${escapeHtml(option.all ? t(option.name) : displayGameText("skill", option.name))}</strong><small>${levelText(option)}</small></span>`;
   const options = view.options.map((option, index) => `<li role="option" id="sidebar-skill-option-${index}" class="sidebar-skill-option${option.selected ? " selected" : ""}" data-sidebar-skill-value="${escapeHtml(option.value)}" aria-selected="${option.selected ? "true" : "false"}">${body(option)}</li>`).join("");
   return frame(`<button type="button" id="sidebar-skill" class="sidebar-skill-button" aria-haspopup="listbox" aria-expanded="false" aria-controls="sidebar-skill-list" aria-labelledby="sidebar-skill-label sidebar-skill-button-text" data-sidebar-skill-toggle><span id="sidebar-skill-button-text" class="sidebar-skill-current">${body(selected)}</span><b class="sidebar-skill-caret" aria-hidden="true">▾</b></button><ul id="sidebar-skill-list" class="sidebar-skill-list" role="listbox" tabindex="-1" aria-labelledby="sidebar-skill-label" hidden>${options}</ul>`);
+}
+
+/**
+ * The kill-time indicator's inputs for this view: the Sustained figure the sidebar shows and the skill whose one use the basic-monster
+ * check reads (the picker's skill, the Main Skill under "All skills").
+ */
+export function sidebarKillTimeInputs(planner, view) {
+  const picked = view.allSkills === false ? view.options.find((option) => option.selected && !option.all)?.value : null;
+  return { sustainedDps: view.figures?.sustained, setupKey: picked || planner?.mainSkill?.setupKey || null, modeled: Boolean(view.modeled) };
 }
 
 /**
@@ -197,7 +208,7 @@ export function fitSidebarSpacing(sidebar) {
   sidebar.style.setProperty("--sidebar-row-extra", `${sidebarRowExtra(spare - 2, lines).toFixed(2)}px`);
 }
 
-export function statsSidebarMarkup(view, format, escapeHtml, icon) {
+export function statsSidebarMarkup(view, format, escapeHtml, icon, killTime = null) {
   const row = (item) => `<div class="stat-sheet-row"${item.title ? ` title="${escapeHtml(item.title)}"` : ""}><span class="stat-row-label">${escapeHtml(t(item.label))}</span><strong class="stat-row-value">${escapeHtml(item.value)}${item.detail ? `<small>${escapeHtml(item.detail)}</small>` : ""}</strong></div>`;
   // Offence / Defence headings: the Damage panel heading-tab style, no row count (user request 2026-10-29).
   // The section key (its data attribute and the closed-section memory) stays English; the heading is shown in the language.
@@ -216,5 +227,5 @@ export function statsSidebarMarkup(view, format, escapeHtml, icon) {
   const resistanceGrid = `<div class="resistance-grid sidebar-resistances">${view.resistances.map((item) => `<article class="${item.element.toLowerCase()}"><span><i class="sidebar-element sidebar-element-${item.element.toLowerCase()}" aria-hidden="true"></i>${escapeHtml(t(item.element))}</span><strong>${escapeHtml(`${format(item.value)}%`)}</strong></article>`).join("")}</div>`;
   const offence = view.offence.length ? section("Offence", view.offence.map(row).join("")) : "";
   const defence = section("Defence", view.defence.map(row).join("") + resistanceGrid);
-  return `${sidebarSkillPickerMarkup(view, escapeHtml, icon)}<div class="stat-sheet-banner sidebar-damage">${damage}</div><div class="sidebar-stat-sections">${offence}${defence}</div>`;
+  return `${sidebarSkillPickerMarkup(view, escapeHtml, icon, killTime)}<div class="stat-sheet-banner sidebar-damage">${damage}</div><div class="sidebar-stat-sections">${offence}${defence}</div>`;
 }

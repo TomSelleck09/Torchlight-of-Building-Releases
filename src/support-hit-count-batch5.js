@@ -99,8 +99,8 @@ const LARGE_BLADE_KEPT = 0.35;
 // ÷ 0.4 s) = 4 at base. Inferred (open question groundshaker-frequent-quake-pulses): the timer firing at its creation (delay 0; the data
 // pattern of other timers, Lightning Storm's 748982 sets delay = interval, and the record's "activated … once, then triggered once every
 // P2 s"), the calculator's × (1 + bonus) form, and a tick landing on the area's last frame. Slot 57 (reaction_extra_active_attack, +field
-// 2600234 damage) runs only on label 3100272, which the game-only roll 87495568 / 572252544 (config_modifier group 77103079, not in the
-// catalog) sets: not read.
+// 2600234 damage) runs only on label 3100272, which Groundshaker: Collapse (Noble) sets (record 87495568, config_modifier 771030790–792;
+// the twin 572252544 is rolled by no row): read since 2026-12-03 (FISSURE_COLLAPSE below).
 export const FREQUENT_QUAKE = Object.freeze({ lingerSeconds: 1.5, intervalSeconds: 0.4, row: 501, split: 285839 });
 export function frequentQuakePulses(lingerSeconds, intervalSeconds, skillEffectDurationPercent = 0) {
   const seconds = Math.max(0, lingerSeconds) * Math.max(0, 1 + (Number(skillEffectDurationPercent) || 0) / 100);
@@ -192,6 +192,9 @@ export const BATCH5_RULES = [
   // 2026-11-14, review G2): the fissure lingers instead of exploding and pulses (FREQUENT_QUAKE below).
   rule(new RegExp(`^When the fissure created by the supported skill has spread to the max, it lasts for ${N}\\s*s instead of causing explosions$`, "i"), (m) => ({ kind: "fissureLinger", value: num(m[1]), recipe: 281929984 })),
   rule(new RegExp(`^The fissure will be activated after it has spread to the max and deals fissure damage to enemies once\\. The fissure will be triggered once every ${N}\\s*s after that, dealing damage to enemies within range$`, "i"), (m) => ({ kind: "fissurePulse", value: num(m[1]), recipe: 281929984 })),
+  // Groundshaker: Collapse (Noble) (record 87495568; 2026-12-03, user decision, research/collapse-fissures-2026-12-02.md): on a cast that
+  // consumes a Demolisher Charge, every lingering Frequent Quake fissure of this stone is re-activated once (FISSURE_COLLAPSE below).
+  rule(new RegExp(`^When the supported skill consumes Demolisher Charge, activates the fissures that have spread to the maximum once\\. \\+?${N}\\s*% additional Hit Damage for fissures activated in this way\\. Interval: ${N}\\s*s$`, "i"), (m) => ({ kind: "fissureCollapse", value: num(m[1]), interval: num(m[2]), recipe: 87495568 })),
   // ---- Combo Finishers ----
   // Serpent Beam: Twin Blaze (406323424: label 3100511), Gale Slash: Soaring (27436140: label 3100531), Spectral Slash: Legion (506057920:
   // node 700 adds Clones (26005922) per entity within P1 m, up to P2).
@@ -256,7 +259,7 @@ const NEEDS = {
   pulseDetail: { "Psionic Missile": "hit" }, pulse: { "Psionic Missile": "hit" }, dispersed: { "Psionic Missile": "hit" }, together: { "Psionic Missile": "hit" }, convergence: { "Psionic Missile": "hit" },
   projectileFixed: { "Blazing Bullet": "bomb", "Blazing Meteor": "meteor" }, secondaryExplosion: { "Blazing Bullet": "explosion" }, ashCount: { "Blazing Meteor": "ash" },
   largeBlades: { "Icebound Beam": "blades" }, critRetrigger: { "Fire Burst": "hit" }, critRetriggerDetail: { "Fire Burst": "hit" }, converge: { "Fire Burst": "hit" },
-  stationary: { Sparkle: "hit" }, fissureLinger: { Groundshaker: "fissure" }, fissurePulse: { Groundshaker: "fissure" }, finisherRepeat: { "Serpent Beam": "finisher", "Gale Slash": "finisher" }, noAttackSpeedDamage: { "Gale Slash": "finisher" }, extraClone: { "Spectral Slash": "finisher" },
+  stationary: { Sparkle: "hit" }, fissureLinger: { Groundshaker: "fissure" }, fissurePulse: { Groundshaker: "fissure" }, fissureCollapse: { Groundshaker: "fissure" }, finisherRepeat: { "Serpent Beam": "finisher", "Gale Slash": "finisher" }, noAttackSpeedDamage: { "Gale Slash": "finisher" }, extraClone: { "Spectral Slash": "finisher" },
   attackOnce: { Bombard: "explosions" }, triggerable: { Bombard: "explosions" }, setCooldown: { "Burning Shot": "shot" }, addCooldown: { "Shadow Shot": "hit" },
   smash: { "Acuteness Focus": "strike", "Precise: Acuteness Focus": "strike" },
   focusRequired: { "Thunder Focus": "thunderstrike", "Precise: Thunder Focus": "thunderstrike", "Acuteness Focus": "strike", "Precise: Acuteness Focus": "strike" },
@@ -296,6 +299,7 @@ const READINGS = {
   stationary: "this chance of a stationary projectile at the dummy after each projectile vanishes, hitting it for another 1.5 s (no falloff: not simultaneous)",
   fissureLinger: "the fissure's explosion (row 502, Fissure Secondary Damage) is gone: at max spread the fissure becomes an area lasting this long × (1 + Skill Effect Duration) (Split 285839: its duration reads attr 3402, tag 5100310), whose pulses the clause beside it counts",
   fissurePulse: "the lingering fissure pulses once when it reaches max spread and once every interval after (Split 285839: a timer, delay 0, interval fixed, no speed scaling), each pulse one hit of row 501 (the Fission's damage) at 100% (brother group −1, empty table): 1 + floor(linger × (1 + Skill Effect Duration) ÷ interval) pulses per Demolisher Charge consumed, replacing the one explosion",
+  fissureCollapse: "on each cast that consumes a Demolisher Charge, every earlier Frequent Quake fissure of this stone whose area is still up is re-activated once (Split 285839: reaction_check_label on label 3100272 → reaction_repeat_dilie over the caster's shared bb array 'dilie' → ModifyEntity → reason 57 → reaction_extra_active_attack): one row-501 hit at 100% each, with this +X% additional Hit Damage (field 2600234); fissures held = the area's life × fissures created per second, the current cast's own fissure not counted (it joins after its spread); the Interval is text only (no gate in the record); needs Frequent Quake (only its Splits read the label)",
   finisherRepeat: "the Combo Finisher deals its damage once more per cycle",
   noAttackSpeedDamage: "the skill's \"0.2% additional damage per +1% Attack Speed\" is gone (penalty)",
   extraClone: "+5 Clones: the dummy, a Boss within range, counts as 5 enemies (record 506057920 calcCountByRarity; Enemy Count: each Boss counts as 5), up to the clause's 5, each keeping the Clones' 30% (their 70% Shotgun falloff is the share lost)",
@@ -321,7 +325,7 @@ const READINGS = {
 };
 // The Enemy Count rule (src/dummy-target.js BOSS_ENEMY_COUNT: each Boss counts as 5), read by Legion's calcCountByRarity (record 506057920).
 export const LEGION_BOSS_ENEMY_COUNT = BOSS_ENEMY_COUNT;
-const PROVISIONAL = new Set(["smash", "shotgunGained", "volley", "coefficientAdd", "splashProjectiles", "coefficientSet", "chainMerge", "glaciate", "fangVolley", "allLastWave", "waveBonus", "replenishWave", "waveProjectiles", "waveInterval", "starfall", "pulse", "dispersed", "convergence", "secondaryExplosion", "ashCount", "largeBlades", "critRetrigger", "converge", "stationary", "fissureLinger", "fissurePulse", "finisherRepeat", "intervalCastSpeed", "durationStacks", "projectileDurationStacks", "maxProjectiles"]);
+const PROVISIONAL = new Set(["smash", "shotgunGained", "volley", "coefficientAdd", "splashProjectiles", "coefficientSet", "chainMerge", "glaciate", "fangVolley", "allLastWave", "waveBonus", "replenishWave", "waveProjectiles", "waveInterval", "starfall", "pulse", "dispersed", "convergence", "secondaryExplosion", "ashCount", "largeBlades", "critRetrigger", "converge", "stationary", "fissureLinger", "fissurePulse", "fissureCollapse", "finisherRepeat", "intervalCastSpeed", "durationStacks", "projectileDurationStacks", "maxProjectiles"]);
 
 /** Settle the clauses that read the planner's state (src/support-effects.js resolveSupportEffects). */
 export function resolveBatch5Clause(clause, full, setupKey = null) {
@@ -339,7 +343,7 @@ export function resolveBatch5Clause(clause, full, setupKey = null) {
   }
   // Frequent Quake's area duration: the build's Skill Effect Duration (src/planner.js supportConditions, the stat sheet's figure, as
   // Thornfield's area reads it); null outside the planner (read at +0%).
-  if (clause.kind === "fissureLinger" || clause.kind === "fissurePulse") {
+  if (clause.kind === "fissureLinger" || clause.kind === "fissurePulse" || clause.kind === "fissureCollapse") {
     const percent = state ? Number(state.skillEffectDurationPercent) : NaN;
     return { durationPercent: Number.isFinite(percent) ? percent : null };
   }
@@ -391,6 +395,11 @@ export function batch5Status(clause, full) {
       const linger = clause.kind === "fissureLinger" ? clause.value : FREQUENT_QUAKE.lingerSeconds, interval = clause.kind === "fissurePulse" ? clause.value : FREQUENT_QUAKE.intervalSeconds;
       const { seconds, pulses } = frequentQuakePulses(linger, interval, clause.durationPercent ?? 0);
       return done(`${reading}: ${pulses} pulses per fissure (a ${round(seconds)} s area, ${linger} s × (1 + Skill Effect Duration ${clause.durationPercent == null ? "+0%: not known in this context" : `${clause.durationPercent >= 0 ? "+" : ""}${round(clause.durationPercent)}%`}), one at its start and one every ${interval} s)`);
+    }
+    case "fissureCollapse": {
+      if (!has(full.setupSupportNames, "Groundshaker: Frequent Quake (Magnificent)")) return s("Inactive", "needs Groundshaker: Frequent Quake on the same setup: only its Splits (285839, 895434) read label 3100272; without it the fissure explodes and nothing lingers to re-activate");
+      const { seconds } = frequentQuakePulses(FREQUENT_QUAKE.lingerSeconds, FREQUENT_QUAKE.intervalSeconds, clause.durationPercent ?? 0);
+      return done(`${reading}: fissures held at a consuming cast = ${round(seconds)} s × fissures created per second, each re-activation one row-501 hit at +${clause.value}% additional; open question groundshaker-collapse`);
     }
     case "steepPerChance": return s("Inactive", "with Icy Blade: Hidden Edge the skill obtains no Steep Strike from Steep Strike chance; its other Steep Strike attempts (on Frozen enemies, on inflicting Freeze) are not modeled, so no modeled Steep Strike takes the bonus");
     case "steepForced": return done(clause.value ? "every attack is a Steep Strike (the Steep Strike share is 1)" : clause.chanceOnly ? "Steep Strike chance grants no Steep Strike: the share is 0 (penalty); the skill's Freeze-granted attempts are not modeled" : "no attack is a Steep Strike (the share is 0; penalty)");
@@ -570,6 +579,28 @@ export function applyBatch5ProfileEdits(profile, effects, { weapon = null, chain
       Object.assign(fissure, { label: "Fissure pulses (Frequent Quake)", groupId: FREQUENT_QUAKE.row, group: fission.group, perUse: pulses, basis: "provisional", fissureTag: 1,
         note: `Groundshaker: Frequent Quake: the fissure no longer explodes (row 502); at max spread it lingers ${round(seconds)} s (${lingerSeconds} s × (1 + ${durationText}); Split ${FREQUENT_QUAKE.split}'s buff area reads attr 3402, tag 5100310) and pulses once then every ${interval} s: ${pulses} hits of row 501 (the Fission's damage) per Demolisher Charge consumed, each at 100% (hit rule brother group −1, empty table); the pulses carry the fissure tag 6101354` });
       note(pulse ?? linger, `the fissure's explosion (row 502) becomes ${pulses} pulses of row 501 per fissure (${round(seconds)} s area at ${durationText}, one at its start and one every ${interval} s), each at 100%`);
+    }
+  }
+  // Groundshaker: Collapse (Noble) (record 87495568: trigger 1001300, node 624 label 3100272 and field 2600234 = P1; 2026-12-03, user decision
+  // after a Google AI Mode answer, research/google-ai-mode-answers-2026-12-02.md §5; research/collapse-fissures-2026-12-02.md): each cast that
+  // consumes a Demolisher Charge re-activates every Frequent Quake fissure of this stone whose area is alive (the caster's shared bb array
+  // 'dilie', whoseBB 5), one row-501 hit each at 100% (hit rule 104998: brother group −1, empty table) with +P1% additional Hit Damage
+  // (extraDamagePercent 0 + field 2600234, the DamageOrScale key). Held fissures at a consuming cast = the area's life × fissures created per
+  // second (src/skill-hit-model.js hitsFor `collapse`); the current cast's own fissure joins only after its spread, so it never counts. The
+  // re-activated hit reads its CREATING cast's chain (research/obliterate-pulses-2026-12-03.md §5): only a consuming cast spawns the spreading
+  // fissure (reaction_enhance), so every fissure's creating cast held the +P1% (the share is 1 by the gate). It is a fissure hit (tag 6101354,
+  // Obliterate's enhancement of its creating cast), so it can inflict Deterioration at its own amount. The 0.3 s Interval is text only.
+  // Without Frequent Quake Collapse re-activates nothing. Provisional: open question groundshaker-collapse.
+  if (first("fissureCollapse") && (first("fissurePulse") || first("fissureLinger"))) {
+    const clause = first("fissureCollapse"), pulse = first("fissurePulse"), linger = first("fissureLinger"), fissure = find("fissure"), fission = find("fission");
+    if (fissure && fission?.group) {
+      const lingerSeconds = linger?.value ?? FREQUENT_QUAKE.lingerSeconds;
+      const { seconds } = frequentQuakePulses(lingerSeconds, pulse?.value ?? FREQUENT_QUAKE.intervalSeconds, (pulse ?? linger).durationPercent ?? 0);
+      components.push({ ...fissure, key: "collapse", label: "Fissures re-activated (Collapse)", groupId: FREQUENT_QUAKE.row, group: fission.group, perUse: { collapse: { lingerSeconds: seconds } }, demolisher: { gated: true }, basis: "provisional", fissureTag: 1,
+        lingerReactivation: { lingerSeconds: seconds, source: clause.source },
+        extraAdditional: [...(fissure.extraAdditional || []), { source: clause.source, text: `+${clause.value}% additional Hit Damage for fissures activated by Collapse (field 2600234; Split 285839 reaction_modify_extra_attack)`, value: clause.value }],
+        note: `Groundshaker: Collapse: each cast that consumes a Demolisher Charge re-activates every lingering fissure (${round(seconds)} s area at max spread) once: one row-501 hit each at 100% with +${clause.value}% additional Hit Damage` });
+      note(clause, `each consuming cast re-activates the fissures whose ${round(seconds)} s area is up (the area's life × fissures created per second), one row-501 hit each at +${clause.value}% additional`);
     }
   }
   if (first("stationary")) {

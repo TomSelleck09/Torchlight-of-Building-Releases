@@ -4,7 +4,7 @@ import { supportProgressionSs13 } from "./data/skills/support-progression-ss13.g
 import { parseProgressionCell, supportColumnValues, settleEliteEffect } from "./support-effects.js";
 import { buffDataMode, skillBuffValue } from "./game-skill-data.js";
 import { empowerAdditionalLines } from "./storm-command.js";
-import { untaggedMaxChargeLines } from "./empower-effects.js";
+import { maxChargeLines } from "./max-charges.js";
 import { clauseThisSkillWrites } from "./skill-hit-debuffs.js";
 import { OWN_BUFF_RECORD_TABLE } from "./data/game/own-buff-records.generated.js";
 import { AFFIX_RECIPES } from "./data/game/affix-recipes.generated.js";
@@ -92,7 +92,8 @@ export function calculateAim(setup, { enabled = true, uptimePercent, charges, ba
   }
   // The build's untagged "+N Max Charges" lines (record 139226: field 2006020, no tag) raise Aim's Max Charges too (G5 2026-11-30).
   // Mass Effect's per-charge Effect below reads them (open question mass-effect-max-charges-sources; `untagged` marks them for their badges).
-  for (const line of untaggedMaxChargeLines(modifierTexts)) chargeSources.push({ source: line.source, value: line.value, text: line.text, untagged: true });
+  // Since 2026-12-03 the shared count (src/max-charges.js): the untagged lines and any "+N Max Charges for Aim" line.
+  for (const line of maxChargeLines({ name: "Aim", tags: setup.tags || [], modifierTexts })) chargeSources.push({ source: line.source, value: line.value, text: line.text, ...(line.kind === "untagged" ? { untagged: true } : {}) });
   const maxCharges = chargeSources.reduce((sum, entry) => sum + entry.value, 0);
   const manualCharges = Number.isFinite(charges);
   const effectiveCharges = Math.max(0, manualCharges ? charges : maxCharges);
@@ -110,7 +111,9 @@ export function calculateAim(setup, { enabled = true, uptimePercent, charges, ba
     const text = supportText(support);
     if (support.name === "Mass Effect") {
       const perCharge = leveledSupportValue("Mass Effect", /effect for the supported skill for every/i, supportLevel, 10 + supportLevel * .5);
-      const value = perCharge * Math.min(MASS_EFFECT_CHARGE_CAP, effectiveCharges);
+      // Mass Effect counts the charges gained, never Aim's base charge (user decision 2026-12-03, src/max-charges.js; a manual Max Charges
+      // input reads its count less the base too).
+      const value = perCharge * Math.min(MASS_EFFECT_CHARGE_CAP, Math.max(0, effectiveCharges - AIM_BASE_MAX_CHARGES));
       sources.push({ source: "Support: Mass Effect", value, category: "Aim effect" });
     }
     if (support.name === "Well-Fought Battle") {

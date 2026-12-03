@@ -114,6 +114,44 @@ export function memoryRevivalFlag(option, rarity) {
   return { revivedAffix: "needs Rare or better", artificialMoon: "needs Epic or better", lunarPhase: "needs Ultimate", waxAndWane: "needs Epic or better", risingMoon: "needs Ultimate" }[option] || "";
 }
 
+/**
+ * The Fixed / Random Affix slots a rarity has: { fixed, random }. User-confirmed 2026-12-03: Normal 0 / 0, Magic 1 / 1, Rare
+ * (stored "epic") 1 / 1, Epic (stored "legendary") and Ultimate 2 / 2. Unknown rarity (older saves) is not gated (2 / 2).
+ */
+const MEMORY_AFFIX_SLOTS = Object.freeze({ normal: 0, magic: 1, epic: 1, legendary: 2, ultimate: 2 });
+export function memoryAffixSlots(rarity) {
+  const count = MEMORY_AFFIX_SLOTS[rarityKey(rarity)] ?? 2;
+  return { fixed: count, random: count };
+}
+
+/** The flag of a stored affix in slot `index` (0-based) past the rarity's slots ("needs Magic or better …"), or "" when the slot exists. */
+export function memoryAffixSlotFlag(group, index, rarity) {
+  const slots = memoryAffixSlots(rarity), fixed = group === "fixedAffixes" || group === "fixed";
+  const count = fixed ? slots.fixed : slots.random;
+  if (Number(index) < count) return "";
+  const minimum = Number(index) < 1 ? "Magic" : "Epic";
+  return `needs ${minimum} or better (a ${memoryRarityLabel(rarity)} memory has ${count} ${fixed ? "Fixed" : "Random"} Affix${count === 1 ? "" : "es"})`;
+}
+
+/**
+ * A memory editor draft trimmed to the rarity's slots: an affix in a slot past the limit is removed and its tier and roll reset
+ * (fixed tier 1, random tier 0, roll null). The arrays keep their length. For a rarity change in the editor only; a saved memory
+ * keeps its stored affixes (the editor flags them, the calculation reads them as stored).
+ */
+export function trimMemoryDraftToRarity(draft) {
+  if (!draft) return draft;
+  const slots = memoryAffixSlots(draft.rarity);
+  for (const [group, tiers, rolls, count, tier] of [["fixedAffixes", "fixedTiers", "fixedRolls", slots.fixed, 1], ["randomAffixes", "randomTiers", "randomRolls", slots.random, 0]]) {
+    (draft[group] || []).forEach((_, index) => {
+      if (index < count) return;
+      draft[group][index] = "";
+      if (Array.isArray(draft[tiers])) draft[tiers][index] = tier;
+      if (Array.isArray(draft[rolls])) draft[rolls][index] = null;
+    });
+  }
+  return draft;
+}
+
 /** The tiers a rarity offers: { fixed, random } (fixed T0 only with Rising Moon on Ultimate; random T0 only on Ultimate). */
 export function memoryRarityTiers(rarity, { risingMoon = false } = {}) {
   const ultimate = memoryRarityAtLeast(rarity, "ultimate");

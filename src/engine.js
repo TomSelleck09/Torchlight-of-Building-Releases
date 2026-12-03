@@ -364,16 +364,23 @@ export function calculateAuraLedger(setups, options) {
     // Precise: Deep Pain at 8 (no supports; exact), Precise: Swiftness at 8 + Restrain 18 − Malleable 15 = 11 (exact) and
     // Precise: Frigid Domain at (8 − 15) × (1 − 53.75%) = −3.2375 (Seal Conversion Lv36; 2e-5). The global pool's conversion is
     // already inside globalAuraEffectPercent (the panel's Aura Effect field), so each Aura swaps it for its own.
+    // Superseded 2026-12-02 (user decision; 3.5 T Groundshaker audit G6): record 898342's node 114 reads attr 1304 with fromMod 3, the summed
+    // increased writes, with the Aura's own tags in the query: each Aura's global + local Sealed Mana Compensation, without the additional
+    // multipliers (Seal Conversion's mod 4, record 707327; Deep Pain's additional lines). The 3.5 T Groundshaker panel's Additional Erosion
+    // 65 needs Precise: Erosion Amplification (Seal Conversion) at the other Auras' Aura Effect; the Frost Terra v2 2026-10-13 fit, which
+    // read (global + local) × Π for Precise: Frigid Domain, predates the node 114 trace (open question lone-walker-local-smc). The seal
+    // itself keeps the final value (ownPercent).
     const perSmc = Number(options.auraEffectPerSealedManaCompensation) || 0;
     const globalCompensation = compensation.globalPercent;
     const ownCompensationPercent = compensation.ownPercent;
-    const sealedManaCompensation = { globalPercent: globalCompensation, localPercent: compensation.localPercent, additionalPercents: compensation.additionalPercents, ownPercent: round(ownCompensationPercent, 6), auraEffectPerPercent: perSmc, auraEffectPercent: round(perSmc * ownCompensationPercent, 6), globalAuraEffectPercent: round(perSmc * globalCompensation, 6), sources: compensation.sources, named: compensation.named || [] };
+    const increasedCompensationPercent = globalCompensation + compensation.localPercent;
+    const sealedManaCompensation = { globalPercent: globalCompensation, localPercent: compensation.localPercent, additionalPercents: compensation.additionalPercents, ownPercent: round(ownCompensationPercent, 6), auraEffectPerPercent: perSmc, auraEffectPercent: round(perSmc * increasedCompensationPercent, 6), globalAuraEffectPercent: round(perSmc * globalCompensation, 6), sources: compensation.sources, named: compensation.named || [] };
     // The town context (the in-game panel: no target, no Elite): conditional Aura Effect does not reach the Aura's own values.
     // Observed: Lone Walker's "+30% Aura effect when affected by 4 or more Auras" is in the panel's Aura Effect field (130.98333)
     // but in none of Deep Pain, Swiftness or Frigid Domain; Malleable is in neither branch (auraSupportEffects). The dummy
     // context keeps the texts: the +30% with 4 or more Auras and Malleable's Elite branch (the dummy is a Boss within 10 m).
     const excludedConditionalPercent = town ? Number(options.conditionalAuraEffectPercent) || 0 : 0;
-    const auraEffectPercent = globalAuraEffectPercent - perSmc * globalCompensation + perSmc * ownCompensationPercent - excludedConditionalPercent + supportEffects.increased + deepPainAuraEffectPercent + namedAuraEffectPercent;
+    const auraEffectPercent = globalAuraEffectPercent - perSmc * globalCompensation + perSmc * increasedCompensationPercent - excludedConditionalPercent + supportEffects.increased + deepPainAuraEffectPercent + namedAuraEffectPercent;
     // Cruelty / Precise: Cruelty's own stacks (src/aura-effects.js auraOwnStackEffect; game affix 50355540): one additional Aura
     // Effect term, held at the cap on the dummy (an Elite) while the switch crueltyStacks is on; the town panel has no target.
     const ownStack = !town && options.crueltyStacks !== false ? auraOwnStackEffect(setup.name) : null;

@@ -17,6 +17,7 @@ import { lineTriggerRows } from "./trigger-rows.js";
 import { BY_YOU, BY_YOU_OR_FOLLOWER, UnitBuffSet, buffRecordOf, enemyBuffSet, playerBuffSet, ownBlurHeldShare } from "./unit-buff-set.js";
 import { DEFLECTION_SOURCES } from "./carino-traits.js";
 import { ELIXIR_PROGRESS_LINE, ELIXIR_EFFECT_LINE, ELIXIR_ADDITIONAL_EFFECT_LINE, TAILORED_REMEDY_LINE, ELIXIR_DURATION_LINE, RESTORATION_KEPT_LINE, MIRACULOUS_GAIN_LINE, resolveElixirs, elixirSetupText, miraculousGainState } from "./elixir-model.js";
+import { deteriorationDurationBucket } from "./deterioration-duration.js";
 
 // Your Blessings from your unit buff set (W9 step 2: the early Blessing pass, src/planner.js), else the state's fields (TLI_BUFF_SET=off).
 const ownBlessingStacks = (state) => { const own = playerBuffSet(state); return own?.staged("blessing") ? own.blessingStacks() : state.blessingStacks; };
@@ -855,8 +856,12 @@ function resolveCombatStatesOnce(modifierTexts = [], state = {}, { statPool = nu
   const profaneLines = find(PATTERNS.profane);
   const profaneOnWilt = find(PATTERNS.profaneOnWilt);
   // "when inflicting" readers: your own ailments only (not those your Minions keep on the dummy, src/minion-ailment-types.js).
-  const wiltOnDummy = inflictedAilments.some((name) => ["Wilt", "Deterioration"].includes(name));
-  for (const line of profaneOnWilt) entry(line, wiltOnDummy, wiltOnDummy ? "the build inflicts Wilt or Deterioration: Profane refreshed (uptime 1; provisional)" : "the build inflicts no Wilt or Deterioration", { provisional: true });
+  // Deterioration is no Ailment (buff 180 carries only its tag 5200065), so the dummy's Ailment list never names it: you inflict it when a
+  // modeled hit deals Erosion (the hit pass's dealt types, every part of the hit: added-as and converted Erosion included) and the build has
+  // a Deterioration chance (3.5 T Groundshaker audit G7, 2026-12-02; record 190801728: trigger 1000150 with the Deterioration tag 5200065).
+  const inflictsDeterioration = Boolean(state.hitErosion) && find(PATTERNS.deteriorationChance).some((line) => num(line.clean.match(PATTERNS.deteriorationChance)[1]) * (line.multiplier ?? 1) > 0) || find(PATTERNS.obliterateEvery).length > 0;
+  const wiltOnDummy = inflictedAilments.includes("Wilt") || inflictsDeterioration;
+  for (const line of profaneOnWilt) entry(line, wiltOnDummy, wiltOnDummy ? `the build inflicts ${inflictedAilments.includes("Wilt") ? "Wilt" : "Deterioration (an Erosion hit with a Deterioration chance)"}: Profane refreshed (uptime 1; provisional)` : "the build inflicts no Wilt or Deterioration", { provisional: true });
   const hasProfane = profaneLines.length > 0 || (profaneOnWilt.length > 0 && wiltOnDummy);
   const minionsProfane = profaneLines.some((line) => line.clean.match(PATTERNS.profane)[1]) && Boolean(state.minionsCrit);
   for (const line of profaneLines) entry(line, true, `Profane held${line.clean.match(PATTERNS.profane)[1] ? (state.minionsCrit ? "; the modeled Minions hold it too" : "; no modeled Minion") : ""}`);
@@ -2621,7 +2626,7 @@ export { luckyRollAverage, luckyCritChance };
 // (D1, 2026-11-20: the tick engine places it there in the 5 s / 20 s / 60 s windows; the sustained figure is unchanged).
 // Duration (6 T Corrosive Throw D2, 2026-11-20; research/build-6t-corrosive-throw-deterioration-2026-11-20.md §1, §3): node 1011's 1 s × the
 // buff's duration lines (attr 3402 on buff 180's tag 5200065: "+X% Deterioration Duration" increased, "+X% additional Deterioration Duration"
-// each its own factor, Profane's +7% additional, record 491988896, while Profane is held), ending on the first tick at or after it (a buff's
+// by its record (G2, 2026-12-02, src/deterioration-duration.js: 612445504 / 11970997 increased, 595477184 its own factor), Profane's +7% additional, record 491988896, while Profane is held), ending on the first tick at or after it (a buff's
 // timer, 0x141d14210): `heldSeconds` is that whole-frame duration. The duration takes 3402 like other buffs: inferred. It sets how many
 // instances Blight counts (src/skill-hit-model.js), so a duration line moves the damage where Blight's count is under its cap.
 export const DETERIORATION_SHARE = 0.6;
@@ -2651,8 +2656,11 @@ export function deteriorationFrom(modifierTexts = [], state = {}, entries = [], 
   const additionalPercents = additional.map(({ match, scale }) => num(match[1]) * scale);
   // The instance's duration on whole frames (D2): 1 s × (1 + Σ increased) × Π(1 + additional), Profane's +7% additional while held.
   const durationValue = ({ line, scale }) => num(line.clean.match(/^([+-]?\d+(?:\.\d+)?)%/)[1]) * scale;
-  const durationIncreased = sum(duration.filter(({ line }) => !/additional/i.test(line.clean)).map(durationValue));
-  const durationAdditional = [...duration.filter(({ line }) => /additional/i.test(line.clean)).map(durationValue), ...(hasProfane ? [BUFF_VALUES.profane.percent] : [])];
+  // "+X% additional Deterioration Duration" takes its bucket from its record (G2, 2026-12-02; src/deterioration-duration.js): 612445504 and
+  // 11970997 are increased (mod 3) despite the word, 595477184 additional; the plain "+X% Deterioration Duration" is increased.
+  const durationBucket = (item) => !/additional/i.test(item.line.clean) ? "increased" : deteriorationDurationBucket(item.line, durationValue(item)).bucket;
+  const durationIncreased = sum(duration.filter((item) => durationBucket(item) === "increased").map(durationValue));
+  const durationAdditional = [...duration.filter((item) => durationBucket(item) === "additional").map(durationValue), ...(hasProfane ? [BUFF_VALUES.profane.percent] : [])];
   const durationSeconds = Math.max(0, DETERIORATION_BASE_SECONDS * Math.max(0, 1 + durationIncreased / 100) * durationAdditional.reduce((factor, value) => factor * Math.max(0, 1 + value / 100), 1));
   const heldSeconds = durationSeconds > 0 ? framesAtOrAfter(durationSeconds) / TICKS_PER_SECOND : 0;
   // Legendary audit batch 6 (provisional; open question legendary-deterioration-items):
@@ -2664,23 +2672,42 @@ export function deteriorationFrom(modifierTexts = [], state = {}, entries = [], 
   //   from every caster and skill + 1 (0x141d17910 / 0x141d16f40, proven; D2 2026-11-20): the hit engine counts them from every skill's
   //   applications per second × the whole-frame duration.
   const takenPerStack = pick(PATTERNS.deteriorationTakenPerStack).map(({ match, scale }) => ({ per: num(match[1]) * scale, cap: num(match[2]) }));
-  // - Ruinous Star: each stack deals its True Damage every 0.33 s while it lasts (1 s: 3 ticks), +30% additional per tick after the
-  //   first, at most 5 increments; each tick read as the expiry damage (60% of the Erosion hit) with its increment.
+  // - Ruinous Star: each stack deals its True Damage every 0.33 s while it lasts, +X% additional per tick after the first, at most N
+  //   increments; each tick read as the expiry damage (60% of the Erosion hit) with its increment. The ticks run for the instance's whole
+  //   life (3.5 T Groundshaker audit G1, 2026-12-02; SS14 client BuffBehavior_Exacerbation, proven): the per-frame update (0x141d10e90) adds
+  //   the frame time to an accumulator and, at or above the interval (buff 180's "33/100"), subtracts it and deals one tick, on every frame
+  //   of the instance's whole-frame duration (`heldSeconds`, its duration lines included); the expiry damage is skipped in ticking mode
+  //   (0x141d13620); tick k (k ticks already dealt) is ×(1 + inc × min(cap, k)) (0x141d17910). 1 s: 3 ticks (frames 10, 20, 30).
   const ticks = pick(PATTERNS.deteriorationTicks)[0];
   const tickFactor = ticks ? (() => {
     const every = num(ticks.match[1]), increment = num(ticks.match[2]), cap = num(ticks.match[3]);
-    const count = every > 0 ? Math.max(1, Math.floor(1 / every + 1e-9)) : 1;
-    let total = 0;
-    for (let k = 0; k < count; k += 1) total += 1 + increment / 100 * Math.min(cap, k);
-    return { count, factor: total, every, increment, cap };
+    const frames = Math.round(heldSeconds * TICKS_PER_SECOND);
+    let count = 0, accumulator = 0, total = 0;
+    if (every > 0) for (let frame = 1; frame <= frames; frame += 1) {
+      accumulator += 1 / TICKS_PER_SECOND;
+      if (accumulator >= every) { accumulator -= every; total += 1 + increment / 100 * Math.min(cap, count); count += 1; }
+    }
+    return { count, factor: total, every, increment, cap, frames };
   })() : null;
   // - Ruinous Star: "Every 0.5 s, your next non-Channeled Main Skill is enhanced by Obliterate" and "Skills not enhanced by Obliterate
-  //   cannot inflict Deterioration": only that share of the Main Skill's uses inflicts it (Obliterate's conversion of the other parts
-  //   to Erosion, keyword 10162, is not modeled).
+  //   cannot inflict Deterioration": only that share of the Main Skill's uses inflicts it. Obliterate (buff 35100, its affix 355845824
+  //   {P1: 100}; 3.5 T Groundshaker audit G3, user-approved 2026-12-02, proven): on 1000069 of a Main Skill (notMine Channeled, Sentry,
+  //   a Tangle's cast, Terra) node 624 bOnlyNextLoopAction writes attrs 5403–5406 mod 1 = 100 (100% of Physical / Lightning / Cold / Fire
+  //   converted to Erosion, keyword 10162) and field 2006884 +10000 (Deterioration Chance) on that use. "Skills not enhanced by Obliterate
+  //   cannot inflict Deterioration" is affix 787072384 (Ruinous Star's config_modifier row 710684544_d1_787072384_mt6, proven): field 2006884
+  //   −10000 on the holder. The hit's field read sums the chain (the cast's skill entity and the holder) with no clamp in the field table or
+  //   the gatherer (research/obliterate-pulses-2026-12-03.md §1, §2 link 9; that the read reaches all three writes is inferred), and the roll
+  //   compares with that sum: the enhanced use inflicts at clamp(chance − 10000 + 10000) = the build's chance (96% on the 3.5 T build), the
+  //   others at clamp(chance − 10000) = 0 (user decision 2026-12-03). `rawChancePercent` is the unclamped sum of the chance lines;
+  //   `obliterate.holderChancePercent` / `chanceBonusPercent` the two writes; src/skill-hit-model.js clamps each use's sum at the roll.
   const obliterate = pick(PATTERNS.obliterateEvery)[0];
   const obliterateOnly = Boolean(obliterate && (/cannot inflict Deterioration$/i.test(obliterate.line.clean) || pick(PATTERNS.obliterateOnly).length));
-  const active = chancePercent > 0 && Boolean(state.hitErosion);
-  const reason = !state.hitErosion ? "no modeled hit deals Erosion Damage (Deterioration needs Hit Erosion Damage)" : chancePercent > 0 ? `${Math.min(100, chancePercent)}% chance per Erosion hit, 60% of the Erosion damage dealt as True Damage when each stack ends (${round(durationSeconds)} s, ${Math.round(heldSeconds * TICKS_PER_SECOND)} frames after the hit; the windows place it there${ticks ? ", except a ticking stack (Ruinous Star), kept at the hit" : ""})` : "no Deterioration chance";
+  const holderChancePercent = obliterateOnly ? -10000 : 0;
+  const rollChance = (percent) => Math.max(0, Math.min(100, percent));
+  const enhancedChancePercent = obliterate ? rollChance(chancePercent + holderChancePercent + 10000) : 0;
+  const otherChancePercent = rollChance(chancePercent + holderChancePercent);
+  const active = (Boolean(obliterate) && enhancedChancePercent > 0) || (chancePercent > 0 && Boolean(state.hitErosion));
+  const reason = obliterate ? `Obliterate every ${num(obliterate.match[1])} s: the enhanced use converts its Physical and Elemental Damage to Erosion and inflicts Deterioration at ${round(enhancedChancePercent)}% (the build's ${round(chancePercent)}%${obliterateOnly ? " − 10000 (Skills not enhanced … cannot inflict, record 787072384)" : ""} + 10000 (record 355845824), clamped at the roll)${obliterateOnly ? ", other uses at 0%" : `, other uses at ${round(otherChancePercent)}%`}; 60% of the Erosion damage dealt as True Damage (${round(durationSeconds)} s, ${Math.round(heldSeconds * TICKS_PER_SECOND)} frames${ticks ? ", ticking (Ruinous Star): kept at the hit" : ""})` : !state.hitErosion ? "no modeled hit deals Erosion Damage (Deterioration needs Hit Erosion Damage)" : chancePercent > 0 ? `${Math.min(100, chancePercent)}% chance per Erosion hit, 60% of the Erosion damage dealt as True Damage when each stack ends (${round(durationSeconds)} s, ${Math.round(heldSeconds * TICKS_PER_SECOND)} frames after the hit; the windows place it there${ticks ? ", except a ticking stack (Ruinous Star), kept at the hit" : ""})` : "no Deterioration chance";
   const add = (items, status) => { for (const { line } of items) entries.push({ source: line.source, origin: line.origin, text: line.clean, active: status === "In calc", conditionText: reason, status, provisional: true, bodies: [], condition: "combatState", group: null }); };
   add(chance, active ? "In calc" : "Inactive");
   add([...extra, ...increased, ...additional], active ? "In calc" : "Inactive");
@@ -2691,9 +2718,9 @@ export function deteriorationFrom(modifierTexts = [], state = {}, entries = [], 
   add(critRecently, active && state.canCrit ? "In calc" : "Inactive");
   add(takenLines, active ? "In calc" : "Inactive");
   add(ticks ? [ticks] : [], active ? "In calc" : "Inactive");
-  add(obliterate ? [obliterate] : [], active ? "Partly modeled" : "Inactive");
+  add(obliterate ? [obliterate] : [], active ? "In calc" : "Inactive");
   add(pick(PATTERNS.obliterateOnly), active ? "In calc" : "Inactive");
-  return active ? { chancePercent: Math.min(100, chancePercent), extraStacks, increasedPercent, additionalPercents, takenPerStack, tickFactor, obliterateEverySeconds: obliterateOnly ? num(obliterate.match[1]) : null, share: DETERIORATION_SHARE, durationSeconds, heldSeconds, maxInstances: DETERIORATION_MAX_INSTANCES, source: "Deterioration (manual rule 1002030520)" } : null;
+  return active ? { chancePercent: Math.min(100, chancePercent), rawChancePercent: chancePercent, extraStacks, increasedPercent, additionalPercents, takenPerStack, tickFactor, obliterateEverySeconds: obliterateOnly ? num(obliterate.match[1]) : null, obliterate: obliterate ? { everySeconds: num(obliterate.match[1]), only: obliterateOnly, conversionPercent: 100, chanceBonusPercent: 10000, holderChancePercent, enhancedChancePercent, otherChancePercent, source: obliterate.line.source } : null, share: DETERIORATION_SHARE, durationSeconds, heldSeconds, maxInstances: DETERIORATION_MAX_INSTANCES, source: "Deterioration (manual rule 1002030520)" } : null;
 }
 
 /**

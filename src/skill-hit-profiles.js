@@ -306,6 +306,7 @@ function buildProfile(definition) {
     // The skill's own "+X% Multistrike Chance for this skill" (field 2006240 on this skill; src/skill-hit-model.js adds it to the chance).
     ...(definition.ownMultistrikeChancePercent ? { ownMultistrikeChancePercent: definition.ownMultistrikeChancePercent } : {}),
     ...(definition.multistrikeBuff ? { multistrikeBuff: { ...definition.multistrikeBuff } } : {}),
+    ...(definition.multistrikeSpeedPerCount ? { multistrikeSpeedPerCount: { ...definition.multistrikeSpeedPerCount } } : {}),
     // Tags whose scoped lines the skill text borrows (Moon Strike: Spell Damage lines also apply to its Attack Damage).
     lineScopeTags: definition.lineScopeTags || [],
     // "X% additional damage for this skill for every +1% Attack Speed" (Gale Slash); profile-level warnings the planner shows.

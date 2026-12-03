@@ -495,8 +495,88 @@ function castSteps(entries, { perCast = 1, durationSeconds = Infinity, cap = Inf
   const points = times.map((time) => [time, value(Math.min(cap, perCast * casts.filter((at) => at <= time + EPS && time < at + durationSeconds - EPS).length))]);
   return { kind: "steps", points, sustained };
 }
+// The ring's casts with their times (2026-12-02, Hasty Howl and the Origin Fearless Warcry fix): the same pick rule as followerRotation, each
+// cast { index, press, fire } with fire = press + its cast time (a Warcry's buff and its use events at the fire point, Split 912661's fire events).
+const ringTimelineCache = new Map();
+export function followerRingTimeline(entries, seconds = 720) {
+  const key = `${seconds}|${entries.map((entry) => `${entry.castSeconds}/${entry.cooldownSeconds}`).join("|")}`;
+  if (ringTimelineCache.has(key)) return ringTimelineCache.get(key);
+  const n = entries.length, ready = entries.map(() => 0), out = [];
+  let t = 0, last = -1;
+  while (n && t < seconds) {
+    let pick = -1;
+    for (let k = 1; k <= n; k += 1) { const index = (last + k) % n; if (ready[index] <= t + 1e-9) { pick = index; break; } }
+    if (pick < 0) { t = Math.min(...ready); continue; }
+    out.push({ index: pick, press: t, fire: t + entries[pick].castSeconds });
+    ready[pick] = t + entries[pick].cooldownSeconds;
+    t += Math.max(1e-6, entries[pick].castSeconds);
+    last = pick;
+  }
+  if (ringTimelineCache.size > 200) ringTimelineCache.clear();
+  ringTimelineCache.set(key, out);
+  return out;
+}
+
+// Origin Tartarus: Fearless Warcry's own buff and its counter (game records, research/hasty-howl-2026-12-02.md §1, §7; user decision 2026-12-02):
+//   - buff 11990 is added only at an Origin Fearless Warcry cast (Split 912661 event `fire`, 5 s × the skill's Duration factor: 6.5 s with Extended
+//     Duration), on the units its friendly search reaches (you); its value is l0 × 6% × GetEffectScale, refreshed live (RefreshValueChange on l0);
+//   - l0 = GetBuffStack(11991) on filter target [12], read as the buff's source, the follower (inferred);
+//   - counter 11991: +1 per Warcry the follower casts (affix 11557221: 1000069 on [6000040] on the follower), each its own record-literal 5.3 s
+//     (node 374, GetEffectScale × 53/10, read flat: inferred), cap 6, the oldest replaced (subtype 1, stack mode 1). Added at the fire point.
+// Your Warcries never add to it (client 0x142417e30: use events go up, never down; proven). Open question follower-fearless-warcry-counter.
+export const ORIGIN_FEARLESS_WARCRY = Object.freeze({ skill: "Origin Tartarus: Fearless Warcry", buff: 11990, counterBuff: 11991, counterAffix: 11557221, counterSeconds: 5.3, counterCap: 6, buffBaseSeconds: 5, hastyHowlModifier: 776000042, hastyHowlAffix: 2787709, hastyHowlLabel: 3100671, hastyHowlBuff: 11992, hastyHowlBuffAffix: 14233589 });
+export const HASTY_HOWL_LINE = /^This skill will grant \+(\d+(?:\.\d+)?)% Warcry Effect to allies for every time a Warcry Skill was cast recently\. Stacks up to (\d+) times$/i;
+const TIMELINE_SECONDS = 720, STEADY_FROM = 100, STEADY_TO = 700, TIMELINE_EPS = 1e-9;
+const upperBound = (list, value) => { let lo = 0, hi = list.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (list[mid] <= value) lo = mid + 1; else hi = mid; } return lo; };
+/** The follower's Warcry counter and Origin Fearless buff on the ring's clock, or null when the follower never casts Origin Fearless Warcry. */
+export function originFearlessTimeline(cadence, { counterSeconds = ORIGIN_FEARLESS_WARCRY.counterSeconds, cap = ORIGIN_FEARLESS_WARCRY.counterCap } = {}) {
+  const entries = [...(cadence?.values?.() || [])];
+  const index = entries.findIndex((entry) => entry.name === ORIGIN_FEARLESS_WARCRY.skill);
+  if (index < 0 || !(entries[index].castsPerSecond > 0)) return null;
+  const events = followerRingTimeline(entries, TIMELINE_SECONDS);
+  const warFires = events.filter((event) => (entries[event.index].skill?.tags || []).includes("Warcry")).map((event) => event.fire).sort((a, b) => a - b);
+  const fearFires = events.filter((event) => event.index === index).map((event) => event.fire).sort((a, b) => a - b);
+  const buffSeconds = (durationLine(entries[index].skill) || ORIGIN_FEARLESS_WARCRY.buffBaseSeconds) * (entries[index].durationFactor || 1);
+  // Fires in (t − span, t] (with a float tolerance, as the research simulation).
+  const countIn = (list, t, span) => upperBound(list, t + TIMELINE_EPS) - upperBound(list, t - span + TIMELINE_EPS);
+  const stacksAt = (t) => Math.min(cap, countIn(warFires, t, counterSeconds));
+  const heldAt = (t) => countIn(fearFires, t, buffSeconds) > 0 ? 1 : 0;
+  const edgesIn = (from, to) => [...new Set([...warFires, ...warFires.map((at) => at + counterSeconds), ...fearFires, ...fearFires.map((at) => at + buffSeconds)].filter((at) => at > from && at < to).map((at) => Math.round(at * 1e9) / 1e9))].sort((a, b) => a - b);
+  // A piecewise-constant level of the two: its segments over [from, to), each evaluated at its midpoint.
+  const segments = (level, from, to) => { const edges = [from, ...edgesIn(from, to), to], out = []; for (let i = 1; i < edges.length; i += 1) if (edges[i] > edges[i - 1]) out.push([edges[i - 1], edges[i], level((edges[i - 1] + edges[i]) / 2)]); return out; };
+  const timeAverage = (level, from = STEADY_FROM, to = STEADY_TO) => segments(level, from, to).reduce((sum, [a, b, v]) => sum + (b - a) * v, 0) / (to - from);
+  const steps = (level, horizon = STEPS_HORIZON_SECONDS) => { const points = []; for (const [a, , v] of segments(level, 0, horizon)) if (points.length ? points.at(-1)[1] !== v : v !== 0) points.push([a, v]); return points; };
+  return { index, entry: entries[index], warFires, fearFires, buffSeconds, counterSeconds, cap, stacksAt, heldAt, timeAverage, steps, ownStacksAt: (t) => stacksAt(t) * heldAt(t) };
+}
+
+/**
+ * Amplification: Hasty Howl on Origin Tartarus: Fearless Warcry (affix 2787709 → label 3100671 → Split 912661's `fire_fuzhu1` adds buff 11992 at the same
+ * cast as 11990, to the same search; record 14233589: +5% increased Warcry Effect × counter 11991 on the holder, no GetEffectScale; user decision
+ * 2026-12-02, record-literal timers: counter 5.3 s, buff 5 s × Duration = 6.5 s). Read on your Warcries at each of your casts (their value is fixed at
+ * the cast: inferred). `requestedConditions.followerFearlessWarcryOrigin === false` turns it off with the Origin Fearless buff it rides on.
+ * Returns null or { perStackPercent, cap, incrementAt(t), meanAtCasts(first, period), text }.
+ */
+export function followerHastyHowl(selection, requestedConditions = {}) {
+  if (!selection || requestedConditions?.followerFearlessWarcryOrigin === false) return null;
+  const entry = (selection.skills || []).find((item) => item.skill?.name === ORIGIN_FEARLESS_WARCRY.skill);
+  const match = (entry?.affixes || []).flatMap((item) => item.lines).map(clean).map((text) => text.match(HASTY_HOWL_LINE)).find(Boolean);
+  if (!match) return null;
+  const timeline = originFearlessTimeline(followerCadence(selection));
+  if (!timeline) return null;
+  const perStackPercent = Number(match[1]), cap = Math.min(Number(match[2]), timeline.cap);
+  const incrementAt = (t) => perStackPercent * Math.min(cap, timeline.stacksAt(t)) * timeline.heldAt(t);
+  const meanAtCasts = (first, period) => {
+    if (!(period > 0) || !Number.isFinite(period)) return incrementAt(Math.max(0, Number(first) || 0));
+    let sum = 0, count = 0;
+    for (let k = Math.max(0, Math.ceil((STEADY_FROM - first) / period)); first + k * period < STEADY_TO; k += 1) { sum += incrementAt(first + k * period); count += 1; }
+    return count ? sum / count : 0;
+  };
+  const text = `Hasty Howl (follower): +${perStackPercent}% Warcry Effect per follower Warcry in the last ${timeline.counterSeconds} s (counter 11991, up to ${cap}) while buff 11992 is up (${round(timeline.buffSeconds)} s from each Origin Fearless Warcry cast, every ${round(timeline.entry.periodSeconds)} s on the ring)`;
+  return { perStackPercent, cap, counterSeconds: timeline.counterSeconds, buffSeconds: timeline.buffSeconds, incrementAt, meanAtCasts, text };
+}
+
 // The part for one derived line: a factor (1 + 100% × level) relative to the sustained level, on `type` (null: all) and `reach`.
-const stepsPart = (schedule, { type = null, reach = "all" } = {}) => schedule ? { type, reach, percent: 100, schedule } : null;
+const stepsPart =(schedule, { type = null, reach = "all" } = {}) => schedule ? { type, reach, percent: 100, schedule } : null;
 // Warcry Skill Effect on the follower's own Warcries: Howl of the Pack's "+20% Warcry Skill Effect for the Follower and you"
 // (provisional: Warcry Skill Effect scales the Warcry's buff values).
 const warcryEffectFactor = (selection) => 1 + (selection?.follower?.traitLines || []).reduce((sum, text) => { const match = String(text).match(/^\+(\d+(?:\.\d+)?)% Warcry Skill Effect for the Follower and you$/i); return sum + (match ? Number(match[1]) : 0); }, 0) / 100;
@@ -547,11 +627,20 @@ const soloSelection = (name) => ({ follower: null, skills: [{ slot: 0, skill: ta
 
 // Reaping Agony (game data 2026-10-19): config_modifier 773000040 / 775000040 carry the class string "916010015_d1_d2" (P1 0.1,
 // P2 1). Affix 916010015: trigger 1000030 (on dealing damage) with tag 5000004 (Damage Over Time) and no "this skill" tag, so it
-// fires on any damage over time the follower deals; node 631 reapTime P1, reapFromSelf **true** (it settles only the
-// follower's own DoT, never yours), behind condition 254 (cooldown P2 = 1 s, per target). Each of its Reaps is a follower
-// Reaping, so it adds a Scorching Pulse stack. Rate per affix (provisional): one Reap per 1 s while the follower's DoT is on the
-// dummy; with a DoT window of D s every P s, ceil(D ÷ 1 s) Reaps per window, never more than one per second. Each copy (on
-// different skills) keeps its own 1 s gate. Its own 0.1 s Reap of the follower's DoT is not added to the damage.
+// fires on any damage over time the follower deals; node 631 reapTime P1, reapFromSelf true, calcReapTimeIncress true, behind
+// condition 254 (cooldown P2 = 1 s, per target, inCdOnCreating true). Each of its Reaps is a follower Reaping, so it adds a
+// Scorching Pulse stack. Rate per affix (provisional): one Reap per 1 s while the follower's DoT is on the dummy; with a DoT
+// window of D s every P s, ceil(D ÷ 1 s) Reaps per window, never more than one per second. Each copy (on different skills) keeps
+// its own 1 s gate (inferred).
+// What it settles (user decision 2026-12-02, research/selena-trauma-gap-2026-12-02.md §3, SS14 client): reapFromSelf keeps a DoT
+// record whose source has the same root owner as the reaper (0x141f96200 compares 0x141fb2070 of both: the walker climbs
+// component 8's creator links; CreateMercenary 0x141fa58b0 links the follower to you and fills no component 100), so "self" is
+// you: each Reap settles **your** damage over time (proven but for "nothing fills component 100 later", inferred). Its seconds:
+// P1 × (1 + the follower's own Reaping Duration: config_mercenary_attr writes none, so 0 but for Scorching Pulse's stacks and
+// Rising Heat; 0x141f96200 queries 6008 on the reaper, the follower's own value inferred); its recovery the follower's own (no
+// Reaping Recovery Speed: your lines do not shorten it, inferred). followerReapSources emits it as a follower-held Reap of your
+// DoT (open question follower-reaping-agony-owner). Its Reap of the follower's own DoT is not added (the follower's DoT is not
+// in the Reaping model's DoTs; about 180 raw DPS on the one fixture).
 export const REAPING_AGONY_DATA = Object.freeze({ modifiers: [773000040, 775000040], affix: 916010015, trigger: 1000030, dotTag: 5000004, reapNode: 631, reapFromSelf: true, gateCondition: 254 });
 export const REAPING_AGONY_LINE = /^Reaps (\d+(?:\.\d+)?) ?s of Damage Over Time when dealing Damage Over Time\. The effect has a (\d+(?:\.\d+)?) ?s Recovery Time against the same target$/i;
 
@@ -599,6 +688,10 @@ export function followerDotWindows(selection, cadence = followerCadence(selectio
   });
 }
 
+// The Reaping-source names followerReapSources gives its Reaps (the trigger bus matches a Scorching Pulse stack part to the Reap that runs it).
+const followerCastReapSourceName = (selection, skill) => `${selection?.follower?.displayName ?? "Follower"}: ${skill.shortName} (follower)`;
+const reapingAgonySourceName = (selection, label) => `${selection?.follower?.displayName ?? "Follower"}: ${label} (follower)`;
+
 /** Reaping Agony's Reaps per second over the follower's DoT windows, one per `recoverySeconds` at most. */
 export function reapingAgonyRate(windows, recoverySeconds) {
   const gate = Math.max(REAP_TICK_SECONDS, Number(recoverySeconds) || 0);
@@ -624,12 +717,12 @@ export function followerReapRate(selection, cadence = followerCadence(selection)
     const base = Math.min(tick, entry.castsPerSecond);
     const first = (Number(entry.firstUseSeconds) || 0) + hitDelay(entry);
     const delayText = hitDelay(entry) ? `, its hit ${round(hitDelay(entry))} s after the cast` : "";
-    parts.push({ key: "cast", skill: skill.name, shortName: skill.shortName, label: skill.shortName, reapsPerSecond: base, entry, schedule: { firstSeconds: first, periodSeconds: 1 / base, weight: 1 }, text: `${skill.shortName} ${round(base)}/s: one Reap per cast, ${cadenceText(entry)}${delayText}` });
+    parts.push({ key: "cast", skill: skill.name, shortName: skill.shortName, label: skill.shortName, reapsPerSecond: base, entry, reapSource: followerCastReapSourceName(selection, skill), schedule: { firstSeconds: first, periodSeconds: 1 / base, weight: 1 }, text: `${skill.shortName} ${round(base)}/s: one Reap per cast, ${cadenceText(entry)}${delayText}` });
     const extra = Math.min(tick - base, entry.extraCastsPerSecond || 0);
     if (extra > 0) {
       const affix = (selected.affixes || []).find((item) => item.lines.some((text) => EXTRA_TRIGGER_LINE.test(clean(text))))?.affix;
       const label = String(affix?.name || "extra trigger").replace(/^Amplification: /, "");
-      parts.push({ key: "extra", skill: skill.name, shortName: skill.shortName, label, reapsPerSecond: extra, entry, schedule: { firstSeconds: first, periodSeconds: 1 / base, weight: extra / base }, text: `${label} ${round(extra)}/s: ${entry.extraTrigger?.text || "extra casts"}, each one hits and Reaps (game affix ${REKINDLED_EMBERS_DATA.affix})` });
+      parts.push({ key: "extra", skill: skill.name, shortName: skill.shortName, label, reapsPerSecond: extra, entry, reapSource: followerCastReapSourceName(selection, skill), schedule: { firstSeconds: first, periodSeconds: 1 / base, weight: extra / base }, text: `${label} ${round(extra)}/s: ${entry.extraTrigger?.text || "extra casts"}, each one hits and Reaps (game affix ${REKINDLED_EMBERS_DATA.affix})` });
     }
   }
   const dotWindows = followerDotWindows(selection, cadence);
@@ -639,8 +732,8 @@ export function followerReapRate(selection, cadence = followerCadence(selection)
     if (!(rate.reapsPerSecond > 0)) continue;
     const label = agony.length > 1 ? `Reaping Agony (${selected.skill.shortName})` : "Reaping Agony";
     const from = [...new Set(dotWindows.map((window) => `${window.shortName}: ${window.label}`))].join("; ");
-    parts.push({ key: "agony", skill: selected.skill.name, shortName: selected.skill.shortName, label, reapsPerSecond: rate.reapsPerSecond, schedule: { firstSeconds: rate.firstSeconds, periodSeconds: 1 / rate.reapsPerSecond, weight: 1 }, recoverySeconds: Number(match[2]), reapSeconds: Number(match[1]),
-      text: `${label} ${round(rate.reapsPerSecond)}/s: one ${match[1]} s Reap of the follower's own DoT per ${match[2]} s while it deals damage over time (${from}${rate.continuous ? ": always on the dummy" : ""}; game affix ${REAPING_AGONY_DATA.affix}, reapFromSelf true, so it never settles yours)` });
+    parts.push({ key: "agony", skill: selected.skill.name, shortName: selected.skill.shortName, label, reapsPerSecond: rate.reapsPerSecond, schedule: { firstSeconds: rate.firstSeconds, periodSeconds: 1 / rate.reapsPerSecond, weight: 1 }, recoverySeconds: Number(match[2]), reapSeconds: Number(match[1]), reapSource: reapingAgonySourceName(selection, label),
+      text: `${label} ${round(rate.reapsPerSecond)}/s: one ${match[1]} s Reap of your damage over time per ${match[2]} s while the follower deals damage over time (${from}${rate.continuous ? ": always on the dummy" : ""}; game affix ${REAPING_AGONY_DATA.affix}, reapFromSelf true: its root owner is you)` });
   }
   return { reapsPerSecond: parts.reduce((sum, part) => sum + part.reapsPerSecond, 0), parts, dotWindows };
 }
@@ -1263,22 +1356,24 @@ export const FOLLOWER_BUFFS = [
   },
   {
     // Origin Fearless Warcry: "+6% additional Attack Damage and Ailment Damage dealt by attacks for allies for each Warcry Skill
-    // cast. Stacks up to 6 times. Lasts 5s." Read: each Warcry the follower casts adds a stack for 5 s; average stacks =
-    // min(6, 5 s × its Warcry casts per second). The attack-Ailment half is not read.
+    // cast. Stacks up to 6 times. Lasts 5s." Records (user decision 2026-12-02; research/hasty-howl-2026-12-02.md §7): buff 11990 is added only at
+    // an Origin Fearless cast (5 s × Duration), and reads the follower's counter 11991 live (+1 per follower Warcry, each its own 5.3 s, cap 6);
+    // so the value is the ring's time average of stacks × held (originFearlessTimeline), not min(6, rate × duration) at uptime 1, and the windows
+    // and the loop read that level on the ring's own cast times. The attack-Ailment half is not read.
     id: "followerFearlessWarcryOrigin", skill: "Origin Tartarus: Fearless Warcry", label: "Origin Fearless Warcry: Attack Damage", target: "self", positionInferred: true, engine: "attack",
     pattern: /^Casts this skill to unleash a Warcry: \+(\d+(?:\.\d+)?)% additional Attack Damage and Ailment Damage dealt by attacks for allies for each Warcry Skill cast\. Stacks up to (\d+) times$/i,
     derive: (match, ctx) => {
-      const seconds = (durationLine(ctx?.skill) || 5) * (ctxEntry(ctx)?.durationFactor || 1), effect = warcryEffectFactor(ctx?.selection) + ownWarcryEffectPercent(ctxEntry(ctx)) / 100;
-      const warcries = [...(ctx?.cadence?.values() || [])].filter((entry) => entry.skill.tags.includes("Warcry")).reduce((sum, entry) => sum + entry.castsPerSecond, 0) || (ctxEntry(ctx)?.castsPerSecond || 0);
-      const stacks = Math.min(Number(match[2]), seconds * warcries);
+      const effect = warcryEffectFactor(ctx?.selection) + ownWarcryEffectPercent(ctxEntry(ctx)) / 100;
+      const timeline = originFearlessTimeline(ctx?.cadence, { cap: Math.min(Number(match[2]), ORIGIN_FEARLESS_WARCRY.counterCap) });
+      if (!timeline) return { inactive: "the follower never casts it" };
+      const stacks = timeline.timeAverage(timeline.ownStacksAt);
       if (!(stacks > 0)) return { inactive: "the follower casts no Warcry" };
-      const value = round(Number(match[1]) * effect * stacks);
-      // R1 remainder (2026-11-22): a stack per follower Warcry from each Warcry's first cast on the ring, each its own `seconds` (castSteps).
-      const warcryEntries = [...(ctx?.cadence?.values() || [])].filter((entry) => entry.skill.tags.includes("Warcry") && entry.castsPerSecond > 0);
-      const stepParts = [stepsPart(castSteps(warcryEntries.length ? warcryEntries : [ctxEntry(ctx)], { durationSeconds: seconds, cap: Number(match[2]), value: (held) => Number(match[1]) * effect * held / 100, sustained: value / 100 }))].filter(Boolean);
-      return { stepParts, text: `+${value}% additional Attack Damage`, origin: "buff", summary: `${round(stacks)} stacks on average (${round(warcries)} follower Warcries per second × ${seconds} s) × ${round(Number(match[1]) * effect)}% = +${value}% additional Attack Damage; its attack Ailment Damage half is not read` };
+      const perStack = Number(match[1]) * effect, value = round(perStack * stacks);
+      const schedule = { kind: "steps", points: timeline.steps((t) => perStack * timeline.ownStacksAt(t) / 100), sustained: value / 100 };
+      const uptime = timeline.timeAverage(timeline.heldAt);
+      return { stepParts: [stepsPart(schedule)].filter(Boolean), text: `+${value}% additional Attack Damage`, origin: "buff", summary: `buff 11990 up ${round(uptime * 100)}% of the time (${round(timeline.buffSeconds)} s from each Origin Fearless Warcry cast, ${cadenceText(timeline.entry)}), reading the follower's Warcries in the last ${timeline.counterSeconds} s (counter 11991, each its own timer, up to ${timeline.cap}): ${round(stacks)} stacks × held on average × ${round(perStack)}% = +${value}% additional Attack Damage; its attack Ailment Damage half is not read` };
     },
-    reason: `${WARCRY_AREA_REACH}; a stack per follower Warcry from each Warcry's first cast on the ring (provisional stack reading)`
+    reason: `${WARCRY_AREA_REACH}; buff 11990 only from the follower's Origin Fearless casts, its counter 11991 from the follower's Warcries (5.3 s each, record literal; provisional, open question follower-fearless-warcry-counter)`
   },
   {
     // Berserking Blade: "+30% additional Physical Damage taken by the target for 4s when this skill hits an enemy with Trauma":
@@ -2084,6 +2179,14 @@ const AFFIX_MODIFIERS = [
   } },
   { pattern: STEEP_CHANCE, read: (match, ctx) => steepRead(ctx) },
   { pattern: STEEP_GUARANTEED, read: (match, ctx) => steepRead(ctx) },
+  // Amplification: Hasty Howl (user decision 2026-12-02): read on your Warcries at each of your casts (followerHastyHowl, src/empower-buffs.js
+  // warcryBuffEntry); the planner settles the badge against your Warcries (settleHastyHowlBadge).
+  { pattern: HASTY_HOWL_LINE, read: (match, ctx) => {
+    if (ctx?.skill?.name !== ORIGIN_FEARLESS_WARCRY.skill) return { status: "Not modeled", reason: "Hasty Howl is read on Origin Tartarus: Fearless Warcry only" };
+    if (!(cadenceOf(ctx)?.castsPerSecond > 0)) return { status: "Inactive", reason: "the follower never casts it" };
+    if (ctx?.state?.followerFearlessWarcryOrigin === false || ctx?.state?.requestedConditions?.followerFearlessWarcryOrigin === false) return { status: "Inactive", reason: `the "Origin Fearless Warcry: Attack Damage" best-case switch is off: buff 11992 rides on the same cast and search as buff 11990` };
+    return { status: "In calc", reason: HASTY_HOWL_REASON };
+  } },
   { pattern: OWN_WARCRY_EFFECT, read: (match, ctx) => warcryRead(ctx) },
   { pattern: ECHOING_WARCRY, read: (match, ctx) => warcryRead(ctx) },
   { pattern: /^\+(\d+) Max Mystic Spread$/i, read: (match, ctx) => cadenceOf(ctx)?.castsPerSecond > 0 ? { status: "In calc", reason: `raises the Mystic Spread cap of the follower's Arcane Circle by ${match[1]} (its stacks = min(cap, 8 s × casts per second))` } : { status: "Inactive", reason: "the follower never casts it" } },
@@ -2128,7 +2231,6 @@ const AFFIX_STATUS = [
   // follower's hit and Reap that much later; it read No DPS effect while those figures moved.
   [/^This skill explodes after \d+(?:\.\d+)? ?s$/i, "In calc", "the hit, and so its Reap, lands that long after the cast (hitDelay): the 5 s / 20 s windows and the dummy recount start the follower's damage later; the sustained figure is unchanged"],
   [/Skill Area|Projectile Speed|Projectile Quantity|Jump\(s\)|Shadow (?:Quantity|Tracking Area)|return to the caster|always Penetrate|fires Projectiles in a ring|explodes after|affects four directions|8 directions|additional area\(s\)/i, "No DPS effect", "the follower's own skill mechanics on one dummy (its own damage counts one hit per cast)"],
-  [/Warcry Effect/i, "Not modeled", "the Warcry Effect of the follower's own Warcries is read only from Howl of the Pack"],
   [/Spell Burst|Mystic Spread|Projectile Amplification|Synergy Shift|Steep Strike|Combo|Profane|Aggression|Blessing|Curse|Ill Omen|Reaping Duration|Lucky Damage|Arcane Circle|Warcry|Multifaceted Guard|Frostbite Rating|Infiltration Effect|trigger it one additional time|for each type of Ailment/i, "Not modeled", "no reader for this support affix on the follower yet"]
 ];
 function affixStatus(text) {
@@ -2163,16 +2265,17 @@ function readReapAffixLine(line, ctx, text, base) {
   match = text.match(REAPING_AGONY_LINE);
   if (match) {
     const windows = followerDotWindows(ctx.selection, ctx.cadence);
-    const data = `game affix ${REAPING_AGONY_DATA.affix}: trigger ${REAPING_AGONY_DATA.trigger} on any damage over time the follower deals (tag ${REAPING_AGONY_DATA.dotTag}), Reap node ${REAPING_AGONY_DATA.reapNode} with reapFromSelf true, so it settles only the follower's own DoT, never yours; its own ${match[1]} s Reap of the follower's DoT is not added`;
-    if (!windows.length) return { status: "Inactive", reason: `the follower deals no damage over time on the dummy (no own DoT skill, and no 100% Ignite / Wilt / Trauma chance on a damaging skill) (${data})` };
+    const data = `game affix ${REAPING_AGONY_DATA.affix}: trigger ${REAPING_AGONY_DATA.trigger} on any damage over time the follower deals (tag ${REAPING_AGONY_DATA.dotTag}), Reap node ${REAPING_AGONY_DATA.reapNode} with reapFromSelf true, which compares root owners: the follower's is you, so it settles your damage over time (SS14 client; provisional, open question follower-reaping-agony-owner)`;
+    if (!windows.length) return { status: "Inactive", reason: `the follower deals no damage over time on the dummy (no own DoT skill, and no 100% Ignite / Wilt / Trauma chance on a damaging skill), so it never Reaps (${data})` };
     const rate = reapingAgonyRate(windows, Number(match[2]));
-    if (!pulse) return { status: "Not modeled", reason: `${round(rate.reapsPerSecond)} Reaps/s of the follower's own DoT; with Origin Tartarus: Scorching Pulse equipped each would add a Reaping Duration stack (${data})` };
-    return { status: stacksOn ? "In calc" : "Inactive", reason: `+${round(rate.reapsPerSecond)} follower Reaps/s (one per ${match[2]} s while its DoT is on the dummy) → Scorching Pulse stacks: ${stackText()} (${data})` };
+    const stacks = pulse ? `; each Reap is a follower Reaping: Scorching Pulse stacks ${stackText()}` : "";
+    // Settled after the damage paths (settleReapingAgonyBadges): In calc where it settles a DoT of yours.
+    return { status: "In calc", reason: `${round(rate.reapsPerSecond)} Reaps/s of your damage over time, ${match[1]} s each (one per ${match[2]} s while the follower's DoT is on the dummy)${stacks} (${data})` };
   }
   match = text.match(RISING_HEAT_LINE);
   if (match) {
     const known = Number.isFinite(ctx.state?.reapingRecoverySpeedPercent);
-    const reap = (base.reaps || []).find((source) => source.follower) || null;
+    const reap = (base.reaps || []).find((source) => source.follower && !source.reapingAgony) || null;
     const reading = risingHeatReading(ctx.selection, reap, known ? ctx.state.reapingRecoverySpeedPercent : 0);
     if (reading.status !== "In calc" || known) return reading;
     return { status: "In calc", reason: `+${match[1]}% follower Reaping Duration per full +${match[2]}% of your Reaping Recovery Speed, up to +${match[3]}% (game modifier ${RISING_HEAT_DATA.modifier}, affix ${RISING_HEAT_DATA.affix}: text reading): it lengthens the follower's Reap of your DoT; your Reaping Recovery Speed is read by the planner pass` };
@@ -2329,30 +2432,41 @@ export function followerWindowDps(source, seconds) {
 // for each Reaping dealt recently" stacks, scorchingPulseStacks, plus Breakthrough: Rising Heat's share of your Reaping
 // Recovery Speed; at its own Reap the previous stack is read as still up, best case). `ownDurationWindows`: the same with the
 // clean-start 5 s / 20 s stack averages. Your Reaping Duration and Recovery Speed do not apply (the follower deals the Reap).
-// Reaping Agony's Reaps settle only the follower's own DoT (reapFromSelf true): no source here. Switch: followerScorchingPulseReap.
+// Switch: followerScorchingPulseReap (the cast Reap only).
+// Reaping Agony (REAPING_AGONY_DATA; user decision 2026-12-02): one source per copy, a follower-held Reap of your DoT, "skill use" at
+// its rate over the follower's DoT windows (reapingAgonyRate: one per its 1 s gate while the follower's DoT is on the dummy), first
+// at the follower's first DoT, P1 s × (1 + the same follower Reaping Duration), its 1 s recovery not shortened by your Reaping
+// Recovery Speed (`fixedRecovery`). No best-case switch: the game always Reaps. Provisional: open question follower-reaping-agony-owner.
 export function followerReapSources(selection, requested = {}, { reapingRecoverySpeedPercent = 0 } = {}) {
-  if (!selection || requested.followerScorchingPulseReap === false) return [];
+  if (!selection) return [];
   const cadence = followerCadence(selection);
   const stacks = scorchingPulseStacks(selection, { cadence });
   const heat = risingHeatReapingDuration(selection, reapingRecoverySpeedPercent);
   const heatPercent = heat?.percent || 0;
-  return selection.skills.flatMap(({ skill }) => {
+  const ownDurationPercent = stacks.percent + heatPercent;
+  const ownDurationWindows = { 5: stacks.windows[5].percent + heatPercent, 20: stacks.windows[20].percent + heatPercent };
+  const durationText = `${round(ownDurationPercent)}% follower Reaping Duration${stacks.stacks > 0 ? `: ${round(stacks.stacks)} Scorching Pulse stack(s) × ${stacks.perStackPercent}%` : ""}${heat ? ` + ${heat.text}` : ""}`;
+  const agony = followerReapRate(selection, cadence).parts.filter((part) => part.key === "agony").map((part) => ({
+    source: part.reapSource, trigger: "skill use", baseDurationSeconds: part.reapSeconds, baseRecoverySeconds: 1 / part.reapsPerSecond, usesPerSecond: part.reapsPerSecond, fixedRecovery: true,
+    firstReapSeconds: Number.isFinite(part.schedule.firstSeconds) ? part.schedule.firstSeconds : null, ownDurationPercent, ownDurationWindows, follower: true, reapingAgony: true, risingHeat: heat,
+    note: `${part.label}: Reaps ${part.reapSeconds} s × (1 + ${durationText}) of your damage over time ${round(part.reapsPerSecond)} times a second (one per its ${part.recoverySeconds} s gate while the follower deals damage over time, from ${round(part.schedule.firstSeconds)} s; your Reaping Duration and Recovery Speed do not apply). Game affix ${REAPING_AGONY_DATA.affix}: node ${REAPING_AGONY_DATA.reapNode} with reapFromSelf true compares root owners, and the follower's is you (SS14 client; provisional: open question follower-reaping-agony-owner)`
+  }));
+  if (requested.followerScorchingPulseReap === false) return agony;
+  return [...agony, ...selection.skills.flatMap(({ skill }) => {
     const reapLine = skill.lines.find((text) => FOLLOWER_REAP_LINE.test(text));
     const entry = cadence.get(skill.name);
     if (!reapLine || !(entry?.castsPerSecond > 0)) return [];
     // The Reap time from the line's game recipe where placed (4300117: node 631 reapTime P1, no reapFromSelf: it settles your DoT too;
-    // TLI_FOLLOWER_PATH, research §16). A recipe Reap with reapFromSelf would settle only the follower's own DoT: no source then.
+    // TLI_FOLLOWER_PATH, research §16). A recipe Reap with reapFromSelf is not this source (Reaping Agony's has its own above).
     const textReap = clean(reapLine).match(FOLLOWER_REAP_LINE);
     const recipeReap = followerPathMode() === "recipe" ? followerRecipe(clean(reapLine)) : null;
     if (recipeReap?.status === "placed" && recipeReap.effects.some((effect) => effect.concept === "reap" && effect.reapFromSelf)) return [];
     const reap = [textReap[0], String(followerRecipeNumber(clean(reapLine), Number(textReap[1]), { concept: "reap" }).value)];
     const usesPerSecond = Math.min(1 / REAP_TICK_SECONDS, totalCasts(entry));
-    const ownDurationPercent = stacks.percent + heatPercent;
-    const ownDurationWindows = { 5: stacks.windows[5].percent + heatPercent, 20: stacks.windows[20].percent + heatPercent };
     const extraText = entry.extraTrigger ? ` plus ${entry.extraTrigger.text}` : "";
     return [{ source: `${selection.follower.displayName}: ${skill.shortName} (follower)`, trigger: "skill use", baseDurationSeconds: Number(reap[1]), baseRecoverySeconds: 1 / usesPerSecond, usesPerSecond, ownDurationPercent, ownDurationWindows, follower: true, risingHeat: heat,
       note: `${skill.shortName}: Reaps ${reap[1]} s × (1 + ${round(ownDurationPercent)}% follower Reaping Duration: ${round(stacks.stacks)} Scorching Pulse stack(s) × ${stacks.perStackPercent}%${heat ? ` + ${heat.text}` : ""}) of every DoT on the dummy per cast, yours included (game affix ${SCORCHING_PULSE_DATA.reapAffix}: "all Damage Over Time"), ${cadenceText(entry)}${extraText} = ${round(usesPerSecond)} Reaps/s; 5 s / 20 s windows: +${round(ownDurationWindows[5])}% / +${round(ownDurationWindows[20])}% (stacks from a clean start)` }];
-  });
+  })];
 }
 
 /**
@@ -2361,7 +2475,7 @@ export function followerReapSources(selection, requested = {}, { reapingRecovery
  */
 export function settleFollowerReaps(result, sources = [], reapingRecoverySpeedPercent = 0, timedEffects = []) {
   if (!result?.selection) return;
-  const reap = sources.find((source) => source.follower);
+  const reap = sources.find((source) => source.follower && !source.reapingAgony);
   for (const line of result.lines) {
     if (line.toggle === "followerScorchingPulseReap" && line.active && reap && line.derivedText && line.derivedText !== reap.note) {
       line.reason = line.reason.replace(line.derivedText, reap.note);
@@ -2371,9 +2485,37 @@ export function settleFollowerReaps(result, sources = [], reapingRecoverySpeedPe
     if (line.affix === RISING_HEAT_DATA.modifier || RISING_HEAT_LINE.test(clean(line.text))) Object.assign(line, risingHeatReading(result.selection, reap, reapingRecoverySpeedPercent));
   }
 }
+/**
+ * After the damage paths (src/planner.js): each Reaping Agony line reads In calc where its Reap settles a DoT of yours on the sustained
+ * figure, Inactive (or Not modeled on the Scorching Beam Ignite-only path, which reads no follower Reap) otherwise.
+ * `reaping`: damagePaths.sustained.reaping, or null without damage paths.
+ */
+// Hasty Howl's badge (2026-12-02): In calc where one of your Warcries with a modeled line is cast while buff 11992 can be up, else No DPS effect.
+const HASTY_HOWL_REASON = "Hasty Howl: at each Origin Fearless Warcry cast the follower also adds buff 11992 to the units buff 11990 reaches (Split 912661 fire_fuzhu1, label 3100671), +5% increased Warcry Effect × its Warcry counter 11991 (each follower Warcry 5.3 s, up to 6; record 14233589, no GetEffectScale); your Warcries read it at each cast while it is up (provisional: open question follower-fearless-warcry-counter); your Warcry casts never add to the counter (client 0x142417e30)";
+export function settleHastyHowlBadge(result, empowerEntries = []) {
+  if (!result?.lines) return;
+  const read = (empowerEntries || []).filter((entry) => entry?.kind === "warcry" && entry.active && !entry.superseded && entry.hastyHowl);
+  for (const line of result.lines) {
+    if (!HASTY_HOWL_LINE.test(clean(line.text)) || line.status !== "In calc") continue;
+    if (read.length) Object.assign(line, { reason: `${line.reason}; read by ${read.map((entry) => `${entry.skill} (+${round(entry.hastyHowl.meanPercent)}% Warcry Effect on average at its casts)`).join(", ")}` });
+    else Object.assign(line, { status: "No DPS effect", reason: `no Warcry of yours with a modeled buff is cast, so its Warcry Effect changes nothing: ${line.reason}` });
+  }
+}
+
+export function settleReapingAgonyBadges(result, reaping = null) {
+  if (!result?.lines) return;
+  const agony = (reaping?.sources || []).filter((source) => source.reapingAgony);
+  for (const line of result.lines) {
+    if (!REAPING_AGONY_LINE.test(clean(line.text)) || line.status === "Inactive") continue;
+    if (!reaping) { Object.assign(line, { status: "Not modeled", reason: `no damage path reads a follower Reap here (the Scorching Beam Ignite-only path takes your own Reap lines only): ${line.reason}` }); continue; }
+    const settled = agony.filter((source) => source.reapingDps > 0);
+    if (settled.length) Object.assign(line, { status: "In calc", reason: `${line.reason}; settles ${settled.reduce((sum, source) => sum + source.reapsPerSecond, 0).toFixed(2)} Reaps/s of your DoT for ${round(settled.reduce((sum, source) => sum + source.reapingDps, 0))} DPS (all copies)` });
+    else Object.assign(line, { status: "Inactive", reason: `no damage over time of yours on the dummy for it to settle: ${line.reason}` });
+  }
+}
 function risingHeatReading(selection, reap, reapingRecoverySpeedPercent) {
   const hasReap = (selection?.skills || []).some((entry) => FOLLOWER_REAP_LINE.test((entry.skill?.lines || []).join(" ")));
-  if (!hasReap) return { status: "Inactive", reason: "the follower deals no Reap of your damage over time (no Origin Tartarus: Scorching Pulse equipped); Reaping Agony's own Reap of the follower's DoT is not added" };
+  if (!hasReap) return { status: "Inactive", reason: "no Origin Tartarus: Scorching Pulse equipped: Rising Heat lengthens only its Reap (provisional reading of its text; Reaping Agony's Reaps are not read as taking it)" };
   if (!reap) return { status: "Inactive", reason: `the "Scorching Pulse: Reap" best-case switch is off: left out` };
   const heat = risingHeatReapingDuration(selection, reapingRecoverySpeedPercent);
   return { status: "In calc", reason: `${heat.text}; it lengthens the follower's Reap of your DoT (${reap.note}); it adds no Reap and no stack` };

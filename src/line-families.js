@@ -117,10 +117,12 @@ export const RESIDUAL_C_RULES = [
   R("No DPS effect", "the curse limit never stops a curse (user decision 2026-10-21), so a Minion curse slot adds nothing", /^Minions can cast \d+ additional Curse\(s\)$/i),
   R("No DPS effect", "defence: damage taken is moved to a Minion", /^[\d.]+% of damage taken is transferred to a random Minion$/i),
   R("No DPS effect", "Life, Mana and Energy Shield pools", /^\+[\d.]+% additional Max Life, Max Mana, and Max Energy Shield when an Elixir Skill is active$/i),
-  // Movement and mobility: Stoneskin and Dark Gate are defensive and mobility skills; Mobility charges and Agility spent on a
-  // Mobility reset need a Mobility Skill, which a stationary dummy run does not use.
+  // Movement and mobility: Stoneskin and Dark Gate are defensive and mobility skills; Mobility charges gained by channeling and Agility spent on a
+  // Mobility reset need a Mobility Skill, which a stationary dummy run does not use. "+N Max Mobility Skill Charges" is a Max Charges line
+  // (src/max-charges.js, 2026-12-03): Mass Effect on Speed Phantom reads it (src/line-coverage.js), else the Max Charges family's badge.
   R("No DPS effect", "a defensive or mobility skill", /^Triggers Lv\. \d+ (?:Stoneskin|Dark Gate) when moving\..*$/i),
-  R("Not on dummy", "needs a Mobility Skill, which a stationary dummy run does not use", /^(?:\+\d+ Max Mobility Skill Charges|Mobility Skills gain \d+ Charge for every \d+ time\(s\) you channel|When using a Mobility Skill, you can use \d+ stacks?(?:\(s\))? of Agility Blessing to reset the Mobility Skill's cooldown.*)$/i),
+  R("No DPS effect", "Max Mobility Skill Charges: Mass Effect on an Empower Mobility skill reads them (src/max-charges.js, src/line-coverage.js); a Mobility skill pressed for its windows spends no stored charge on damage", /^\+\d+ Max Mobility Skill Charges$/i),
+  R("Not on dummy", "needs a Mobility Skill, which a stationary dummy run does not use", /^(?:Mobility Skills gain \d+ Charge for every \d+ time\(s\) you channel|When using a Mobility Skill, you can use \d+ stacks?(?:\(s\))? of Agility Blessing to reset the Mobility Skill's cooldown.*)$/i),
   R("No DPS effect", "Sentry movement or tracking", /^(?:[+-]?[\d.]+% tracking distance for Sentries|Sentries deployed by the supported skill (?:can move|gain [+-]?[\d.]+% additional Movement Speed).*|Enhances the tracking ability of the supported skill.*)$/i),
   // Granted movement / regeneration auras (reference data: Precise: Swiftness "20.5% Movement Speed", Precise: Rejuvenation "Regenerates
   // 8% Life per second").

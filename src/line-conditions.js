@@ -64,6 +64,9 @@ const ownAuraCount = (state) => auraTagCount(state) ?? state.auraCount;
 // src/unit-buff-set.js empowerTagShares); with no Empower stage the board count, all held.
 const ownEmpowerShares = (state) => { const shares = empowerTagShares(state); return shares ? [...shares.entries()] : Array.from({ length: Number(state.empowerSkillCount) || 0 }, (_, index) => [`Empower Skill ${index + 1}`, 1]); };
 const ownLevel = (state, name, old) => { const own = playerBuffSet(state), value = own?.level(name); return value != null ? value : old; };
+// The uncapped Attack / Spell Block Chance (GetAttr 4800 / 4801 read plain: Max Block Chance 4804 applies only in the block roll; Wield My Sword
+// 720877696, Last Stand 406445504 and the threshold gates read it; research/wield-my-sword-cap-2026-12-02.md, user-approved 2026-12-02).
+const rawBlock = (state) => state.blockChance?.raw || ownBlock(state);
 const ownBlock = (state) => { const own = playerBuffSet(state); return own?.staged("block") ? { attack: own.level("Attack Block") || 0, spell: own.level("Spell Block") || 0 } : state.blockChance; };
 const ownBlur = (state) => { const own = playerBuffSet(state); if (!own?.staged("blur")) return state.blurHeld; const entry = own.entryOf("Blur", { stage: "blur" }); return entry && entry.share > 0 ? { rating: entry.value, effectPercent: entry.effectPercent } : null; };
 // The combat pass's held buffs (Aggression, Hasten, Profane, Fervor): `state.buffs` before; null before the combat pass ran.
@@ -562,6 +565,7 @@ const LINE_RULES = [
   // Wield My Sword (Silent Avowal / Vorax Hands named affix, reference data tooltip; frost-terra audit 2026-10-13): "+1% additional damage
   // for you and your Minions for every +4% Attack or Spell Block Chance" (no cap stated). Same reading as the line below.
   // Wield My Sword's record 720877696 sums the two, GetAttr(4800) and GetAttr(4801), each ÷ p1 × p2, as Last Stand's 406445504 does (chunk 12): +39% at 79 + 77, not +19%.
+  // Uncapped since 2026-12-02 (research/wield-my-sword-cap-2026-12-02.md): each chance is the plain GetAttr, with no Max Block Chance cap (rawBlock).
   [new RegExp(`^\\+?${N}% additional damage for you and your Minions for every \\+?${N}% Attack or Spell Block Chance$`), (m) => ({ body: `+${num(m[1])}% additional damage`, key: "perBlockChance", params: { every: num(m[2]), per: num(m[1]), cap: Infinity, sum: true } })],
   // Last Stand (Sentinel core; chunk 4, 2026-11-01, game record 406445504 row 1): l0 = min(Attack Block ÷ P1 × P2 + Spell Block ÷ P1 × P2, P3):
   // the two chances add, with no GetFloorInt.
@@ -1128,10 +1132,14 @@ function resolveKey(condition, state) {
     }
     case "channelMax": return state.channeledMain && state.prebuiltSelfBuffs !== false ? on(`at max channeled stacks: the channel is held full (own buffs pre-built), ${params.seconds} s buff refreshed (uptime 1; provisional)`, { provisional: true }) : off(state.channeledMain ? "channel starts cold (own buffs not pre-built)" : "no channeled main skill");
     case "nextMainSkill": {
-      const uses = state.mainUsesPerSecond;
-      if (!(uses > 0)) return off("no active main skill");
+      // The share is over every Main Skill cast instance that happens (node 624 rows on 1000069 Main: the first instance after each
+      // interval; M1 of research/next-loop-action-rows-2026-12-03.md, user decision 2026-12-03): the hit pass's measured count once it
+      // exists (src/planner.js facts.mainInstancesPerSecond), the early estimate before it and on a channelled Main Skill.
+      const measured = Number.isFinite(state.mainInstancesPerSecond) ? state.mainInstancesPerSecond : null;
+      const uses = measured ?? state.mainUsesPerSecond;
+      if (!(uses > 0)) return off(measured === 0 ? "no Main Skill cast instance on the dummy" : "no active main skill");
       const share = Math.min(1, 1 / (uses * params.interval));
-      return on(`the next Main Skill every ${params.interval} s: ${round(share * 100)}% of uses at ${round(uses)} uses/s (estimate from the early cast/attack rate; share = min(1, use interval ÷ ${params.interval} s): provisional, Q11)`, { factor: share, timeShare: true, provisional: true });
+      return on(`the next Main Skill every ${params.interval} s: ${round(share * 100)}% of uses at ${round(uses)} Main Skill casts/s (${measured != null ? "the hit pass's Main Skill cast instances: presses that happen, Spell Burst automatic casts, Multistrike strikes and triggered casts" : "estimate from the early cast/attack rate"}; share = min(1, use interval ÷ ${params.interval} s): provisional, Q11)`, { factor: share, timeShare: true, provisional: true });
     }
     case "consumeAgilityPerCast":
     case "consumeBlurPerCast": {
@@ -1276,12 +1284,12 @@ function resolveKey(condition, state) {
     }
     case "perBlockChance": {
       if (params.sum) {
-        const blockChance = ownBlock(state);
+        const blockChance = rawBlock(state);
         const total = (blockChance?.attack || 0) + (blockChance?.spell || 0);
         const percent = Math.min(params.cap, total / params.every * params.per);
         return percent > 0 ? on(`${round(blockChance?.attack || 0)}% Attack + ${round(blockChance?.spell || 0)}% Spell Block Chance = ${round(total)}% ÷ ${params.every} × ${params.per}% = +${round(percent)}% (${Number.isFinite(params.cap) ? `cap +${params.cap}%; ` : ""}game records 406445504, 720877696)`, { factor: percent / params.per }) : off("no Attack or Spell Block Chance");
       }
-      const blockChance = ownBlock(state);
+      const blockChance = rawBlock(state);
       const chance = params.kind === "attack" ? blockChance?.attack || 0 : Math.max(blockChance?.attack || 0, blockChance?.spell || 0);
       const steps = perSteps(chance, params.every);
       const appliedTotal = Math.min(params.cap, steps * params.per);
@@ -1392,7 +1400,7 @@ function resolveKey(condition, state) {
       return match ? on(`a ${params.family} is held (${match})`) : off(`no ${params.family} held${held.length ? ` (${held.join(", ")})` : ""}`);
     }
     case "blockChanceAbove": {
-      const chance = Number(ownBlock(state)?.[params.kind]) || 0;
+      const chance = Number(rawBlock(state)?.[params.kind]) || 0;
       const label = params.kind === "attack" ? "Attack" : "Spell";
       return chance > params.value ? on(`${label} Block Chance ${round(chance)}% > ${params.value}% (block model)`) : off(`${label} Block Chance ${round(chance)}% is not above ${params.value}% (block model)`);
     }

@@ -129,11 +129,10 @@ function scaleClause(effect, fromPercent, toPercent, projection) {
   });
 }
 
-export function scaleJudgmentAffix(affix, fromPercent = 0, toPercent = 0, { sealedManaException = true, projection = false } = {}) {
+// `sealedManaException` is accepted and ignored: Judgment boosts Sealed Mana Compensation lines like every other non-core affix
+// (user decision 2026-12-02, the Selena town panel's 32.7% = the linked slate's +8% × 1.4; supersedes the 2026-10-13 exception).
+export function scaleJudgmentAffix(affix, fromPercent = 0, toPercent = 0, { projection = false } = {}) {
   if (!affix || fromPercent === toPercent) return affix;
-  // User-confirmed 2026-10-13 (in-game panel: Sealed Mana Compensation 8%, not 13.6%): Judgment does not boost Sealed Mana
-  // Compensation lines; its other boosts stay as they are. A Contamination projection scales them (`sealedManaException` false).
-  if (sealedManaException && /Sealed Mana Compensation/i.test(affix)) return affix;
   // User-confirmed 2026-10-21: Judgment boosts only a slate's non-core affixes; core talent lines (Pedigree form "<tree>: Lv.N Core
   // Talent: Name — …" or a bare core name) are never boosted, same as a talent-panel core.
   if (slateCoreName(affix)) return affix;

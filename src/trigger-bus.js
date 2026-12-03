@@ -711,8 +711,9 @@ export function compileTriggerBus(planner, { mode = undefined, blessingSeconds =
   // Reaping" counter at its cap; src/follower-model.js scorchingPulseStacks holds Scorching Pulse at the follower's steady or window count).
   // - "+X% Reaping Duration for each recent Reaping. Stacks up to N" / "… for each Reap dealt, stacking up to N times" (Fire Swordsman, records
   //   476089 row 2 and 706259): your Reaps' stacks, on your Reaps (the recount inputs' `duration.recent`, the lines the planner counted).
-  // - Scorching Pulse (record 16649485): the follower's Reaps' stacks, on your Reaps and the follower's; the follower's Reaps the loop does not
-  //   run (Reaping Agony's Reaps of its own DoT, or all of them when its Reap of your DoT stays averaged) arrive on the follower model's schedule.
+  // - Scorching Pulse (record 16649485): the follower's Reaps' stacks, on your Reaps and the follower's; a follower Reap the loop does not run
+  //   (its Reap spec stayed averaged: a DoT it settles is off the loop, or its best-case switch is off) arrives on the follower model's schedule,
+  //   part by part (Reaping Agony's copies and the casts' Reap each match their own Reap spec by its source name).
   const reapInputs = planner?.dummyRecount?.inputs?.reaping || [];
   const stackCounters = [];
   if (all && ids.has(REAP_TRIGGER)) {
@@ -730,8 +731,8 @@ export function compileTriggerBus(planner, { mode = undefined, blessingSeconds =
       const held = scorchingPulseStacks(selection);
       const carrier = affixStackCarriers(SCORCHING_PULSE_DATA.stackAffix).find((row) => row.trigger === REAP_TRIGGER);
       if (held.cap > 0 && held.perStackPercent > 0) stackCounters.push({ key: "reapStacks:pulse", kind: "scorchingPulse", name: "Scorching Pulse", source: pulseLine.source, text: pulseLine.derivedFrom ?? pulseLine.text, lineSource: pulseLine.source, recipeId: SCORCHING_PULSE_DATA.stackAffix, holder: "follower", trigger: REAP_TRIGGER, seconds: carrier?.durationSeconds > 0 ? carrier.durationSeconds : SCORCHING_PULSE_DATA.windowSeconds, mode: carrier?.mode ?? SCORCHING_PULSE_DATA.buffMode, cap: held.cap, perStackPercent: held.perStackPercent,
-        // Its Reap parts (src/follower-model.js followerReapRate): Reaping Agony never runs on the loop; the casts' Reap does when its spec is there.
-        scheduled: (held.parts || []).filter((part) => part.schedule?.periodSeconds > 0).map((part) => ({ key: part.key, label: part.label, firstSeconds: part.schedule.firstSeconds, periodSeconds: part.schedule.periodSeconds, weight: part.schedule.weight ?? 1, offLoop: part.key === "agony" })) });
+        // Its Reap parts (src/follower-model.js followerReapRate), each with the source name of the Reap that runs it on the loop when its spec is there.
+        scheduled: (held.parts || []).filter((part) => part.schedule?.periodSeconds > 0).map((part) => ({ key: part.key, label: part.label, firstSeconds: part.schedule.firstSeconds, periodSeconds: part.schedule.periodSeconds, weight: part.schedule.weight ?? 1, reapSource: part.reapSource ?? null })) });
     }
   }
   // Each Reap whose seconds hold one of these stacks: its basis (100 + the summed Reaping Duration of each DoT's seconds), the share the stacks
@@ -1317,12 +1318,12 @@ export function createTriggerBusRuntime(compiled, { buffExpiryFrame, fixedInterv
   if (typeof buffExpiryFrame !== "function" || typeof fixedIntervalFrames !== "function" || !(ticksPerSecond > 0)) throw new RangeError("trigger bus: the engine's timer helpers are required");
   // The Reaping Duration stacks (step 3a, compiled.stackCounters): each a queue of the stacks its holder's Reaps added, each until its own expiry
   // (node 306 mode 3), held = min(cap, Σ the share of each Reap that fired). The follower's Reaps the loop does not run (a part of its schedule
-  // with no Reap spec here: Reaping Agony always, its casts' Reap when that spec stayed averaged) arrive on their schedule, on the first tick at or
-  // after each, in the Buff stage.
-  const followerOnLoop = (reaps || []).some((reap) => reap?.holder === "follower");
+  // with no follower Reap spec of its source here: a spec that stayed averaged) arrive on their schedule, on the first tick at or after each, in
+  // the Buff stage.
+  const followerOnLoop = new Set((reaps || []).filter((reap) => reap?.holder === "follower").map((reap) => reap.source));
   const stackStates = new Map((compiled.stackCounters || []).map((counter) => [counter.key, {
     counter, entries: [], head: 0, sum: 0, events: 0, stackTicks: 0, peak: 0,
-    scheduled: (counter.scheduled || []).filter((part) => part.offLoop || (counter.holder === "follower" && !followerOnLoop)).map((part) => ({ part, index: 0 }))
+    scheduled: (counter.scheduled || []).filter((part) => counter.holder === "follower" && !followerOnLoop.has(part.reapSource)).map((part) => ({ part, index: 0 }))
   }]));
   const addStack = (state, frame, mass) => {
     state.entries.push({ expiryFrame: buffExpiryFrame(frame, state.counter.seconds), mass });

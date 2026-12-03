@@ -24,6 +24,7 @@
 import { SKILL_HIT_DEBUFFS } from "./data/game/skill-hit-debuffs.generated.js";
 import { AFFIX_RECIPES } from "./data/game/affix-recipes.generated.js";
 import { empowerEffectFactor, empowerGlobalLines } from "./empower-effects.js";
+import { maxChargeCount, setupTagsWithSupportChanges } from "./max-charges.js";
 
 const THIS_SKILL = 5000002, HIT = 5000003, EMPOWER = 5100311;
 const round = (value) => Math.round(value * 10000) / 10000;
@@ -106,7 +107,10 @@ export function resolveSkillHitDebuffs({ setups = [], activeNames = new Set(), d
         if (found.writes.some((write) => write.attr === 3401 && fits(write.tags, record.tags))) effectClauses.push(clause);
         if (found.writes.some((write) => write.attr === 3402 && fits(write.tags, record.tags))) durationClauses.push(clause);
       }
-      const global = record.tags.includes(EMPOWER) ? empowerGlobalLines(modifierTexts, setup.name) : {};
+      // An Empower-tagged debuff (Shadow Shot: Eradicate's buff 11200) is the supported Empower skill's effect: Mass Effect's per-charge Effect
+      // reads the setup's Max Charges gained (src/max-charges.js; user decision 2026-12-03), as on the Empower buffs (src/empower-effects.js).
+      if (record.tags.includes(EMPOWER)) for (const clause of clauses) if (clause.family === "empower" && (clause.kind === "perCharge" || clause.kind === "charges") && !effectClauses.includes(clause)) effectClauses.push(clause);
+      const global = record.tags.includes(EMPOWER) ? { ...empowerGlobalLines(modifierTexts, setup.name), globalCharges: maxChargeCount({ name: setup.name, tags: setupTagsWithSupportChanges(setup.tags || [], setup), clauses, modifierTexts }).lines } : {};
       const site = `skillHitDebuff:${setup.setupKey}:${recordId}`;
       const effect = hitDebuffEffectAt(statReader, site, effectClauses, global, prebuiltSelfBuffs);
       // Oracle (§3.15): the debuff's Effect (attr 3401 queried with the buff's tags) against the record view: the character's Empower Effect lines
@@ -151,6 +155,11 @@ export function skillHitDebuffClauseStatus(clause, records = [], { hits = true }
   if (!records.length) return null;
   const id = Number(clause?.game?.id);
   const text = String(clause?.text ?? "").trim();
+  // Mass Effect on an Empower-tagged debuff (Shadow Shot: Eradicate's buff 11200; user decision 2026-12-03, src/max-charges.js): its per-charge
+  // Effect and +1 Max Charges reach the debuff's Effect (resolveSkillHitDebuffs).
+  const massEffect = clause?.family === "empower" && (clause.kind === "perCharge" || clause.kind === "charges") ? records.find((record) => record.tags.includes(EMPOWER)) : null;
+  if (massEffect) return hits ? { status: "Provisional", reason: `${clause.kind === "charges" ? "Max Charges, which Mass Effect's per-charge Effect counts (the charges gained only)" : "Effect per Max Charge gained"} on the Empower-tagged debuff (buff ${massEffect.buff}) the skill's hits put on the dummy (src/skill-hit-debuffs.js, src/max-charges.js; provisional: open question mass-effect-max-charges-sources)` }
+    : { status: "Inactive", reason: `the debuff (buff ${massEffect.buff}) needs a hit of the supported skill; it has no modeled hit` };
   for (const record of records) {
     const own = id === record.id && !/cooldown/i.test(text);
     const write = record.writes.find((item) => String(AFFIX_RECIPES[item.affix]?.t || "").split(/\n|\n/).some((part) => part.trim() && templateRegex(part).test(text)));
@@ -184,7 +193,7 @@ function hitDebuffEffectAt(pool, site, clauses, global, prebuiltSelfBuffs) {
   const increased = global.globalSources || [], additional = global.globalAdditional?.sources || [];
   pool.register("effect", "support", [...clauses], { key: site });
   pool.register("effect", "global", { increased: [...increased], additional: [...additional] }, { key: site });
-  const lines = (inc, add) => (global.globalSources ? { globalIncreasedPercent: inc.reduce((sum, item) => sum + item.value, 0), globalSources: inc, globalAdditional: { ...global.globalAdditional, sources: add } } : {});
+  const lines = (inc, add) => ({ ...(global.globalSources ? { globalIncreasedPercent: inc.reduce((sum, item) => sum + item.value, 0), globalSources: inc, globalAdditional: { ...global.globalAdditional, sources: add } } : {}), ...(global.globalCharges ? { globalCharges: global.globalCharges } : {}) });
   const readings = (list, inc, add) => [...list.map((clause) => ({ line: { source: clause.source ?? null, text: clause.text ?? null }, entry: { layer: "support", family: clause.family ?? null, kind: clause.kind ?? null, value: clause.value ?? null, appliedValue: clause.appliedValue ?? null, active: clause.active ?? null } })),
     ...inc.map((item) => ({ line: { source: item.source ?? null, text: item.text ?? null }, entry: { layer: "global", bucket: "increased", value: item.value } })), ...add.map((item) => ({ line: { source: item.source ?? null, text: item.text ?? null }, entry: { layer: "global", bucket: "additional", value: item.value } }))];
   return pool.statAt("effect", site, {

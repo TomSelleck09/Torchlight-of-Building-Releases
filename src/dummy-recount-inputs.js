@@ -316,7 +316,7 @@ export function collectDummyRecountInputs({
         // `trueDamage`: the Reap's settle scale (src/true-damage.js), 1 since the client keeps the "damage applied to Life" term on Reaps.
         settle: Object.fromEntries(source.perDot.map((dot) => [dot.key, { affliction: full ? settleAffliction[dot.key] ?? 1 : null, resistance: full && dot.key === "ignite" ? igniteFullResistance : null, trueDamage: dot.trueDamageScale ?? 1 }])),
         // The tick engine's read (src/tick-ailments.js): the base time and the speed, not the resolved seconds. The recount does not read it.
-        timing: { baseSeconds: source.baseRecoverySeconds, speedFactor: source.fixedRecovery ? 1 : Math.max(0.0001, (1 + multiReaping.recoveryPercent / 100) * multiReaping.additionalRecoveryFactor * (source.additionalRecoveryFactor || 1)), usesPerSecond: source.usesPerSecond ?? null, usesPerTrigger: source.usesPerTrigger ?? null, skipFirstUse: Boolean(source.cycleResist) },
+        timing: { baseSeconds: source.baseRecoverySeconds, speedFactor: source.fixedRecovery ? 1 : Math.max(0.0001, (1 + multiReaping.recoveryPercent / 100) * multiReaping.additionalRecoveryFactor * (source.additionalRecoveryFactor || 1)), usesPerSecond: source.usesPerSecond ?? null, usesPerTrigger: source.usesPerTrigger ?? null, skipFirstUse: Boolean(source.cycleResist), ...(Number.isFinite(source.firstReapSeconds) ? { firstSeconds: source.firstReapSeconds } : {}) },
         // The trigger bus's read (W10 step 3a, src/trigger-bus.js): the Reaping Duration these seconds were built from. The recount does not read it.
         duration: multiReapDuration(source, multiReaping)
       });

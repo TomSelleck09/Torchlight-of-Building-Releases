@@ -1,0 +1,132 @@
+/* Craft cost box on top of the Craft gear dialog, movable (src/craft-cost-panel.js; redesigned 2026-12-03 like the game's craft screen). The planner's dialog look: bronze #806037 / #a67736
+   borders, gold #f9ca65 text, the crafter's #1d2329 -> #111821 fill and header gradient, #36404d dividers. The box is a child of
+   the modal dialog, drawn position: fixed; its left / top / width / max-height come from the script. */
+#equipment-crafter > header > .craft-cost-toggle,#inventory-item-dialog > header > .craft-cost-toggle{display:inline-flex;align-items:center;height:30px;margin-left:auto;margin-right:12px;padding:0 11px;border:1px solid #786044;border-radius:3px;background:linear-gradient(180deg,#3c3224,#202025);color:#f9ca65;font:inherit;font-size:10.88px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;cursor:pointer}
+#equipment-crafter > header > .craft-cost-toggle:hover,#equipment-crafter > header > .craft-cost-toggle:focus-visible,#equipment-crafter > header > .craft-cost-toggle.active,#inventory-item-dialog > header > .craft-cost-toggle:hover,#inventory-item-dialog > header > .craft-cost-toggle:focus-visible,#inventory-item-dialog > header > .craft-cost-toggle.active{border-color:#e7b35d;color:#fff1bd;background:linear-gradient(180deg,#604525,#3c2f20 52%,#222329)}
+.craft-cost-box{position:fixed;z-index:20;display:flex;flex-direction:column;box-sizing:border-box;width:960px;max-width:90vw;max-height:85vh;overflow:hidden;border:1px solid #806037;border-radius:5px;background:linear-gradient(150deg,#1d2329,#111821 72%);box-shadow:0 22px 60px rgba(0,0,0,.7),inset 0 1px rgba(255,231,165,.12);color:#e7edf2;font-size:.76rem}
+.craft-cost-box[hidden]{display:none}
+.craft-cost-box > header{cursor:move;touch-action:none;user-select:none;display:flex;flex:none;align-items:center;justify-content:space-between;padding:10px 12px 10px 16px;border-bottom:1px solid #956d37;background:linear-gradient(105deg,rgba(246,193,84,.15),rgba(206,139,50,.06) 43%,transparent 82%),linear-gradient(180deg,#252a2c,#151c25)}
+.craft-cost-box > header h3{margin:0;background:linear-gradient(180deg,#fff0b0 0%,#f9ca65 43%,#df9230 100%);-webkit-background-clip:text;background-clip:text;color:transparent;font-family:"Palatino Linotype","Book Antiqua",Georgia,serif;font-size:1.15rem;font-weight:900}
+.craft-cost-close{width:28px;height:28px;padding:0;border:1px solid #a67736;border-radius:4px;background:linear-gradient(180deg,#483723,#191d22);box-shadow:inset 0 1px rgba(255,230,166,.18),0 1px 3px rgba(0,0,0,.35);color:#ffe0a0;font-size:.9rem;font-weight:800;line-height:1;cursor:pointer}
+.craft-cost-close:hover{border-color:#e7b35d;color:#fff1bd;background:linear-gradient(180deg,#604525,#222329)}
+.craft-cost-close:focus-visible{outline:2px solid #f9ca65;outline-offset:2px}
+.craft-cost-box:focus{outline:none}
+.craft-cost-content{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);flex:1 1 auto;min-height:0;overflow:hidden}
+.craft-cost-left,.craft-cost-right{display:grid;align-content:start;gap:14px;min-width:0;min-height:0;padding:14px 16px;overflow-x:hidden;overflow-y:auto}
+.craft-cost-left{border-right:1px solid #36404d;background:rgba(8,12,17,.35)}
+.craft-cost-right{gap:16px}
+/* The item picture: the workshop preview's card (its rarity background via .equipment-preview), compact. */
+.craft-cost-box .craft-cost-art{display:grid;justify-items:center;gap:4px;min-height:0;margin:0;padding:14px 10px 12px;border-width:1px;border-style:solid;border-radius:5px;text-align:center}
+.craft-cost-box .craft-cost-art img{display:block;width:112px;height:112px;object-fit:contain}
+.craft-cost-box .craft-cost-art h3{margin:4px 0 0;font-family:"Palatino Linotype","Book Antiqua",Georgia,serif;font-size:1rem;font-weight:900;line-height:1.2;overflow-wrap:anywhere}
+.craft-cost-box .craft-cost-art small{color:#c4ccd4;font-size:.68rem}
+.craft-cost-caption{display:block;padding-top:8px;border-top:1px solid #36404d;color:#7b8997;font-size:.62rem}
+.craft-cost-headline{display:grid;gap:2px}
+.craft-cost-headline > span,.craft-cost-section h4{margin:0;color:#d59a3c;font-size:.66rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+.craft-cost-fe{color:#f9ca65;font-family:"Palatino Linotype","Book Antiqua",Georgia,serif;font-size:2rem;font-weight:900;line-height:1.1}
+.craft-cost-fe small{color:#c9a463;font-size:.95rem}
+.craft-cost-plain{color:#8797a8;font-size:.68rem}
+.craft-cost-section{display:grid;gap:7px}
+.craft-cost-materials{width:100%;table-layout:auto;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.craft-cost-materials th,.craft-cost-materials td{padding:5px 6px;border-bottom:1px solid #263548;text-align:right;white-space:nowrap}
+.craft-cost-materials thead th{color:#8797a8;font-size:.6rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.craft-cost-materials th[scope="row"]{text-align:left;color:#dbe4ec;font-size:.74rem;font-weight:600;letter-spacing:normal;text-transform:none;white-space:normal}
+.craft-cost-materials thead th:first-child{text-align:left}
+.craft-cost-material{display:inline-flex;align-items:center;gap:6px;vertical-align:middle}
+.craft-cost-material-icon,.corrosion-cost-box .corrosion-cost-item-icon{flex:none;display:block;box-sizing:border-box;width:32px;height:32px;padding:2px;margin:-4px 0;border:1px solid #35404d;border-radius:4px;background:#1b2330;object-fit:contain}
+.craft-cost-material > span{line-height:1.15}
+.craft-cost-materials tfoot th,.craft-cost-materials tfoot td{border-bottom:0;border-top:1px solid #786044;color:#f9ca65;font-weight:700}
+.craft-cost-materials tfoot th[scope="row"]{color:#f9ca65;text-transform:uppercase;letter-spacing:.06em;font-size:.66rem}
+.craft-cost-materials td:nth-child(3){width:78px}
+.craft-cost-materials input{box-sizing:border-box;width:72px;padding:4px 6px;border:1px solid #39485a;background:#0b121a;color:#eaf0f5;font:inherit;text-align:right}
+.craft-cost-materials input:focus-visible{outline:1px solid #a67736;border-color:#a67736}
+.craft-cost-sub{color:#f2dca6}
+.craft-cost-hint{margin:0;color:#d9a85a;font-size:.66rem}
+/* Steps (user request 2026-12-03): one compact row per step, number, location, a muted pool tag, the target's tier chips and short
+   names, the tries right-aligned; muted sub-lines for the blocker advice. No ranges or percentages (the Details hold them). */
+.craft-cost-steps{display:grid;gap:6px;margin:0;padding:0;list-style:none;color:#dbe4ec}
+.craft-cost-step{display:grid;grid-template-columns:18px auto auto minmax(0,1fr) auto;align-items:center;column-gap:8px;row-gap:2px;padding:6px 8px;border:1px solid #263548;border-radius:3px;background:rgba(11,18,26,.55)}
+.craft-cost-step-n{color:#d59a3c;font-weight:800;text-align:right}
+.craft-cost-step-where{color:#f2dca6;font-weight:700;white-space:nowrap}
+.craft-cost-pool{padding:1px 6px;border:1px solid #39485a;border-radius:8px;color:#8797a8;font-size:.6rem;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
+.craft-cost-step-target{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;min-width:0;overflow-wrap:anywhere}
+.craft-cost-step-target .affix-tier-badge{margin:0}
+.craft-cost-step-or{color:#8797a8;font-size:.66rem}
+.craft-cost-step-tries{color:#f9ca65;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+.craft-cost-step-note{grid-column:2 / -1;color:#8797a8;font-size:.66rem;line-height:1.3}
+.craft-cost-details{margin-top:10px;color:#9fb0c2;font-size:.66rem}
+.craft-cost-step-pair{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.craft-cost-details summary{width:max-content;color:#c9a463;cursor:pointer}
+.craft-cost-details summary:focus-visible{outline:1px solid #a67736;outline-offset:2px}
+.craft-cost-details ol,.craft-cost-details ul{margin:6px 0;padding-left:16px}
+.craft-cost-details .craft-cost-detail-steps{padding-left:0;list-style:none}
+.craft-cost-details p{margin:6px 0 0}
+.craft-cost-message{margin:0;padding:12px;border:1px dashed #36404d;color:#9fb0c2}
+/* The item, as the game's craft screen shows it (user request 2026-12-03): name, "Item Level | Slot", the Pre-fix and Suffix groups,
+   one row per affix with its tier chip (the gear tooltips' tier colours), its text, an order number and a round select toggle. */
+.craft-cost-item{display:grid;gap:10px}
+.craft-cost-item-head{display:grid;gap:2px}
+.craft-cost-item-head strong{color:#f9ca65;font-family:"Palatino Linotype","Book Antiqua",Georgia,serif;font-size:.95rem;font-weight:900}
+.craft-cost-item-head small{color:#8797a8;font-size:.66rem}
+.craft-cost-group{display:grid;gap:4px}
+.craft-cost-group h4{margin:0;color:#d59a3c;font-size:.62rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+.craft-cost-group ul{display:grid;gap:3px;margin:0;padding:0;list-style:none}
+.craft-cost-affix{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:8px;padding:4px 6px 4px 5px;border:1px solid #263548;border-radius:3px;background:rgba(11,18,26,.55)}
+.craft-cost-affix.selected{border-color:#5c4a2e;background:linear-gradient(90deg,rgba(166,119,54,.16),rgba(11,18,26,.55) 70%)}
+.craft-cost-affix.not-craftable{opacity:.55}
+.craft-cost-affix-text{min-width:0;color:#dbe4ec;font-size:.72rem;line-height:1.3;overflow-wrap:anywhere;white-space:normal}
+.craft-cost-affix .affix-tier-badge{margin:0}
+.craft-cost-order{display:inline-grid;place-items:center;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#a67736;color:#141414;font-size:.6rem;font-weight:800;box-sizing:border-box}
+.craft-cost-select{grid-column:4;width:16px;height:16px;padding:0;border:1.5px solid #7b8997;border-radius:50%;background:transparent;cursor:pointer}
+.craft-cost-select[aria-checked="true"]{border-color:#f9ca65;background:radial-gradient(circle,#f9ca65 0 3.5px,transparent 4.5px)}
+.craft-cost-select:hover:not(:disabled){border-color:#e7b35d}
+.craft-cost-select:disabled{cursor:not-allowed;opacity:.45}
+.craft-cost-select:focus-visible{outline:2px solid #f9ca65;outline-offset:2px}
+.craft-cost-select-controls{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.craft-cost-select-controls button{height:24px;padding:0 9px;border:1px solid #786044;border-radius:3px;background:linear-gradient(180deg,#3c3224,#202025);color:#f9ca65;font:inherit;font-size:.64rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;cursor:pointer}
+.craft-cost-select-controls button:hover,.craft-cost-select-controls button:focus-visible{border-color:#e7b35d;color:#fff1bd}
+.craft-cost-select-controls small{color:#8797a8;font-size:.62rem}
+.craft-cost-box .affix-tier-badge.tier-t0plus,.craft-cost-box .affix-tier-badge.tier-t0{border-color:#ef554d;color:#fff0ee;background:#8b211c}
+.craft-cost-box .affix-tier-badge.tier-t1{border-color:#ff9a3d;color:#fff0dd;background:#8a3d08}
+.craft-cost-box .affix-tier-badge.tier-t2,.craft-cost-box .affix-tier-badge.tier-t3,.craft-cost-box .affix-tier-badge.tier-t4{border-color:#bf6aff;color:#f4ddff;background:#5b247d}
+.craft-cost-box .affix-tier-badge.tier-t5,.craft-cost-box .affix-tier-badge.tier-t6,.craft-cost-box .affix-tier-badge.tier-t7{border-color:#58a7ff;color:#e2f2ff;background:#174d83}
+.craft-cost-box .affix-tier-badge.tier-l{border-color:#ff9a3d;color:#fff0dd;background:#a64a0b}
+/* Narrow windows: the columns stack, the whole content scrolls. */
+@media (max-width:760px){.craft-cost-content{grid-template-columns:minmax(0,1fr);overflow-y:auto}.craft-cost-left,.craft-cost-right{overflow:visible}.craft-cost-left{border-right:0;border-bottom:1px solid #36404d}}
+/* Corrosion cost box (src/legendary-corrosion-panel.js): the craft box's shell and look; a second header button, a compact item
+   head with a small icon, the base affix select under the lines, the corroded text under a selected line, the "both" note. */
+#equipment-crafter > header > .corrosion-cost-toggle:not([hidden]) + .craft-cost-toggle{margin-left:0}
+.craft-cost-toggle[hidden]{display:none!important}
+.corrosion-cost-item-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 7px}
+.corrosion-cost-item-head small{flex-basis:100%;padding-left:39px}
+.corrosion-cost-base{display:grid;gap:4px;color:#d59a3c;font-size:.62rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+.corrosion-cost-base select{width:100%;padding:5px 7px;border:1px solid #39485a;border-radius:3px;background:#0b121a;color:#eaf0f5;font:inherit;font-size:.72rem;font-weight:400;letter-spacing:normal;text-transform:none;box-sizing:border-box}
+.corrosion-cost-base select:focus-visible{outline:1px solid #a67736;border-color:#a67736}
+.corrosion-cost-base select:disabled{opacity:.5;cursor:not-allowed}
+.corrosion-cost-target{display:block;margin-top:2px;color:#c58cff;font-size:.66rem}
+.corrosion-cost-method{display:flex;align-items:center;gap:6px;color:#c4ccd4;font-size:.72rem}
+.corrosion-cost-note{border-style:solid;color:#8797a8;font-size:.72rem;line-height:1.4}
+.corrosion-cost-summary td{color:#f9ca65;font-weight:700}
+.corrosion-cost-box .craft-cost-affix{grid-template-columns:minmax(0,1fr) auto}
+.corrosion-cost-box .craft-cost-select{grid-column:auto}
+.corrosion-cost-box .corrosion-cost-prices td{width:110px}
+.corrosion-cost-box .corrosion-cost-prices input{width:90px}
+/* Hero Memory Craft cost box (src/hero-memory-cost-panel.js): the button in the Hero Memory dialog's header, the memory head (icon,
+   name, rarity line), the enhancement target select, the fixed affixes muted. */
+#hero-memory-selector > header > .craft-cost-toggle{display:inline-flex;align-items:center;height:30px;margin-left:auto;margin-right:12px;padding:0 11px;border:1px solid #786044;border-radius:3px;background:linear-gradient(180deg,#3c3224,#202025);color:#f9ca65;font:inherit;font-size:10.88px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;cursor:pointer}
+#hero-memory-selector > header > .craft-cost-toggle[hidden]{display:none}
+#hero-memory-selector > header > .craft-cost-toggle:hover,#hero-memory-selector > header > .craft-cost-toggle:focus-visible,#hero-memory-selector > header > .craft-cost-toggle.active{border-color:#e7b35d;color:#fff1bd;background:linear-gradient(180deg,#604525,#3c2f20 52%,#222329)}
+.memory-cost-head{display:flex;align-items:center;gap:10px}
+.memory-cost-head > div{display:grid;gap:2px}
+.memory-cost-head strong{color:#f9ca65;font-family:"Palatino Linotype","Book Antiqua",Georgia,serif;font-size:1rem;font-weight:900}
+.memory-cost-head small{color:#c4ccd4;font-size:.66rem}
+.memory-cost-head small.memory-rarity-legendary{color:#ff9a3d}
+.memory-cost-head small.memory-rarity-ultimate{color:#ef554d}
+.memory-cost-box .memory-cost-icon{width:40px;height:40px;object-fit:contain}
+.memory-cost-target{display:grid;gap:4px;color:#d59a3c;font-size:.62rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+.memory-cost-target select{width:100%;padding:5px 7px;border:1px solid #39485a;border-radius:3px;background:#0b121a;color:#eaf0f5;font:inherit;font-size:.72rem;font-weight:400;letter-spacing:normal;text-transform:none;box-sizing:border-box}
+.memory-cost-target select:focus-visible{outline:1px solid #a67736;border-color:#a67736}
+.memory-cost-box .memory-cost-fixed{grid-template-columns:auto minmax(0,1fr)}
+.memory-cost-box .craft-cost-affix.memory-cost-fixed .craft-cost-affix-text{color:#8797a8}
+.memory-cost-box .craft-cost-materials input{width:80px}
+.memory-cost-box .craft-cost-step{grid-template-columns:18px auto minmax(0,1fr) auto}

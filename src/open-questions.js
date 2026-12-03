@@ -20,6 +20,7 @@ import { isTowerSequenceLine } from "./gear-unique-modules.js";
 import { FIXED_BLUR_RATING } from "./blur-sources.js";
 import { followerGeometryBuffIds } from "./follower-model.js";
 import { allProfessionTalentCatalogueSs13 } from "./data/talents/all-profession-trees-ss13.generated.js";
+import { isMaxActiveDivinityAffix } from "./candidate-sources.js";
 
 const names = (list, pick = (item) => item?.name) => (list || []).map(pick).filter(Boolean);
 const count = (list, name) => list.filter((item) => item === name).length;
@@ -584,7 +585,7 @@ export const OPEN_QUESTIONS = Object.freeze([
     title: "Slates: which numbers does a Judgment or Contamination effect change?",
     question: "Does a slate effect act through GetEffectScale[], the expression in the talent records, so that a constant argument or a number written in the template stays (\"Interval: 1 s\", \"for 4s\", \"15% of Life\"), a plain argument scales even in a threshold (\"per 5 stacks\", \"Stacks up to 6%\") and GetRoundInt lines round per line?",
     evidence: "game data (partial)",
-    current: "Game data (partial, chunk 6): the planner follows each record (src/data/slates/slate-line-number-forms.generated.js). Proven: the forms themselves, 647 clauses. Inferred: the link, since no client code scales a slate talent. It fits: the 77 Nether King base nodes, which never take an effect, hold plain numbers; all 21 craft nodes with an affix, which sit in Brands, hold GetEffectScale; +1 × 1.4 = +1 (user-confirmed) is GetRoundInt. One exception: Sealed Mana Compensation carries GetEffectScale and is not boosted in game (user-confirmed), and the rule stays.",
+    current: "Game data (partial, chunk 6): the planner follows each record (src/data/slates/slate-line-number-forms.generated.js). Proven: the forms themselves, 647 clauses. Inferred: the link, since no client code scales a slate talent. It fits: the 77 Nether King base nodes, which never take an effect, hold plain numbers; all 21 craft nodes with an affix, which sit in Brands, hold GetEffectScale; +1 × 1.4 = +1 (user-confirmed) is GetRoundInt. Sealed Mana Compensation carries GetEffectScale too, and since 2026-12-02 (user decision, research/judgment-smc-captures-2026-12-02.md) Judgment boosts it on your own character (the user's own Selena panel reads 32.7, boosted); a viewed player's panel shows a linked Max Active talent unboosted (open question viewed-panel-max-active-judgment), so the 2026-10-13 \"not boosted\" reading (8%, not 13.6%) was a viewed panel's display.",
     alternatives: [{ reading: "The server scales every number of a line", effect: "Durations and intervals scale with the line, so the old text rule's \"for 5.6s\" and \"Interval: 1.4 s\"; no fixture figure moves either way" }],
     test: "Hover one linked slate line with an Interval or a duration (no run needed): 4s or 5.6s, Interval 1 s or 1.4 s. Then \"Gains Blur per 5 stacks of Wilt inflicted\": 5 or 7.",
     source: "research/slates-chunk6-2026-11-01.md §4",
@@ -600,6 +601,17 @@ export const OPEN_QUESTIONS = Object.freeze([
     test: "On the Sage True Flame Immolation build, hover a linked Non-Legendary slate's % line and read it against its base value: ×1.52 or ×1.55.",
     source: "research/slates-chunk6-2026-11-01.md §7, conflict C-S1",
     appliesWhen: (ctx) => Object.values(ctx.planner.netherKingAuthority?.judgment?.effectIncreaseMultipliers ?? {}).some(Boolean)
+  },
+  {
+    id: "viewed-panel-max-active-judgment",
+    title: "Judgment: linked Max Active talents on a viewed player's panel",
+    question: "On a viewed player's panel (Hero Ranking / ViewPlayer) a Judgment-linked \"(Max Active Divinity: 1)\" talent reads unboosted, on your own panel boosted. The planner reads the viewed panel's figure as a display artefact: the client adds each linked talent a second time at −60% and the stronger-effect rule drops the 40% copy. Is that the cause, and is the talent boosted in combat as on your own panel?",
+    evidence: "game code (not tested)",
+    current: "Game code and observations (research/judgment-smc-captures-2026-12-02.md): AttributeMgr:AddFriendInfo builds a viewed player's panel and adds each linked talent again at DevilLineBoostInfluence − 100 (proven, client script); hyperlink 15000401 says a Max Active talent keeps the stronger effect, so the 100% copy wins (the native handler that drops the 40% copy is inferred, not traced); 7 Max Active talents read unboosted on 7 viewed captures, none against. Your own panel shows three linked Max Active talents boosted (the Selena Sealed Mana Compensation 32.7 and Trauma DPS, observed in one session). The calculation boosts every linked non-core talent, Max Active ones included (no figure depends on this reading); the panel tools read linked Max Active talents unboosted on captures flagged viewedPlayer (scripts/panel-breakdown-compare.mjs plannerForCapture).",
+    alternatives: [{ reading: "Judgment does not boost Max Active talents in combat either (the viewed panel is the truth)", effect: "True Flame Immolation ×0.574, the 15 T Rosa build (2026-11-05) ×0.68, trauma-build ×0.81, the Rosa 5 T build ×0.88, 9 T Double Thrusts ×0.92, 7 T ×0.92, Selena Trauma ×0.97; every figure on builds with a linked Max Active talent that moves damage" }],
+    test: "Open your own Selena (the Trauma character) on Hero Ranking (ViewPlayer) on the same day as your own panel: Sealed Mana Compensation should read 29.5 there and 32.7 on your own bag panel. Any linked Max Active line works the same way.",
+    source: "research/judgment-smc-captures-2026-12-02.md §3.4, §3.5, §4; hyperlink 15000401",
+    appliesWhen: (ctx) => (ctx.planner.resolvedSlates || []).some((slate) => slate?.judgmentLinkPercent > 0 && [...(slate.fixed || []), ...(slate.brands || [])].some(isMaxActiveDivinityAffix))
   },
   {
     id: "judgment-whole-value-rounding",
@@ -1139,6 +1151,23 @@ export const OPEN_QUESTIONS = Object.freeze([
     appliesWhen: (ctx) => (ctx.planner.follower?.selection?.skills || []).some((entry) => entry.skill?.name === "Origin Tartarus: Scorching Pulse")
   },
   {
+    // User decision 2026-12-02 (research/selena-trauma-gap-2026-12-02.md §3, reading A): Reaping Agony Reaps your damage over time.
+    id: "follower-reaping-agony-owner",
+    title: "Reaping Agony (follower): does its Reap settle your damage over time, at the follower's own Reaping stats?",
+    question: "The follower support affix Reaping Agony reads 'Reaps 0.1s of Damage Over Time when dealing Damage Over Time. The effect has a 1s Recovery Time against the same target'. Its Reap keeps only DoT records of 'self'. Is 'self' you (the follower's owner), how long is each Reap and how often does each copy fire?",
+    evidence: "game code (partial)",
+    current: "Proven (SS14 client, static): node 631 passes the follower as the reaper with reapFromSelf true; the amount routine (0x141f96200) keeps a DoT record only when its source and the reaper have the same root owner (0x141fb2070 climbs component 8's creator links), and CreateMercenary (0x141fa58b0) links the follower to you and fills no component 100. So each Reap settles your Trauma, Ignite, Wilt and skill DoTs. The planner: one Reap source per copy, one Reap per 1 s gate while the follower deals damage over time (from its first DoT), 0.1 s × (1 + the follower's own Reaping Duration: none in config_mercenary_attr, so 0 unless Scorching Pulse's stacks or Rising Heat), your Reaping Duration and Reaping Recovery Speed not applied. Its Reaps are the follower's: they add Scorching Pulse stacks and fire none of your 'when Reaping' lines (Fire Swordsman, Reap Blessings, Blur, Approaching Nightfall). Inferred links: (1) nothing fills component 100 on the follower later; (2) each copy keeps its own 1 s gate (each affix its own per-target map); (3) the affix sits on the follower; (4) the follower's Reaping Duration (6008) and Reaping Recovery Speed (6009) are its own, 0; (5) the first Reap lands at the follower's first DoT (the gate's inCdOnCreating is read as elapsed before engaging). The follower's own DoT is not settled (not in the Reaping model's DoTs; tiny). On the Scorching Beam Ignite-only path no follower Reap is read (the badge says Not modeled there).",
+    alternatives: [
+      { reading: "B: the follower's Reaps read your Reaping Duration (its attributes parented to yours), still 1 per second per copy", effect: "about ×1.078 sustained on the 2026-12-02 Selena Trauma build (52.01 → 56.06 B; 22 s average ×1.086)" },
+      { reading: "C: the affix sits on you (your Reaping Duration and Recovery Speed, on your DoT)", effect: "about ×1.60 sustained on that build (52.01 → 83.14 B; 22 s average 44.0 → 69.8 B, ×1.65 against the planner before it read Reaping Agony)" },
+      { reading: "One 1 s gate shared by all copies", effect: "a third of the Reaps with three copies: ×0.977 sustained on that build" },
+      { reading: "Reaping Agony settles only the follower's own DoT (the planner's reading until 2026-12-02)", effect: "×0.966 sustained on that build" }
+    ],
+    test: "Same build, 22 s on the dummy with the follower dismissed, everything else the same (planner 35.79 B without the follower). With it: about ×1.23 fits this reading or B (one run cannot separate them), about ×1.95 means C.",
+    source: "research/selena-trauma-gap-2026-12-02.md §3",
+    appliesWhen: (ctx) => hasFollowerAffix(ctx, "Reaping Agony")
+  },
+  {
     // Recipe interpreter step 4 (2026-10-25, research/recipe-interpreter-step1-2026-10-25.md §16): the recipe and the user-supplied
     // hit-only rule disagree; the rule stays. 8 T Thornfield audit G8 (2026-11-13, SS14 client): the DoT damage branch reads the
     // enemy's 5720 with the DoT record's own tags, so the open link is only whether that record carries its skill's Spell tag.
@@ -1167,6 +1196,23 @@ export const OPEN_QUESTIONS = Object.freeze([
     test: "A follower Warcry with Echoing Warcry on a 4 s cadence: read the buff's value after the fifth cast.",
     source: "config_affix_effect 16577125 (gamedata-2026-10-31); research/game-table-diff-2026-10-31.md",
     appliesWhen: (ctx) => ctx.hasText(/for every time this skill was cast recently\. Stacks up to/i)
+  },
+  {
+    id: "follower-fearless-warcry-counter",
+    title: "Origin Fearless Warcry and Hasty Howl: the follower's Warcry counter and its timers",
+    question: "Origin Tartarus: Fearless Warcry's buff 11990 and Hasty Howl's buff 11992 both read GetBuffStack(11991) on filter target [12]. Is that the follower's counter (+1 per Warcry the follower casts, each its own timer, up to 6), how long does each counter stack last, and does the follower hold 11992 itself?",
+    evidence: "provisional",
+    current: "Provisional (user decision 2026-12-02, research/hasty-howl-2026-12-02.md): 11990 and 11992 are added only at the follower's Origin Fearless Warcry cast, for 5 s × the skill's Duration (6.5 s with Extended Duration), on you (the friendly search around the follower); l0 = the follower's counter 11991 (filter target [12] read as the buff's source, inferred), +1 per follower Warcry at its fire point, each a record-literal flat 5.3 s (node 374 GetEffectScale × 53/10, read as 1: weakly inferred), cap 6, the oldest replaced. 11990 reads it live (+6% × stacks additional Attack Damage); 11992 gives +5% × stacks increased Warcry Effect, which each of your Warcries reads at its cast and keeps (inferred). Your Warcries never add to the counter (client 0x142417e30, proven). The follower is read as not holding 11992 itself. Which unit's Duration a follower buff on you reads is not traced.",
+    alternatives: [
+      { reading: "The counter lasts 6.5 s (Extended Duration reaches the node-374 add, the planner's old convention)", effect: "3.5 T Groundshaker: Hasty Howl ×1.0584 for ×1.0475 sustained, and Origin Fearless's own line ×0.8205 for ×0.6663 of the old held reading" },
+      { reading: "The counter lasts 6.89 s (5.3 × 1.3)", effect: "Hasty Howl ×1.0612 sustained on the 3.5 T build" },
+      { reading: "Buff 11992 lasts a flat 5 s (your Duration, not the follower's, applies to a follower buff on you)", effect: "Hasty Howl ×1.0382 sustained on the 3.5 T build" },
+      { reading: "The follower holds 11992 too (its friendly search includes the caster)", effect: "its own Shockwave, Raging and Origin Fearless Warcries gain too: about ×1.046 more on the 3.5 T build" },
+      { reading: "Your Warcries read 11992 live, not at their cast", effect: "3.5 T 5 s window ×1.037 instead of ×1.004 for Hasty Howl; sustained about the same" }
+    ],
+    test: "Hover your Raging Warcry buff (or the Warcry Effect panel row) right after the follower's Origin Fearless Warcry, with Hasty Howl equipped and unequipped: +5% per follower Warcry in the last ~5 s; and time how long the Origin Fearless buff icon stays after a cast.",
+    source: "research/hasty-howl-2026-12-02.md; config_affix_effect 2787709, 14233589, 4554629, 11557221; config_char_buff 11990 / 11991 / 11992; Split 912661",
+    appliesWhen: (ctx) => (ctx.planner.follower?.selection?.skills || []).some((entry) => entry.skill?.name === "Origin Tartarus: Fearless Warcry")
   },
   {
     id: "filter-target-allies",
@@ -3930,6 +3976,20 @@ export const OPEN_QUESTIONS = Object.freeze([
     appliesWhen: (ctx) => ctx.hasText(/Barrier Burst/i)
   },
   {
+    id: "guard-barrier-gates",
+    title: "Guard: how long its Barrier is up",
+    question: "Does Guard's Barrier stay up, or does it lapse for its 5 or 6 counted uses after each 10 s Barrier? And is the Barrier gained on the 5th or the 6th counted use?",
+    evidence: "provisional",
+    current: "Provisional: the planner holds a Guard Barrier at uptime 1, the user-confirmed 2026-10-10 rule (\"Guard keeps Barrier up\", SS21 Selena). It does this for a channeled board skill, and since 2026-12-02 for Guard in a hero trait's support slot (Rosa's Holy Domain under Desperation; src/hero-trait-slot-supports.js). The game records give a cycle instead (record 668782592, Guard's support stone 10002540). Row A counts uses (trigger 1000074 on the supported skill) only while no Barrier is held (node 184) and outside the 6 s after a grant (node 206; ready at engagement); at the p0 = 5 count it adds buff 350. Row B adds 1 to the count under the same gates. Buff 350 lasts 10 s and is refused while one is held (cap 1, stack mode 4). So one cycle is 10 s of Barrier, then 5 or 6 counted uses. Channeling continuously, at a step every 0.25 s and no Cast Speed, that is about 87–89% uptime; channeling only to keep No Guard up gives about 38–56%. Barrier Burst's gain rate (src/barrier-sources.js barrierGainRate: uses ÷ 5) applies none of these gates. Inferred: op3 is ≥ and op0 is ==, and the order of rows A and B on one event. The slot reading has inferred links too: the slot binds the support to the Trait Skill like a socket; Desperation's label 3050604 picks the channeled stone 402041 / 402043; the build's support level lines reach the slot support; and the slot costs no Energy (its line's record 196752832 is empty).",
+    alternatives: [
+      { reading: "The records' cycle: 10 s of Barrier, then 5–6 counted uses", effect: "Barrier-gated lines and the Barrier's Effective HP at about 87–89% (continuous channel) or 38–56% (No Guard channels only)" },
+      { reading: "Barrier gained on the 6th counted use", effect: "a slightly longer gap each cycle" }
+    ],
+    test: "With Guard on a channeled skill and no other Barrier source, channel continuously at the dummy and watch the Barrier icon for 30 s: note how long it is missing after each 10 s.",
+    source: "research/guard-holy-domain-2026-12-02.md §2, §3; src/barrier-sources.js guardBarrierSources, barrierGainRate; src/hero-trait-slot-supports.js",
+    appliesWhen: (ctx) => (ctx.planner?.barrierSources || []).some((source) => String(source.source).startsWith("Guard support"))
+  },
+  {
     id: "barrier-burst-god-of-machines",
     title: "Barrier Burst with God of Machines's Dirge",
     question: "Does Pantheon's Elegy's God of Machines's Dirge (\"Continuously triggers the Main Active Skill. Interval: 0.2 s\") fire Barrier Burst, and what does a cast without a fresh Barrier deal?",
@@ -4333,11 +4393,66 @@ export const OPEN_QUESTIONS = Object.freeze([
     appliesWhen: (ctx) => ctx.hasText(/of the added Flat Damage's (?:value as )?Base (?:Ignite|Trauma|Wilt) Damage/i)
   },
   {
+    id: "shield-block-ratio-no-guard",
+    title: "\"+X% Block Ratio when holding a Shield\": does No Guard read it?",
+    question: "Record 101080183 writes field 2006460 (Block Ratio) on the Shield tag 5000611. Desperation's No Guard (record 475417344) reads GetField(2006460) with an empty tag list. Does that read see the Shield-tagged write?",
+    evidence: "game data (partial)",
+    current: "Read yes (3.5 T Groundshaker audit G8, 2026-12-02): the block model and No Guard add it while a Shield is held (src/block-model.js parseShieldBlockRatio, src/rosa-traits.js). The town panel's Damage Block Ratio 60 = 30 + 25 + 5 proves the block model's part; the empty-tag GetField seeing the tagged write is inferred.",
+    alternatives: [{ reading: "No Guard's empty-tag read does not see the Shield-tagged write", effect: "the 3.5 T Groundshaker build ×0.98333 (No Guard +50% → +47.5% damage taken)" }],
+    test: "On a Rosa – High Court Chariot build with Desperation and The Brave (6,1), compare the dummy damage with and without a Shield in the off-hand (or the talent point).",
+    source: "research/build-3-5t-groundshaker-audit-2026-12-02.md §4 G8",
+    appliesWhen: (ctx) => ctx.hasText(/Block Ratio when holding a Shield/i)
+  },
+  {
+    id: "lone-walker-local-smc",
+    title: "Lone Walker's Boots: which Sealed Mana Compensation does \"+2% Aura Effect per +3%\" read?",
+    question: "Record 898342 converts attr 1304 (Sealed Mana Compensation) with fromMod 3, the summed increased writes, into each Aura's Aura Effect. Does each Aura read its own global + local (its supports' and the lines scoped to it) increased Sealed Mana Compensation, without the additional multipliers (Seal Conversion's mod 4 line, record 707327)?",
+    evidence: "game data (partial)",
+    current: "User decision 2026-12-02 (3.5 T Groundshaker audit G6): yes, global + local increased, no additional multipliers (src/engine.js increasedCompensationPercent); the seal keeps the final value. The record's fromMod 3 and the query's Aura tags are proven; the 3.5 T Groundshaker panel's Additional Erosion 65 needs Precise: Erosion Amplification (Seal Conversion) at the other Auras' Aura Effect. A Google AI Mode answer (research/google-ai-mode-answers-2026-12-02.md §4) agrees on Seal Conversion but says only the global stat counts, against its own cited source; the Frost Terra v2 2026-10-13 fit read (global + local) × Π(1 + additional) for Precise: Frigid Domain (Seal Conversion, 2e-5), before the node 114 trace.",
+    alternatives: [
+      { reading: "(global + local) × Π(1 + additional) (the 2026-10-13 fit)", effect: "the 3.5 T Groundshaker build ×0.961, build-12t-thea-mind-control ×0.965, frost-terra-30t ×0.996, frost-terra-v2 ×1.0026" },
+      { reading: "the global stat only (the Google answer)", effect: "Auras whose supports carry local Sealed Mana Compensation (Restrain, Malleable) move by their local lines" }
+    ],
+    test: "On a build with Lone Walker's Boots and an Aura supported by Seal Conversion, read that Aura's own effect (its Aura's buff values on the panel) against an Aura without Seal Conversion.",
+    source: "research/build-3-5t-groundshaker-audit-2026-12-02.md §4 G6; research/frost-terra-panel-compare-2026-10-13.md",
+    appliesWhen: (ctx) => ctx.hasText(/Aura Effect per \+?[\d.]+ ?% Sealed Mana Compensation/i)
+  },
+  {
+    id: "groundshaker-collapse",
+    title: "Groundshaker: Collapse: which lingering fissures a consuming cast re-activates, and the +X% on them",
+    question: "Groundshaker: Collapse (record 87495568: label 3100272 and field 2600234 on a cast that consumes a Demolisher Charge) makes Split 285839 re-activate the fissures in the caster's shared array 'dilie' (each joins when its Frequent Quake area spawns at max spread): one row-501 hit each at 100% with +P1% (DamageOrScale). Left inferred by the trace (research/collapse-fissures-2026-12-02.md §2): reason 36 fires when the area spawns; ctx+0x20 is the caster, so the array is shared by every cast; the repeat runs once per array entry with no cap; target entity 4 is the entry and entity 2 the area itself; refresh_array (op 0x52) keeps every live entry; the fissure entity lives exactly as long as its area; reason 20 lands before the hit's damage and the DamageOrScale key multiplies the hit (and so the Deterioration it inflicts); the label applies to the consuming cast itself, not the next; the re-activated hit reads its creating cast's chain (research/obliterate-pulses-2026-12-03.md §5).",
+    evidence: "game code (not tested)",
+    current: "User decision 2026-12-03 (after a Google AI Mode answer, research/google-ai-mode-answers-2026-12-02.md §5): each consuming cast re-activates every earlier fissure whose area is up, the area's life × fissures created per second (1.5 s × 0.98 ÷ 0.5 s = 2.94 on the 3.5 T build), one row-501 hit each at +76% additional, converted and inflicting Deterioration as the pulses do (src/support-hit-count-batch5.js FISSURE_COLLAPSE, src/skill-hit-model.js hitsFor collapse). Only a consuming cast spawns the spreading fissure, so every re-activated fissure's creating cast held the +76%. The Interval (0.3 s) is text only. On the loop the fissures build from zero (src/tick-plain-skills.js lingerReactivationLayer).",
+    alternatives: [
+      { reading: "the +76% read as increased Hit Damage (into the hit's increased pool)", effect: "the 3.5 T build about ×0.80 of today's figure (research/collapse-fissures-2026-12-02.md §5)" },
+      { reading: "the label lands on the next cast", effect: "about ×0.99" },
+      { reading: "the spread lands exactly on the 15-frame grid: 2 or 4 fissures per cast", effect: "about ×0.83 or ×1.17" },
+      { reading: "the array is per cast (whoseBB not shared): nothing re-activated", effect: "the figure without Collapse, about ×0.49" }
+    ],
+    test: "On the dummy with Groundshaker, Frequent Quake and Collapse cast through Rhythm, count the floating numbers per 0.5 s cast: the regular pulses (4 per fissure) plus about 3 extra numbers per consuming cast, each about 1.76× a pulse number, at the cast, not on the 0.4 s rhythm. Taking Collapse off removes exactly those.",
+    source: "research/collapse-fissures-2026-12-02.md; research/obliterate-pulses-2026-12-03.md §5",
+    appliesWhen: (ctx) => ctx.supports.has("Groundshaker: Collapse (Noble)")
+  },
+  {
+    id: "obliterate-frequent-quake-pulses",
+    title: "Obliterate on a cast's later hits (Frequent Quake's pulses) and its Deterioration roll: the links the client trace left inferred",
+    question: "Obliterate (Ruinous Star; record 355845824 on buff 35100) writes its conversion (attrs 5403–5406 = 100) and +10000 Deterioration Chance through node 624 on the enhanced Main Skill use; Ruinous Star's row 710684544_d1_787072384_mt6 also writes −10000 on you. The client trace (research/obliterate-pulses-2026-12-03.md) proves that a \"010\" node 624 writes onto the cast's own skill entity, that every entity the cast spawns (the Fission, the spreading fissure, the 1.5 s buff area, the pulses' and Collapse's attack entities) is parented live to it, and that the field read sums the chain with no clamp. Left inferred: does each of Groundshaker's damage reactions (event type 777822) build a SkillBehavior_Attack entity whose hit's source is that attack entity; does a reaction-created behaviour keep its raising behaviour's action, and does nothing destroy the cast's skill entity before the action's destructor; does the Deterioration roll's GetField(2006884, …, 1) read the event's skill context, reaching the cast's +10000 and your −10000 both?",
+    evidence: "game code (not tested)",
+    current: "Since 2026-12-03 the pulses' enhancement is proven by the client trace but for the links above (research/obliterate-pulses-2026-12-03.md §2 rows 6–9); it agrees with the 2026-12-02 user decision (research/google-ai-mode-answers-2026-12-02.md §3): every part of the use is converted and inflicts Deterioration (src/skill-hit-model.js obliterateLines). User decision 2026-12-03: an enhanced use rolls at clamp(the build's chance − 10000 + 10000), so Ruinous Star's enhanced use reads the build's chance (96% on the 3.5 T build), the others clamp(chance − 10000) = 0 (src/skill-hit-model.js obliterateDeterioration; src/combat-states.js deteriorationFrom).",
+    alternatives: [
+      { reading: "the pulses are not part of the enhanced action: unconverted, and they inflict no Deterioration (ruled out by the trace unless the two inferred links of row 8 fail)", effect: "the 3.5 T Groundshaker build ×0.25 of today's figure (×0.25325 / ×0.25325 / ×0.24904 / ×0.24680 on sustained / 5 s / 20 s / 60 s before Collapse)" },
+      { reading: "the enhanced use inflicts at 100% (the +10000 read alone, the planner before 2026-12-03)", effect: "the 3.5 T Groundshaker build ×1.0367 (1 ÷ 0.96462)" }
+    ],
+    test: "On the dummy with Groundshaker, Frequent Quake and Ruinous Star: do the pulse damage numbers show in Erosion colour, and do the pulses leave Deterioration? With the build's Deterioration Chance at 96%, about one enhanced Erosion hit in 25 leaves none.",
+    source: "research/obliterate-pulses-2026-12-03.md; research/build-3-5t-groundshaker-audit-2026-12-02.md §4 G3, §7",
+    appliesWhen: (ctx) => ctx.hasText(/enhanced by Obliterate/i)
+  },
+  {
     id: "legendary-deterioration-items",
     title: "Deterioration items: Blight, Hand of Malice, Harbinger's Reversed Plumes, Ruinous Star",
-    question: "Blight's count is settled by the records (one factor 1 + p × min(n, cap), n every skill's instances on the dummy + 1, the instances = applications per second × the whole-frame duration; D2 2026-11-20; whether an extra stack of A Corner of Divinity counts as its own instance is inferred); Ruinous Star's ticks (each tick the expiry damage, +30% per tick after the first) and Obliterate (only 1 use per 0.5 s of a non-channeled Main Skill inflicts Deterioration; its conversion to Erosion not modeled); Harbinger's Double Damage held while Deterioration is inflicted: right?",
+    question: "Blight's count is settled by the records (one factor 1 + p × min(n, cap), n every skill's instances on the dummy + 1, the instances = applications per second × the whole-frame duration; D2 2026-11-20; whether an extra stack of A Corner of Divinity counts as its own instance is inferred); Ruinous Star's ticks (each tick the expiry damage, its increment per tick after the first, over the instance's whole life: G1 2026-12-02, client) and Obliterate (only 1 use per 0.5 s of a non-channeled Main Skill inflicts Deterioration; since 2026-12-02 its conversion to Erosion and +10000 Deterioration Chance are read: open question obliterate-frequent-quake-pulses); Harbinger's Double Damage held while Deterioration is inflicted: right?",
     evidence: "provisional",
-    current: "Provisional: as the question states; Obliterate (keyword 10162) converts 100% of Physical and Elemental damage to Erosion on the enhanced cast, which the hit engine does not model (Ruinous Star's Obliterate line reads Partly modeled).",
+    current: "Provisional: as the question states; Obliterate (record 355845824, keyword 10162) converts 100% of Physical and Elemental damage to Erosion on the enhanced cast and inflicts Deterioration there at the build's chance (the +10000 against Ruinous Star's own −10000, summed and clamped at the roll; user decision 2026-12-03) (src/skill-hit-model.js, 3.5 T Groundshaker audit G3, 2026-12-02).",
     alternatives: [
       { reading: "Ruinous Star's ticks each deal a third of the expiry damage", effect: "about a third of the modeled Deterioration" }
     ],
@@ -5473,7 +5588,7 @@ export const OPEN_QUESTIONS = Object.freeze([
     title: "\"+X% Reaping Duration for each recent Reaping\" and Scorching Pulse: when does a Reap read its stacks?",
     question: "On the tick engine's trigger bus each Reap adds a Reaping Duration stack (Fire Swordsman's \"for each recent Reaping\" / \"for each Reap dealt\", records 476089 and 706259; the follower's Scorching Pulse, 16649485: node 306 mode 3, 4 s, on trigger 1000032), from 0 at engagement, and every Reap settles with the stacks held on its tick. Does a Reap read the stack it adds itself, does each stack keep its own 4 s, and do the follower's Reaps the loop does not run arrive on the follower model's schedule?",
     evidence: "provisional",
-    current: "Proven (SS14 client, research/use-events-rea-2026-11-04.md §2): a Reap never reads the stack it adds (its amount is computed at once, with Reaping Duration, and 1000032 is raised last), and a Reap raised in the Damage stage (on hit, on dealing damage or a DoT tick, on a Reap: every Reap that adds these stacks) runs after the Buff stage, so it no longer reads a stack that ends on its frame, the bus's reading; a second Reap in the same frame reads the first one's new stack (inferred: the add on 1000032 is immediate). Inferred: each stack keeps its own 4 s from its Reap (mode 3 read as the per-event stacking mode, as follower-scorching-pulse-stacks; its end inside the Buff system is inferred), held = min(cap, the share of each Reap that fired in the last 4 s); a Reap reads the stacks of the Reaps before it. Your stacks count your Reaps; Scorching Pulse's count the follower's (its Reap of your DoT where the loop runs it, at the planner's rate from one interval in, and Reaping Agony's Reaps of its own DoT on the follower model's schedule). The planner's closed form holds your stacks at their cap and Scorching Pulse at its window average; the sustained figure keeps them. The Ignite-only Reap path folds its recent-Reaping stacks into its Reaping Duration and keeps them at their cap.",
+    current: "Proven (SS14 client, research/use-events-rea-2026-11-04.md §2): a Reap never reads the stack it adds (its amount is computed at once, with Reaping Duration, and 1000032 is raised last), and a Reap raised in the Damage stage (on hit, on dealing damage or a DoT tick, on a Reap: every Reap that adds these stacks) runs after the Buff stage, so it no longer reads a stack that ends on its frame, the bus's reading; a second Reap in the same frame reads the first one's new stack (inferred: the add on 1000032 is immediate). Inferred: each stack keeps its own 4 s from its Reap (mode 3 read as the per-event stacking mode, as follower-scorching-pulse-stacks; its end inside the Buff system is inferred), held = min(cap, the share of each Reap that fired in the last 4 s); a Reap reads the stacks of the Reaps before it. Your stacks count your Reaps; Scorching Pulse's count the follower's (its Reap of your DoT where the loop runs it, at the planner's rate from one interval in, and Reaping Agony's Reaps of your DoT where the loop runs them, else on the follower model's schedule). The planner's closed form holds your stacks at their cap and Scorching Pulse at its window average; the sustained figure keeps them. The Ignite-only Reap path folds its recent-Reaping stacks into its Reaping Duration and keeps them at their cap.",
     alternatives: [
       { reading: "A new stack refreshes all of them", effect: "at any Reap rate above one per 4 s the stacks reach the cap" },
       { reading: "A stack is still up on the tick its 4 s ends (the planner's best case for the follower's own Reap; right for a Reap from a continuous node in the Affix stage or from skill code in the Skill stage, which run before the Buff stage, research/use-events-rea-2026-11-04.md §2; where the follower's own Reap fires was not traced)", effect: "a follower Reaping exactly every 4 s reads its previous Scorching Pulse stack on each Reap: its Reap ×1.29 on the Wilting Beam test build (the engine ends a buff on that tick's Buff stage, before the Reap)" },
@@ -5702,7 +5817,7 @@ export const OPEN_QUESTIONS = Object.freeze([
     title: "Do the Block Chance lines read Aegis of Fire's block and Rosa's Murderous Intent block in combat?",
     question: "The block readers (\"For every +X% Attack or Spell Block Chance, +Y% additional damage\", \"… when Attack Block Chance is greater than N%\") read the Block Chance attribute. Aegis of Fire's own buff and Rosa's \"For every N Murderous Intent …, +X% Attack and Spell Block Chance\" write it while they hold. Do the readers take both?",
     evidence: "game data (partial)",
-    current: "Wiring fix W6b (2026-11-03; src/planner.js): the readers take the panel block + Aegis of Fire's buff while it is up (best case, as the Effective HP view) + Rosa's Block Chance at the Holy Domain's held Murderous Intent (record 5623221, linear), capped at 100%.",
+    current: "Wiring fix W6b (2026-11-03; src/planner.js): the readers take the panel block + Aegis of Fire's buff while it is up (best case, as the Effective HP view) + Rosa's Block Chance at the Holy Domain's held Murderous Intent (record 5623221, linear). The damage readers read each chance uncapped (GetAttr 4800 / 4801 has no Max Block Chance cap, which applies only in the block roll; research/wield-my-sword-cap-2026-12-02.md, 2026-12-02); Effective HP and the panel keep the 100% cap.",
     alternatives: [
       { reading: "Aegis of Fire's block counts only at its uptime", effect: "lower readings when Aegis of Fire is not recast on expiry" }
     ],
@@ -5853,16 +5968,16 @@ export const OPEN_QUESTIONS = Object.freeze([
   },
   {
     id: "mass-effect-max-charges-sources",
-    title: "Mass Effect: do the build's \"+1 Max Charges\" lines count toward its per-charge Effect?",
-    question: "Mass Effect reads \"+X% effect for the supported skill for every +1 Charge, up to +Y%\". Does every \"+1 Max Charges\" that reaches the skill count (talents such as Lich (6,1), slate copies, gear), or only Mass Effect's own +1? And on Aim, does the count include Aim's base charge?",
+    title: "Mass Effect and Max Charges: which charges count, and how do several charges recover?",
+    question: "Mass Effect reads \"+X% effect for the supported skill for every +1 Charge, up to +Y%\". Which Max Charges count: the charges gained (Mass Effect's own +1, other supports', the gear, talent and slate \"+N Max Charges\" lines, \"+N Max Mobility Skill Charges\" on Speed Phantom, \"+3 Max Charges for Dark Gate\") or the skill's base charge too? And do a skill's charges recover one at a time or together?",
     evidence: "game data (partial)",
-    current: "Applied 2026-11-30 (G5 of research/build-22t-iris-thunder-magus-audit-2026-11-30.md; user decision after a user-approved Google AI Mode answer, not an in-game test). Record 867580 is node 114 from field 2006020 (Max Charges) into Effect on [this skill, Empower]; the untagged \"+1 Max Charges\" lines (record 139226) write that field with no tag, so they reach every skill with charges and Mass Effect counts them. On an Empower skill the count is the Max Charges bonus: the supports' +1s and the build's untagged lines (src/empower-effects.js untaggedMaxChargeLines, empowerEffectFactor); on Aim they raise Aim's Max Charges (its recharge, the stat sheet's row) and Mass Effect keeps its existing reading of Aim's charges, the base charge included (src/aim-model.js; cap 3). A scoped (\"for the supported skill\", \"for Dark Gate\") or conditional (\"when Stealth reaches max stacks\") line is not counted. Moved: build-22t-iris-thunder-magus ×1.0943, build-15t-claim-2026-11-10 ×1.0983, build-7t-claim ×1.058, youga-forking-thunder ×1.0516, build-10t-iris2-erosion-magus ×1.0367, build-2t-whirlwind ×1.035, build-10t-claim ×1.022.",
+    current: "Applied 2026-12-03 (user decision after a user-approved Google AI Mode answer, not an in-game test; research/google-ai-mode-answers-2026-12-02.md §6, research/mass-effect-max-charges-2026-12-03.md). One Max Charges count per skill (src/max-charges.js): base (the Split header's cdTimes, 0 read as 1) + the supports' \"+N Max Charges for the supported skill\" + the untagged \"+N Max Charges\" (record 139226) + \"+N Max <Tag> Skill Charges\" where the skill carries the tag (101080019 Mobility, 808740 Warcry, 633351 Restoration) + \"+N Max Charges for <Skill>\" (699148544 Dark Gate). Mass Effect counts the charges gained only, never the base charge, on Aim (src/aim-model.js; it counted Aim's base before), the Empower buffs (src/empower-effects.js) and the Empower-tagged hit debuff (Shadow Shot: Eradicate's buff 11200, src/skill-hit-debuffs.js), capped at 3 × its per-charge value. Charges recover one at a time, one per effective cooldown (the hit model no longer divides the cooldown by cdTimes), so the sustained rate is one use per cooldown; a skill opens the fight with all its charges stored (Empower and Warcry buffs cast whenever ready: recast from the bank as each buff ends; plain skills on their own cooldown: the tick engine's recharge timer). Charging Progress skills (Restoration, the Elixirs) keep their own model. Moved: every Aim + Mass Effect fixture ×0.943–0.961 (default ×0.95104, selena-1 ×0.95364, ss21 ×0.94349), the opening bank build-10t-claim 5 s ×1.0734, gemma ×1.0687, build-6t-chromatic-shot ×1.0624.",
     alternatives: [
-      { reading: "Only Mass Effect's own +1 (and the supports' Max Charges) counts, as before 2026-11-30", effect: "the moves above undone; the Youga Forking Thunder town panel's Aim row (×1.70, 2 charges' worth of Mass Effect) matches again, though with Lich (6,1) and A Corner of Divinity's +1s on that build neither record reading gives 2 (the bonus alone reads 1 without the lines, 3 with them)" },
-      { reading: "On Aim, Mass Effect counts the bonus over Aim's base charge (as on an Empower skill and in the Google example: base 1 + Mass Effect +1 + one talent +1 = 2 bonus charges)", effect: "Aim with Mass Effect alone reads 1 charge's worth for 2 (every Aim + Mass Effect build lower, the Youga panel further off); build-15t-claim-2026-11-10's Aim 2 charges' worth for 3" }
+      { reading: "Mass Effect counts the total charges, the base included, on every skill (as Aim read before 2026-12-03)", effect: "Aim fixtures back up ×1.05; the Empower fixtures up ×1.02–1.14 (research/mass-effect-max-charges-2026-12-03.md §3 G1(a))" },
+      { reading: "Several charges recover in parallel (each on its own timer): cooldown ÷ charges", effect: "the extra charges raise the sustained rate: up to ×1.15 from Mass Effect's own charge (research/mass-effect-max-charges-2026-12-03.md §4)" }
     ],
-    test: "On the dummy, with Aim (or an Empower skill) supported by Mass Effect, read Aim's (the Empower's) Effect on its tooltip or the panel with and without a plain \"+1 Max Charges\" talent; the per-charge value moving by one step settles it.",
-    source: "research/build-22t-iris-thunder-magus-audit-2026-11-30.md G5; src/empower-effects.js untaggedMaxChargeLines; src/aim-model.js; src/line-coverage.js (the \"+N Max Charges\" badge); tests/panel-breakdown-compare.test.js (the Youga Aim row)",
+    test: "On the dummy, with an Empower skill supported by Mass Effect alone, read its Effect on the tooltip: one step of X (the charge gained) or two (base + gained). Then with two charges, spend both and time the second charge's return: one cooldown after the first (one at a time) or both together.",
+    source: "research/mass-effect-max-charges-2026-12-03.md; research/google-ai-mode-answers-2026-12-02.md §6; src/max-charges.js; src/empower-effects.js; src/empower-buffs.js storedChargeSchedule; src/aim-model.js; src/skill-hit-debuffs.js; src/skill-hit-model.js; src/tick-plain-skills.js; src/line-coverage.js (the Max Charges badges)",
     appliesWhen: (ctx) => ctx.supports.has("Mass Effect")
   },
   {
@@ -5918,6 +6033,17 @@ export const OPEN_QUESTIONS = Object.freeze([
     test: "Hover the debuff on the dummy if the game shows it (about +42% scaled, +10% not); or swap Eradicate's T0 roll for a low tier and compare Corrosive Throw's hit numbers: the ratio is (1 + X₁) ÷ (1 + X₂).",
     source: "research/build-6t-corrosive-throw-g2-g3-2026-11-20.md §1; game records 15564440, 993652160, 831781952, 217871632; config_char_buff 11200",
     appliesWhen: (ctx) => Boolean(ctx.planner.skillHitDebuffs?.length)
+  },
+  {
+    id: "multistrike-repeat-speed-first-strike",
+    title: "Multistrike speed: does the first strike of a sequence get the +20%?",
+    question: "The +20% Attack Speed during Multistrikes (the player's innate affix 101010509 [20], increased, behind the Multistriking state 4000810) and the \"when performing Multistrikes\" lines reach the repeat attacks only, not the first strike of a sequence. Does the first strike of a sequence that rolls extra attacks get them too?",
+    evidence: "game code (not tested)",
+    current: "Applied 2026-12-02 (user decision, reading A; research/multistrike-repeat-speed-2026-12-02.md; src/skill-hit-model.js multistrikeSequence speedPool): strike speed = (1 + I + M + (c − 1) × K) × A × A_ms, M (the innate +20 and the increased \"when performing Multistrikes\" lines) and A_ms (the additional ones) on the repeats only. Proven: the record and its 20, the state set at the first strike's creation, and the cast's attribute query (cast +0x1d8) built before that, with a copy of the unit's comp 0x8e +0x38 list. Inferred (link 3g): that this list carries the unit's states, so the first strike's query misses 4000810. Thunder Slash's +6% per count (record 979949, attr 6351) applies by count either way. Residual: the hit pass that measures the Multistrike rates (Activation Medium: Multistrike's events, the crit and hit counts) does not time the sequences on the hero states, so on Erika Thunder Spike's Activation Medium: Multistrike events read every 0.39 s there against 0.35 s in the final hit.",
+    alternatives: [{ reading: "B: every strike of a sequence that rolls an extra attack holds the state, so the first strike also gets the +20 and the \"when performing Multistrikes\" lines", effect: "sustained / 5 s / 20 s / 60 s against A: Erika (both fixtures) ×1.0324 / ×1.0335 / ×1.0331 / ×1.0330, 6 T Corrosive Throw ×1.0330 / ×1.0393 / ×1.0338 / ×1.0338, 7 T Spectral Slash ×1.0039 / ×1.0029 / ×1.0028 / ×1.0101; every other fixture unchanged (a scratch run, Thunder Slash's +6% per count in both)" }],
+    test: "With no Attack Speed lines (the innate +20 alone), a Multistrike skill at 100% chance: read the first strike's swing time against the second's. Reading A: the first is ×1.2 slower; B: they are equal.",
+    source: "research/multistrike-repeat-speed-2026-12-02.md (links 3a–3h); commit 4feb0703",
+    appliesWhen: (ctx) => (ctx.planner.skillHits || []).some((hit) => (hit?.rate?.multistrike?.expectedExtraAttacks || 0) > 0)
   },
   {
     id: "multistrike-count-cap-links",

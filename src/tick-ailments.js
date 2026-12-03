@@ -475,7 +475,8 @@ export function compileAilmentProgram(planner, readings = {}, timerFields = {}, 
   const affliction = inputs.afflictionPerSecond > 0 ? { perSecond: inputs.afflictionPerSecond, removers, removalStage: readings.afflictionRemoval ?? "beforeDot", accrual: readings.afflictionAccrual ?? "whileDot", ...(initial !== undefined ? { initial } : {}), ...(inputs.afflictionClears?.length ? { clears: inputs.afflictionClears } : {}), ...(inputs.afflictionLate?.length ? { late: inputs.afflictionLate } : {}) } : null;
   const reapSpecs = (inputs.reaping || []).map((source) => ({ source, spec: reapSpec(source, inputs.ailments || [], simulated, readings.reapSettle === "atHundred", bus) }));
   // A use-driven Reap counts its skill's uses: a skill DoT it belongs to, or one that lands at its rate (The Cycle I Resist, the Main Terra's recasts).
-  const usesOf = ({ source, spec }) => spec.trigger !== "uses" ? null : (planner.skillDots || []).find((dot) => dot.modeled && (dot.builtInReaping?.source === source.source || (source.timing?.usesPerSecond > 0 && Math.abs(dot.applicationsPerSecond - source.timing.usesPerSecond) < 1e-9)))?.key ?? null;
+  // A follower's Reap (Reaping Agony at 1/s) is never matched by rate to a DoT of yours.
+  const usesOf = ({ source, spec }) => spec.trigger !== "uses" ? null : (planner.skillDots || []).find((dot) => dot.modeled && (dot.builtInReaping?.source === source.source || (source.holder !== "follower" && source.timing?.usesPerSecond > 0 && Math.abs(dot.applicationsPerSecond - source.timing.usesPerSecond) < 1e-9)))?.key ?? null;
   const reapsOnDot = new Map();
   for (const item of reapSpecs) { const dot = usesOf(item); if (dot) reapsOnDot.set(dot, [...(reapsOnDot.get(dot) || []), item.spec.key]); }
   const beamEffects = [...compiled.values()].flatMap(({ ailment, streams }) => streams.map((stream, index) => stream.key === "beam" ? streamEffect(ailment, stream, index) : null).filter(Boolean));
@@ -519,7 +520,9 @@ export function compileAilmentProgram(planner, readings = {}, timerFields = {}, 
     for (const item of reaps) {
       if (item.spec.trigger !== "uses" || usesOf(item) || hitReaps.has(item.spec.key)) continue;
       const rate = item.source.timing?.usesPerSecond;
-      if (rate > 0) lists.actions = [...lists.actions, { key: `${item.spec.key}:uses`, label: `${item.source.source} uses`, actor: "player", useSeconds: 1 / rate, effects: [{ kind: "reapUse", reap: item.spec.key }] }];
+      // `timing.firstSeconds` (Reaping Agony: the follower's first DoT) places its first Reap; else one interval in.
+      const first = Number.isFinite(item.source.timing?.firstSeconds) ? { firstUseSeconds: item.source.timing.firstSeconds } : {};
+      if (rate > 0) lists.actions = [...lists.actions, { key: `${item.spec.key}:uses`, label: `${item.source.source} uses`, actor: "player", useSeconds: 1 / rate, ...first, effects: [{ kind: "reapUse", reap: item.spec.key }] }];
     }
     const reapEvents = ({ spec, source }) => spec.trigger === "affliction" ? `at full Affliction, behind a recovery of ${spec.baseSeconds} s ÷ ${Math.round(spec.speedFactor * 1e4) / 1e4}` : spec.trigger === "success" ? `on a success of ${spec.ailment}, the ready share of it, recovery ${spec.baseSeconds} s ÷ ${Math.round(spec.speedFactor * 1e4) / 1e4}` : spec.trigger === "uses" ? `every ${spec.usesPerTrigger} use${spec.usesPerTrigger === 1 ? "" : "s"} of its skill${spec.baseSeconds ? `, recovery ${spec.baseSeconds} s ÷ ${Math.round(spec.speedFactor * 1e4) / 1e4}` : ""}${spec.startUses ? ", the first use skipped" : ""} (${source.triggerLabel})` : `on each tick a DoT is dealt, recovery ${spec.baseSeconds} s ÷ ${Math.round(spec.speedFactor * 1e4) / 1e4}`;
     const assumptions = reaps.map((item) => ({ id: `tick:reap:${item.spec.key}`, value: item.spec.trigger ?? "dot", text: `${item.spec.label}: ${reapEvents(item)}.` }));

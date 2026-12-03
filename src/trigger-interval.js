@@ -49,7 +49,10 @@ export function activationMediumDotTrigger({ setup = null, castRate = null, cool
   const cooldownRecoveryPercent = cooldownSources.filter((line) => !line.additional).reduce((sum, line) => sum + line.value, 0);
   const cooldownAdditionalFactor = cooldownSources.filter((line) => line.additional).reduce((factor, line) => factor * Math.max(0, 1 + line.value / 100), 1);
   const triggerIntervalSeconds = trigger.kind === "amEvent" ? trigger.eventIntervalSeconds : snapToFrames(castSpeedScaled ? castSpeedScaledTriggerInterval(trigger.interval, { share, castIncreasedPercent, castAdditionalFactor, cooldownRecoveryPercent, cooldownAdditionalFactor }) : trigger.interval, frameSnap);
-  const effectiveCooldownSeconds = snapToFrames(cooldownSeconds > 0 ? cooldownSeconds / Math.max(0.0001, (1 + cooldownRecoveryPercent / 100) * cooldownAdditionalFactor) : 0, frameSnap);
+  // Wind Rhythm's share of the Cast Speed is Cooldown Recovery Speed of the supported skill too (record 649220224: mod 3 → mod 3, mod 4 → mod 4),
+  // so it shortens the skill's own cooldown as well as the trigger interval (cooldown note G3, user decision 2026-12-03).
+  const shareRecoveryPercent = share * castIncreasedPercent, shareAdditionalFactor = 1 + share * (castAdditionalFactor - 1);
+  const effectiveCooldownSeconds = snapToFrames(cooldownSeconds > 0 ? cooldownSeconds / Math.max(0.0001, (1 + (cooldownRecoveryPercent + shareRecoveryPercent) / 100) * cooldownAdditionalFactor * shareAdditionalFactor) : 0, frameSnap);
   const intervalSeconds = Math.max(triggerIntervalSeconds, effectiveCooldownSeconds);
   return { intervalSeconds, triggerIntervalSeconds, effectiveCooldownSeconds, castsPerSecond: 1 / intervalSeconds, cooldownSeconds: trigger.kind === "amEvent" ? trigger.eventIntervalSeconds : trigger.interval, event: trigger.kind === "amEvent" ? { kind: trigger.event, text: trigger.eventRateText || null } : null, skillCooldownSeconds: cooldownSeconds, castSpeedScaled, share, castIncreasedPercent, castAdditionalFactor: castSpeedScaled ? castAdditionalFactor : 1, cooldownRecoveryPercent, cooldownAdditionalFactor, cooldownSources, source: trigger.source, medium: trigger.support || String(trigger.source || "").replace(/^Support: /, ""),
     // "Always attempts to trigger" mediums start ready: the first trigger lands at engagement (user decision 2026-10-22).

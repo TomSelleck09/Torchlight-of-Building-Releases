@@ -20,7 +20,7 @@
 // Skill DoTs with one strongest application go on the loop too, through the ailment program (src/tick-ailments.js): the recount's own values,
 // Affliction live. A DoT's Reap is a series of its own there.
 
-import { usesPerPlacement } from "./tick-engine.js";
+import { usesPerPlacement, buffStacks } from "./tick-engine.js";
 
 const TICK_DETAIL = /^([\d.]+) ticks \(every ([\d.]+) s over ([\d.]+) s\)/;
 const ENDS_THE_AREA = /\bwhen the .* ends\b/i;
@@ -59,7 +59,11 @@ function useTiming(hit, speedKey = null) {
   // Faster than one use per frame: k uses per placed action (src/tick-engine.js usesPerPlacement), k × the interval apart.
   const batch = usesPerPlacement(steady), seconds = steady * batch;
   const useSeconds = speedKey ? { baseSeconds: seconds * rate.speedFactor, speed: speedKey } : seconds;
-  return { useSeconds, batch, ...(cooldownSeconds ? { cooldown: { baseSeconds: cooldownSeconds * batch } } : {}), ...batchedFirstUse(rate, steady, batch) };
+  // Max Charges (src/max-charges.js; user decision 2026-12-03): a skill whose wait is its own cooldown opens the fight with all its charges
+  // stored and recovers them one at a time on the engine's recharge timer; a press cadence or an action budget is no cooldown and banks nothing.
+  const ownCooldown = cooldownSeconds && !budget && rate.maxCharges > 1 && batch === 1 && !(rate.rotation?.pressEverySeconds > 0)
+    && Math.abs(cooldownSeconds - (rate.effectiveCooldownSeconds || 0)) <= 1e-9 * Math.max(1, cooldownSeconds);
+  return { useSeconds, batch, ...(cooldownSeconds ? { cooldown: { baseSeconds: cooldownSeconds * batch, ...(ownCooldown ? { maxCharges: rate.maxCharges } : {}) } } : {}), ...batchedFirstUse(rate, steady, batch) };
 }
 
 // The batch lands when its last use would: the first placed use at the first use + (k − 1) intervals.
@@ -194,6 +198,26 @@ export function plainDot(planner, dot) {
  * @returns {{ paths, actions, periodics, dots, layers, assumptions, handsSplit }} handsSplit: Map of a cast skill's action key to its hands split
  *   ({ hands, free, steep }; see the cast branch), read by src/tick-trigger-main.js
  */
+// Entities a cast leaves that a later cast re-activates (Groundshaker: Collapse's lingering Frequent Quake fissures, src/support-hit-count-batch5.js;
+// 2026-12-03): on the loop the dummy starts with none. Each use adds the gate's share of one entity a frame after its hit (the spread: it never
+// counts for its own cast) for the area's life, each its own layer; the re-activated part and its Deterioration read the entities held at the hit
+// against the planner's steady count (the factor held ÷ steady). The hit-event count of the re-activations stays the steady one (provisional).
+export function lingerReactivationLayer(hit, path) {
+  const flagged = hit.components.map((component, index) => component.lingerReactivation ? { component, key: `${component.key}#${index}` } : null).filter(Boolean);
+  const share = hit.rate?.demolisherShare;
+  if (!flagged.length || !(share > 0)) return null;
+  const steady = flagged[0].component.hitsPerUse / share, seconds = flagged[0].component.lingerReactivation.lingerSeconds;
+  const keys = path.parts.filter((part) => flagged.some((item) => item.key === part.key) || part.key === "deterioration:reactivated").map((part) => part.key);
+  if (!(steady > 0) || !(seconds > 0) || !keys.length) return null;
+  const buff = `lingering:${hit.setupKey ?? hit.key}`;
+  const modifier = { source: flagged[0].component.lingerReactivation.source || hit.name, text: `re-activated entities held at the hit ÷ the steady ${Math.round(steady * 1e4) / 1e4}`, layer: "additional", parts: keys, steadyAmount: 0, amount: (world) => (buffStacks(world, buff) / steady - 1) * 100 };
+  return {
+    path: { ...path, modifiers: [...(path.modifiers || []), modifier] },
+    after: [{ kind: "delay", seconds: 0, effects: [{ kind: "buff", buff, seconds, stacks: share, maxStacks: Infinity, layered: true }] }],
+    report: { key: "lingerReactivation", label: `${hit.name}: re-activated entities`, lines: [{ source: modifier.source, text: modifier.text, value: 0 }], events: `each use adds ${Math.round(share * 1e4) / 1e4} entity a frame after its hit for ${Math.round(seconds * 1e4) / 1e4} s; the steady count ${Math.round(steady * 1e4) / 1e4}, none at engagement` }
+  };
+}
+
 export function compilePlainProgram(planner, hits, staticPaths, readings = {}, ailmentProgram = null, layered = new Map(), bus = null) {
   const paths = {}, actions = [], periodics = [], dots = [], layers = [], assumptions = [], handsSplit = new Map();
   const skillDots = (planner.skillDots || []).filter((dot) => plainDot(planner, dot));
@@ -215,8 +239,10 @@ export function compilePlainProgram(planner, hits, staticPaths, readings = {}, a
     let path = live?.path || staticPaths[hit.key];
     const demolisher = kind === "cast" ? demolisherLayer(planner, hit, path, readings.demolisherOpening) : null;
     if (demolisher) { path = demolisher.path; periodics.push(demolisher.periodic); layers.push(demolisher.report); }
+    const lingering = lingerReactivationLayer(hit, path);
+    if (lingering) { path = lingering.path; layers.push(lingering.report); }
     paths[hit.key] = path;
-    const onHit = [...(demolisher?.onHit || []), ...(live?.onHit || [])], onUse = live?.onUse || [], after = live?.after || [];
+    const onHit = [...(demolisher?.onHit || []), ...(live?.onHit || [])], onUse = live?.onUse || [], after = [...(live?.after || []), ...(lingering?.after || [])];
     const strike = { kind: "hit", path: hit.key, ...(onHit.length ? { onHit } : {}) };
     const dotEffects = dotFor(hit.setupKey).filter((dot) => Math.abs(dot.applicationsPerSecond / rate.usesPerSecond - 1) < 1e-9).map(placeDot);
     const base = { key: `${hit.key}:use`, label: `${hit.name} uses`, actor: "player", ...timerField(readings) };
