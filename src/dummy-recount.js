@@ -33,6 +33,14 @@ import { turbulenceSeries, twistedSpacetime } from "./youga-spacetime.js";
 
 export const RECOUNT_STEP_SECONDS = 1 / 30;
 
+/**
+ * The dummy meter's sample interval in frames (user rule 2026-12-04: "The server runs on a 30 frame tick rate (0.033 s). It
+ * calculates DPS every 6 frames, so 0.2 s."). summarizeRecount's "Highest DPS in 5s" is the best rolling 5 s window ending every
+ * 6 frames from the recount start. Kept apart from src/dummy-target.js DAMAGE_LIMIT_FRAMES (config_c 626, the per-target damage
+ * limit's window, which opens at each attacker's first damage record): the same 6, but a different mechanism.
+ */
+export const METER_SAMPLE_FRAMES = 6;
+
 const EPS = 1e-9;
 
 /**
@@ -709,12 +717,14 @@ export function excludedSteadyDps(recount, excluded = [], { parts } = {}) {
 /**
  * The recount's fields for a span (seconds from the recount start).
  * - averageDps: "Average DPS in a span of time".
- * - highest5sDps: "Highest DPS in 5s", rolling windows ending every `sampleSeconds`;
- *   highest5sDpsContinuous checks a window ending at every bin.
+ * - highest5sDps: "Highest DPS in 5s", rolling windows ending every `sampleSeconds` (default METER_SAMPLE_FRAMES frames, 0.2 s at
+ *   30 Hz: the meter recomputes every 6 frames, user rule 2026-12-04; was 1 s), the ends counted from the recount start (bin
+ *   `startBin` + window + k × sample bins; the 5 s window is 150 frames, a multiple of 6, so every end is a multiple of 6 frames
+ *   from the start); highest5sDpsContinuous checks a window ending at every bin.
  * - last5sDps: "Average DPS in 5s". Settled in-game (user, 2026-10-09): the field updates continuously
  *   and always covers the last 5 s. first5sDps and meanRolling5sDps are diagnostics only.
  */
-export function summarizeRecount(timeline, { span, windowSeconds = 5, sampleSeconds = 1, start } = {}) {
+export function summarizeRecount(timeline, { span, windowSeconds = 5, sampleSeconds = METER_SAMPLE_FRAMES * RECOUNT_STEP_SECONDS, start } = {}) {
   const step = timeline.stepSeconds;
   const recountStart = start ?? timeline.options?.recountStart ?? DEFAULT_RECOUNT_OPTIONS.recountStart;
   if (!OPTION_VALUES.recountStart.includes(recountStart)) throw new RangeError(`recount start must be one of ${OPTION_VALUES.recountStart.join(", ")}`);

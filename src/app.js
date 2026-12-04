@@ -1898,7 +1898,7 @@ function renderPrismCrafter(){
   $("[data-confirm-prism-craft]").disabled=!draft.base;
   $("[data-confirm-prism-craft]").textContent=prismEditingId?"Save Changes":"Craft";
 }
-function selectPrismRow(key){ if(prismCraftRow!==key){ prismCraftRow=key; prismCraftQuery=""; renderPrismCrafter(); } $(`#prism-crafter-form [data-prism-row="${key}"]`)?.focus({preventScroll:true}); }
+function selectPrismRow(key){ if(prismCraftRow!==key){ prismCraftRow=key; prismCraftQuery=""; renderPrismCrafter(); } focusPanelSearch($("#prism-crafter-form"))||$(`#prism-crafter-form [data-prism-row="${key}"]`)?.focus({preventScroll:true}); }
 function togglePrismPanelOption(index){
   const rows=prismCraftRows(), value=prismPanelEntries[Number(index)]?.value; if(value==null)return;
   const step=slatePanelToggle({rows,selectedKey:prismCraftRow,value}); if(!step)return;
@@ -1906,13 +1906,13 @@ function togglePrismPanelOption(index){
   const before=prismCraftRow; prismCraftRow=step.nextSelected; if(prismCraftRow!==before)prismCraftQuery="";
   renderPrismCrafter();
   const again=[...document.querySelectorAll("#prism-crafter-form [data-prism-panel-option]")].find((element)=>prismPanelEntries[Number(element.dataset.prismPanelOption)]?.value===value);
-  (again||$(`#prism-crafter-form [data-prism-row="${prismCraftRow}"]`))?.focus({preventScroll:true});
+  focusPanelSearch($("#prism-crafter-form"))||(again||$(`#prism-crafter-form [data-prism-row="${prismCraftRow}"]`))?.focus({preventScroll:true});
 }
 function clearPrismRow(key){ const row=prismCraftRows().find((entry)=>entry.key===key); if(!row?.filled||row.removable===false)return; prismDraft[`${key}Affix`]=""; prismCraftRow=key; renderPrismCrafter(); $(`#prism-crafter-form [data-prism-row="${key}"]`)?.focus({preventScroll:true}); }
 function choosePrismBase(base){
   if(prismDraft.type==="inverse"){ if(prismEditingId)return; prismDraft=newPrismDraft("ethereal"); }
   if(prismDraft.base===base)return;
-  setPrismDraftBase(base); prismCraftRow=null; prismCraftQuery=""; renderPrismCrafter();
+  setPrismDraftBase(base); prismCraftRow=null; prismCraftQuery=""; renderPrismCrafter(); focusPanelSearch($("#prism-crafter-form"));
 }
 // A Mod Value typed on the card: the old number input's write (rounded, clamped to the range), the panel's slider and number following.
 function setPrismCardRoll(input,commit=false){
@@ -1951,7 +1951,7 @@ function openPrismCrafter(item=null){
   if($("#prism-inventory-dialog").open)$("#prism-inventory-dialog").close();
   prismEditingId=item?.id||null; prismCraftRow=null; prismCraftQuery=""; prismPanelTabFor=null;
   prismDraft=item?{...item,...(item.inverseRolls?{inverseRolls:{...item.inverseRolls}}:{})}:{type:"ethereal",base:"",radiusAffix:"",rareAffix:"",legendaryAffix:""};
-  renderPrismCrafter();$("#prism-crafter-dialog").showModal();
+  renderPrismCrafter();$("#prism-crafter-dialog").showModal();focusPanelSearch($("#prism-crafter-form"));
 }
 function clearInverseReflectedRanks(panel,item,coordinate){
   for(const target of inverseImageReflectionMap(professionTreeLayoutsAllSs13[panel]?.nodes||[],item,coordinate).keys())talentRanks.set(`${panel}:${target}`,0);
@@ -2410,6 +2410,7 @@ function startHeroMemoryCraft(memory=null){
   memoryDraft.traitLevelBonus=traitLevelBonusForEnhancement(memoryDraft.enhancementLevel);
   memoryDraft.fixedTiers||=[1,1];memoryDraft.randomTiers||=[0,0];memoryDraft.fixedRolls||=[null,null];memoryDraft.randomRolls||=[null,null];
   renderHeroMemoryCraft();
+  focusPanelSearch($("#hero-memory-content"));
 }
 function memoryRollRange(effect){const match=effect.match(/\((-?\d+)[–-](-?\d+)\)/);return match?{min:Number(match[1]),max:Number(match[2])}:null;}
 function rolledMemoryAffix(effect,roll){const range=memoryRollRange(effect);return range&&Number.isFinite(roll)?rolledMemoryAffixText(effect,roll):effect;}
@@ -2616,7 +2617,7 @@ function toggleMemoryPanelOption(value){
   setMemoryRowValue(step.key,step.action==="add"?value:"");
   memoryCraftRow=step.nextSelected; if(step.nextSelected!==row.key)memoryPanelQuery="";
   renderHeroMemoryCraft();
-  const again=[...document.querySelectorAll("#hero-memory-content [data-memory-panel-option]")].find((element)=>element.dataset.memoryPanelOption===value); (again||$(`#hero-memory-content [data-memory-row="${memoryCraftRow}"]`))?.focus({preventScroll:true});
+  const again=[...document.querySelectorAll("#hero-memory-content [data-memory-panel-option]")].find((element)=>element.dataset.memoryPanelOption===value); focusPanelSearch($("#hero-memory-content"))||(again||$(`#hero-memory-content [data-memory-row="${memoryCraftRow}"]`))?.focus({preventScroll:true});
 }
 // A typed value on the card: a ranged line's roll (the tier holding it, src/craft-item-card.js chooseTierAndValue), or a tier's own number.
 function commitMemoryCardValue(input){
@@ -2967,6 +2968,15 @@ function aemberEditorHtml(item){ const lines=aemberEditingTexts(), pool=aemberPo
 function craftAemberItem(selected=legendaryGearSs13[selectedLegendaryIndex]){ if(!selected)return null; if(craftAemberTargetId&&selected.id===craftAemberTargetId)return {...selected,rarity:"legendary",aemberSource:AEMBER_SOURCE}; return selected.id===FIRST_AEMBER_ID?{...selected,rarity:"legendary"}:null; }
 // Craft Legendary opens (and Change returns) with the cursor in the legendary search (user request 2026-11-18).
 function focusLegendarySearch(){ $("#equipment-crafter-body [data-legendary-search]")?.focus(); }
+// The crafter side panel's search field takes the cursor (user request 2026-12-04, "so they can start typing right away") when a crafter
+// opens, a card row is selected, a panel tab is switched and a tick moves the selection: gear (Rare / Vorax / Legendary / graft),
+// memory, slate and prism. Never on a value box, Tab or a slider (those paths do not call it). A hidden or list-less panel (a Mod Value
+// row) has none: false, so the caller keeps its own focus. Text already there is selected, so typing replaces it; no scroll.
+function focusPanelSearch(root){
+  const input=[...(root?.querySelectorAll?.("[data-affix-panel-search]")||[])].find((element)=>!element.disabled&&!element.closest('[hidden],[data-no-list="true"]')&&element.getClientRects().length>0);
+  if(!input)return false;
+  input.focus({preventScroll:true}); if(input.value)input.select(); return true;
+}
 function craftLegendaryEnergy(slot){ return equipmentEnergyAllowed(slot)?Number($("#equipment-crafter-body [data-legendary-energy]")?.value)||0:0; }
 // The Craft Legendary dialog's item (preview and Add to Inventory): First Aember's Aember lines take the Corrosion Implicit's place;
 // a transformed glove is built by craftTransformedAember (its own base and base defence, First Aember's level).
@@ -3298,7 +3308,7 @@ function toggleAffixPanelFamily(body,id){
   const summary=family.members&&step.action==="add"?familyPanelSummary(family,body.querySelector("[data-craft-level]")?.value,{mode:equipmentCraftMode}):null;
   const select=body.querySelector(`[data-craft-affix-family="${step.slot}"]`), value=step.action==="add"?(summary?.familyId||family.id):""; if(select&&select.value!==value){ select.value=value; select.dispatchEvent(new Event("input",{bubbles:true})); select.dispatchEvent(new Event("change",{bubbles:true})); }
   const tierSelect=summary?.tier&&body.querySelector(`[data-craft-affix-tier="${step.slot}"]`); if(tierSelect&&tierSelect.value!==summary.tier&&[...tierSelect.options].some((option)=>option.value===summary.tier)){ tierSelect.value=summary.tier; tierSelect.dispatchEvent(new Event("input",{bubbles:true})); }
-  openCardPicker=setCardPicker(body,`affix-${step.nextSelected}`); body.querySelector(`[data-affix-panel-family="${CSS.escape(id)}"]`)?.focus({preventScroll:true});
+  openCardPicker=setCardPicker(body,`affix-${step.nextSelected}`); focusPanelSearch(body)||body.querySelector(`[data-affix-panel-family="${CSS.escape(id)}"]`)?.focus({preventScroll:true});
 }
 // The option rows (Base Affix 1 / 2): the slot's select options, one row each; a tick sets the group's selects as a pick in the
 // select would (src/craft-affix-panel.js optionPanelToggle).
@@ -3336,7 +3346,7 @@ function toggleOptionPanel(body,optionIndex){
   const group=optionPanelGroup(body,openCardPicker); if(!group)return; const option=optionPanelOptions(group)[Number(optionIndex)]; if(!option)return;
   const step=optionPanelToggle({values:optionPanelValues(group),selected:group.selected,value:option.value}), select=group.selects[step.slot]; if(!select)return;
   const value=step.action==="add"?option.value:cardRowNoneValue(select); if(value!=null&&select.value!==value){ select.value=value; select.dispatchEvent(new Event("input",{bubbles:true})); select.dispatchEvent(new Event("change",{bubbles:true})); }
-  openCardPicker=setCardPicker(body,group.keyOf(step.nextSelected)); body.querySelector(`[data-affix-panel-option="${Number(optionIndex)}"]`)?.focus({preventScroll:true});
+  openCardPicker=setCardPicker(body,group.keyOf(step.nextSelected)); focusPanelSearch(body)||body.querySelector(`[data-affix-panel-option="${Number(optionIndex)}"]`)?.focus({preventScroll:true});
 }
 // The Rare crafter's Item level is a select (user request 2026-12-03; src/craft-affix-panel.js itemLevelOptions): its value is the level
 // every reader takes (tier eligibility, the Ultimate tab, Energy, the Priceless look, the craft cost), so a saved 90 reads 90.
@@ -3403,7 +3413,7 @@ function applyLegendaryChoice(body,choice){
     else if(group==="placeholder"){ const select=row.querySelector("[data-legendary-placeholder]"); fire(select,select?.value===value?"":value); }
     else if(group==="tier")fire(row.querySelector("[data-legendary-tier]"),value);
     else if(group==="ring")fire(row.querySelector("[data-legendary-ring-option]"),value); }
-  openCardPicker=setCardPicker(body,openCardPicker); body.querySelector(`[data-affix-panel-choice="${CSS.escape(String(choice))}"]`)?.focus({preventScroll:true});
+  openCardPicker=setCardPicker(body,openCardPicker); focusPanelSearch(body)||body.querySelector(`[data-affix-panel-choice="${CSS.escape(String(choice))}"]`)?.focus({preventScroll:true});
 }
 function renderEquipmentCrafter(){
   const body=$("#equipment-crafter-body"); $("#equipment-crafter-title").textContent=t(equipmentCraftMode==="legendary"?"Craft Legendary":equipmentCraftMode==="vorax"?"Craft Vorax Item":"Craft Rare Item");
@@ -3748,6 +3758,7 @@ function renderSlateCrafter(){
   [...body.querySelectorAll("[data-legendary-affix]")].forEach((select,index)=>setSlateAffixPool(select,optionPool.filter((affix)=>(legendaryTalentSlotTypes[legendaryName]||[])[index].includes(affix.name)),selectedSlateGod,true));
   if(!legendary)[...body.querySelectorAll(".slate-affix-row select:not([data-banishment-effect])")].forEach((select,index)=>setSlateAffixPool(select,nether?(index<2?netherKingBasePool:netherKingBrandPool):affixPool,selectedSlateGod));
   updateSlateCraftPreview();
+  focusPanelSearch(body);
 }
 // A pool select's values as a Set, kept per pool (the rows' `accepts`).
 const slatePoolValueSets=new WeakMap();
@@ -3874,7 +3885,7 @@ function toggleSlatePanelOption(index){
   slateCraftRow=step.nextSelected; if(slateCraftRow!==slateCraftPanelRow)slateCraftQuery="";
   writeSlateRowValue(target,step.action==="add"?value:"");
   const again=[...document.querySelectorAll("#slate-crafter-body [data-slate-panel-option]")].find((element)=>slatePanelEntries[Number(element.dataset.slatePanelOption)]?.value===value);
-  (again||$(`#slate-crafter-body [data-slate-row="${slateCraftRow}"]`))?.focus({preventScroll:true});
+  focusPanelSearch($("#slate-crafter-body"))||(again||$(`#slate-crafter-body [data-slate-row="${slateCraftRow}"]`))?.focus({preventScroll:true});
 }
 function clearSlateRow(key){ const row=slateCraftRows().find((entry)=>entry.key===key); if(!row?.filled||row.removable===false)return; slateCraftRow=key; writeSlateRowValue(row,""); $(`#slate-crafter-body [data-slate-row="${key}"]`)?.focus({preventScroll:true}); }
 $("#slate-crafter-body")?.addEventListener("contextmenu",(event)=>{ const key=event.target.closest?.("[data-slate-card] [data-card-row]")?.dataset.cardRow; if(!key)return; const row=slateCraftRows().find((entry)=>entry.key===key); if(!row?.filled||row.removable===false)return; event.preventDefault(); clearSlateRow(key); });
@@ -4228,7 +4239,7 @@ function openCatalogSelector(kind, row, supportSlot = null) {
       selectorSpecialConfig = { ...defaultConfigurableSupportConfig(installed.name, installed.effects), ...(normalizeProgressionSupportConfig(installed.name, installed.specialConfig) || {}) };
     }
   }
-  $("#skill-selector-search").value = ""; renderSkillSelector(); $("#skill-selector").showModal(); $("#skill-selector-search").focus();
+  $("#skill-selector-search").value = ""; renderSkillSelector(); $("#skill-selector").showModal(); if (!(supportCrafterFor && focusPanelSearch($("#skill-selector-detail")))) $("#skill-selector-search").focus();
 }
 function selectorTargetSetup() { const board=selectorBoardSetups(selectorKind==="support"); return (selectorTargetSetupName&&board.find((setup)=>setupStateKey(setup)===selectorTargetSetupName))||board[selectorTargetRow]||null; }
 function selectorTargetSupport() {
@@ -5666,7 +5677,7 @@ document.addEventListener("click", (event) => {
   const prismBaseTile=event.target.closest("#prism-crafter-form [data-prism-base-tile]");
   if(prismBaseTile&&prismDraft){choosePrismBase(prismBaseTile.dataset.prismBaseTile);return;}
   const prismPanelTabButton=event.target.closest("#prism-crafter-form [data-prism-panel-tab]");
-  if(prismPanelTabButton&&prismDraft){prismPanelTab=prismPanelTabButton.dataset.prismPanelTab;renderPrismCrafter();$(`#prism-crafter-form [data-prism-panel-tab="${prismPanelTab}"]`)?.focus({preventScroll:true});return;}
+  if(prismPanelTabButton&&prismDraft){prismPanelTab=prismPanelTabButton.dataset.prismPanelTab;renderPrismCrafter();focusPanelSearch($("#prism-crafter-form"))||$(`#prism-crafter-form [data-prism-panel-tab="${prismPanelTab}"]`)?.focus({preventScroll:true});return;}
   const prismRowButton=event.target.closest("#prism-crafter-form [data-prism-row]");
   if(prismRowButton&&prismDraft){selectPrismRow(prismRowButton.dataset.prismRow);return;}
   const prismOption=event.target.closest("#prism-crafter-form [data-prism-panel-option]");
@@ -5748,9 +5759,9 @@ document.addEventListener("click", (event) => {
   if(event.target.closest("[data-craft-hero-memory]")){ startHeroMemoryCraft(); return; }
   if(event.target.closest("[data-back-hero-memory]")){ memoryDraft=null; editingMemoryId=null; renderHeroMemoryInventory(); return; }
   const memoryRowButton=event.target.closest("#hero-memory-content [data-memory-row]");
-  if(memoryRowButton&&memoryDraft){ if(memoryCraftRow!==memoryRowButton.dataset.memoryRow){ memoryCraftRow=memoryRowButton.dataset.memoryRow; memoryPanelQuery=""; renderHeroMemoryCraft(); } $(`#hero-memory-content [data-memory-row="${memoryCraftRow}"]`)?.focus({preventScroll:true}); return; }
+  if(memoryRowButton&&memoryDraft){ if(memoryCraftRow!==memoryRowButton.dataset.memoryRow){ memoryCraftRow=memoryRowButton.dataset.memoryRow; memoryPanelQuery=""; renderHeroMemoryCraft(); } focusPanelSearch($("#hero-memory-content"))||$(`#hero-memory-content [data-memory-row="${memoryCraftRow}"]`)?.focus({preventScroll:true}); return; }
   const memoryTab=event.target.closest("#hero-memory-content [data-memory-panel-tab]");
-  if(memoryTab&&memoryDraft){ memoryRevivedTab=memoryTab.dataset.memoryPanelTab; renderHeroMemoryCraft(); $(`#hero-memory-content [data-memory-panel-tab="${memoryRevivedTab}"]`)?.focus({preventScroll:true}); return; }
+  if(memoryTab&&memoryDraft){ memoryRevivedTab=memoryTab.dataset.memoryPanelTab; renderHeroMemoryCraft(); focusPanelSearch($("#hero-memory-content"))||$(`#hero-memory-content [data-memory-panel-tab="${memoryRevivedTab}"]`)?.focus({preventScroll:true}); return; }
   const memoryOption=event.target.closest("#hero-memory-content [data-memory-panel-option]");
   if(memoryOption&&memoryDraft){ toggleMemoryPanelOption(memoryOption.dataset.memoryPanelOption); return; }
   const memoryRowClear=event.target.closest("#hero-memory-content [data-memory-row-clear]");
@@ -5842,7 +5853,7 @@ document.addEventListener("click", (event) => {
     } else renderEquipment();
   }
   const openEquipmentCraft=event.target.closest("[data-open-equipment-craft]");
-  if(openEquipmentCraft){ editingCraftItemId=null; equipmentCraftMode=openEquipmentCraft.dataset.openEquipmentCraft; selectedVoraxBaseName=""; selectedLegendaryIndex=-1; selectedLegendaryBase=""; selectedLegendaryBeltBlendId=""; selectedLegendaryTowerSequenceId=""; selectedCorrosionIndex=-1; selectedLegendaryCorrodedModifiers=new Set(); selectedLegendaryPlaceholderChoices=new Map(); selectedLegendaryTierChoices=new Map(); selectedFolkloreRingOption="left"; craftAemberTargetId=""; editingAemberLines=[]; equipmentSearch=""; openCardPicker=null; renderEquipmentCrafter(); $("#equipment-crafter").showModal(); focusLegendarySearch(); }
+  if(openEquipmentCraft){ editingCraftItemId=null; equipmentCraftMode=openEquipmentCraft.dataset.openEquipmentCraft; selectedVoraxBaseName=""; selectedLegendaryIndex=-1; selectedLegendaryBase=""; selectedLegendaryBeltBlendId=""; selectedLegendaryTowerSequenceId=""; selectedCorrosionIndex=-1; selectedLegendaryCorrodedModifiers=new Set(); selectedLegendaryPlaceholderChoices=new Map(); selectedLegendaryTierChoices=new Map(); selectedFolkloreRingOption="left"; craftAemberTargetId=""; editingAemberLines=[]; equipmentSearch=""; openCardPicker=null; renderEquipmentCrafter(); $("#equipment-crafter").showModal(); focusLegendarySearch(); if(!$("#equipment-crafter-body [data-legendary-search]"))focusPanelSearch($("#equipment-crafter-body")); }
   const voraxBaseChoice=event.target.closest("[data-select-vorax-base]");
   if(voraxBaseChoice){ selectedVoraxBaseName=voraxBaseChoice.dataset.selectVoraxBase; openCardPicker=null; renderEquipmentCrafter(); }
   if(event.target.closest("[data-change-vorax-base]")){ selectedVoraxBaseName=""; openCardPicker=null; renderEquipmentCrafter(); }
@@ -5929,7 +5940,7 @@ document.addEventListener("click", (event) => {
   if(event.target.closest("#slate-crafter-body .slate-strip-tile.active"))return;
   if(slateTemplate){ selectedLegendarySlateName=slateTemplate.dataset.slateTemplate; if(["Sparks of Moth Fire","Residence of Stars","When Sparks Set the Prairie Ablaze","Space Rift","Fallen Starlight","A Corner of Divinity","Pedigree of Gods"].includes(selectedLegendarySlateName))renderSlateCrafter(); else { document.querySelectorAll("[data-slate-template]").forEach((button)=>button.classList.toggle("active",button===slateTemplate)); const preview=$(".slate-empty-preview"); if(preview){ const image=slateTemplate.querySelector("img"); preview.className="slate-craft-card"; preview.innerHTML=`${image?.outerHTML||""}<strong>${gameName("slate",selectedLegendarySlateName)}</strong><small>${t("DIVINITY SLATE")} · ${t("LEGENDARY")}</small>`; } } }
   const slateRowButton=event.target.closest("#slate-crafter-body [data-slate-row]");
-  if(slateRowButton){ if(slateCraftRow!==slateRowButton.dataset.slateRow){ slateCraftRow=slateRowButton.dataset.slateRow; slateCraftQuery=""; updateSlateCraftPreview(); } $(`#slate-crafter-body [data-slate-row="${slateCraftRow}"]`)?.focus({preventScroll:true}); return; }
+  if(slateRowButton){ if(slateCraftRow!==slateRowButton.dataset.slateRow){ slateCraftRow=slateRowButton.dataset.slateRow; slateCraftQuery=""; updateSlateCraftPreview(); } focusPanelSearch($("#slate-crafter-body"))||$(`#slate-crafter-body [data-slate-row="${slateCraftRow}"]`)?.focus({preventScroll:true}); return; }
   const slateOption=event.target.closest("#slate-crafter-body [data-slate-panel-option]");
   if(slateOption){ toggleSlatePanelOption(slateOption.dataset.slatePanelOption); return; }
   const slateRowClear=event.target.closest("#slate-crafter-body [data-slate-row-clear]");
@@ -6034,12 +6045,12 @@ document.addEventListener("click", (event) => {
     $("#skill-selector").close(); selectedSkillIndex=0; persistPlannerState(); renderCandidateViews(); showToast("Slot cleared");
   }
   const selectorChoice = event.target.closest("[data-selector-choice]");
-  if (selectorChoice) { selectorChoiceIndex = Number(selectorChoice.dataset.selectorChoice); const choice=selectorEntries()[selectorChoiceIndex]; const current=selectorTargetSupport(); selectorLevel = current?.name===choice?.name ? current.level : choice?.level || 20; const targetSetup=selectorTargetSetup(), saved=selectorKind==="hero-support" ? (current?.name===choice?.name?plannerState.hero.heroTraitSupportConfigs?.[activeHeroTraitSupportId]:null) : targetSetup ? plannerState.skills.specialSupportConfigs[supportStateKey(setupStateKey(targetSetup),choice?.name)] : null; selectorSpecialConfig = { ...defaultConfigurableSupportConfig(choice?.name, current?.name===choice?.name?current.effects:choice?.effects), ...(saved || {}) }; if (selectorKind === "skill") selectorModuleAffixes = savedSelectorModuleAffixes(targetSetup, choice?.name); renderSkillSelector(); }
+  if (selectorChoice) { selectorChoiceIndex = Number(selectorChoice.dataset.selectorChoice); const choice=selectorEntries()[selectorChoiceIndex]; const current=selectorTargetSupport(); selectorLevel = current?.name===choice?.name ? current.level : choice?.level || 20; const targetSetup=selectorTargetSetup(), saved=selectorKind==="hero-support" ? (current?.name===choice?.name?plannerState.hero.heroTraitSupportConfigs?.[activeHeroTraitSupportId]:null) : targetSetup ? plannerState.skills.specialSupportConfigs[supportStateKey(setupStateKey(targetSetup),choice?.name)] : null; selectorSpecialConfig = { ...defaultConfigurableSupportConfig(choice?.name, current?.name===choice?.name?current.effects:choice?.effects), ...(saved || {}) }; if (selectorKind === "skill") selectorModuleAffixes = savedSelectorModuleAffixes(targetSetup, choice?.name); renderSkillSelector(); focusPanelSearch($("#skill-selector-detail")); }
   // The support crafter (supportCrafterHtml): a card row selects it; a panel option sets the selected row (src/support-crafter.js).
   const supportRowButton = event.target.closest("#skill-selector-detail [data-support-row]");
-  if (supportRowButton) { if (supportCrafterRow !== supportRowButton.dataset.supportRow) supportCrafterQuery = ""; supportCrafterRow = supportRowButton.dataset.supportRow; renderSkillSelector(); $(`#skill-selector-detail [data-support-row="${supportCrafterRow}"]`)?.focus({ preventScroll: true }); return; }
+  if (supportRowButton) { if (supportCrafterRow !== supportRowButton.dataset.supportRow) supportCrafterQuery = ""; supportCrafterRow = supportRowButton.dataset.supportRow; renderSkillSelector(); if (!focusPanelSearch($("#skill-selector-detail"))) $(`#skill-selector-detail [data-support-row="${supportCrafterRow}"]`)?.focus({ preventScroll: true }); return; }
   const supportOption = event.target.closest("#skill-selector-detail [data-support-option]");
-  if (supportOption) { const name=selectorEntries()[selectorChoiceIndex]?.name, id=supportOption.dataset.supportOption, row=supportCrafterRows(name,selectorSpecialConfig).find((item)=>item.key===supportCrafterRow); if(row){ selectorSpecialConfig=applySupportOption(name,selectorSpecialConfig,row,id); renderSkillSelector(); $(`#skill-selector-detail [data-support-option="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }); } return; }
+  if (supportOption) { const name=selectorEntries()[selectorChoiceIndex]?.name, id=supportOption.dataset.supportOption, row=supportCrafterRows(name,selectorSpecialConfig).find((item)=>item.key===supportCrafterRow); if(row){ selectorSpecialConfig=applySupportOption(name,selectorSpecialConfig,row,id); renderSkillSelector(); if (!focusPanelSearch($("#skill-selector-detail"))) $(`#skill-selector-detail [data-support-option="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }); } return; }
   const specialTierButton = event.target.closest("[data-special-tier]");
   if (specialTierButton) { const tier=Number(specialTierButton.dataset.specialTier); const name=selectorEntries()[selectorChoiceIndex]?.name, tierData=configurableSupportTierData(name)?.find((entry)=>entry.tier===tier); if(tierData){ selectorSpecialConfig=specialSetTier(name,selectorSpecialConfig,tier); renderSkillSelector(); } }
   const progressionTierButton = event.target.closest("[data-progression-tier]");
@@ -7451,9 +7462,9 @@ document.addEventListener("click",(event)=>{
   const panelGraft=event.target.closest("[data-panel-vorax-legendary]");
   if(panelGraft){ body.querySelector(`[data-toggle-vorax-legendary="${panelGraft.dataset.panelVoraxLegendary}"]`)?.click(); body.querySelector("[data-panel-vorax-legendary]")?.focus({preventScroll:true}); return; }
   const categoryTab=event.target.closest("[data-affix-panel-category-tab]");
-  if(categoryTab){ panelCategory=categoryTab.dataset.affixPanelCategoryTab; renderAffixPanel(body); body.querySelector(`[data-affix-panel-category-tab="${CSS.escape(panelCategory)}"]`)?.focus({preventScroll:true}); return; }
+  if(categoryTab){ panelCategory=categoryTab.dataset.affixPanelCategoryTab; renderAffixPanel(body); focusPanelSearch(body)||body.querySelector(`[data-affix-panel-category-tab="${CSS.escape(panelCategory)}"]`)?.focus({preventScroll:true}); return; }
   const panelTab=event.target.closest("[data-affix-panel-tab]");
-  if(panelTab){ affixPanelLibrary=panelTab.dataset.affixPanelTab; renderAffixPanel(body); body.querySelector(`[data-affix-panel-tab="${CSS.escape(affixPanelLibrary)}"]`)?.focus({preventScroll:true}); return; }
+  if(panelTab){ affixPanelLibrary=panelTab.dataset.affixPanelTab; renderAffixPanel(body); focusPanelSearch(body)||body.querySelector(`[data-affix-panel-tab="${CSS.escape(affixPanelLibrary)}"]`)?.focus({preventScroll:true}); return; }
   const panelFamily=event.target.closest("[data-affix-panel-family]");
   if(panelFamily){ if(!panelFamily.disabled)toggleAffixPanelFamily(body,panelFamily.dataset.affixPanelFamily); return; }
   const panelChoice=event.target.closest("[data-affix-panel-choice]");
@@ -7466,8 +7477,8 @@ document.addEventListener("click",(event)=>{
   const panelOption=event.target.closest("[data-affix-panel-option]");
   if(panelOption){ toggleOptionPanel(body,panelOption.dataset.affixPanelOption); return; }
   const toggle=event.target.closest("[data-card-row-toggle]");
-  if(toggle&&isRareAffixKey(toggle.dataset.cardRowToggle)){ selectAffixSlot(body,Number(toggle.dataset.cardRowToggle.slice(6))); return; }
-  if(toggle&&isRarePanelKey(toggle.dataset.cardRowToggle)){ openCardPicker=setCardPicker(body,toggle.dataset.cardRowToggle); return; }
+  if(toggle&&isRareAffixKey(toggle.dataset.cardRowToggle)){ selectAffixSlot(body,Number(toggle.dataset.cardRowToggle.slice(6))); focusPanelSearch(body); return; }
+  if(toggle&&isRarePanelKey(toggle.dataset.cardRowToggle)){ openCardPicker=setCardPicker(body,toggle.dataset.cardRowToggle); focusPanelSearch(body); return; }
   if(toggle){ const key=toggle.dataset.cardRowToggle; openCardPicker=setCardPicker(body,openCardPicker===key?null:key); if(openCardPicker===key&&toggle.closest("[data-card-row]")?.dataset.cardEmpty==="true"){ const select=body.querySelector(`[data-card-picker="${key}"] select`); if(select)setTimeout(()=>{ if(select.isConnected&&!select.closest("[hidden]"))openSearchableSelect(select); },0); } return; }
   const clear=event.target.closest("[data-card-clear]");
   if(clear){ const key=clear.dataset.cardClear, select=body.querySelector(`[data-card-picker="${key}"] select`), none=select&&cardRowNoneValue(select); if(select&&none!=null&&select.value!==none){ select.value=none; select.dispatchEvent(new Event("input",{bubbles:true})); select.dispatchEvent(new Event("change",{bubbles:true})); } if(isRarePanelKey(key)){ openCardPicker=setCardPicker(body,key); return; } openCardPicker=setCardPicker($("#equipment-crafter-body"),null); $(`#equipment-crafter-body [data-card-row-toggle="${key}"]`)?.focus({preventScroll:true}); return; }
