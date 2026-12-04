@@ -1,0 +1,87 @@
+/* The skill selector's support crafter (user request 2026-12-04; src/support-crafter.js, supportCrafterHtml in src/app.js): a tiered
+   support's support card on the left (one row per affix line: tier chip, line, typed values) and the selected row's options panel on
+   the right, in the gear and memory crafters' look (src/styles.css, the #equipment-crafter-body / #hero-memory-content blocks). The
+   dialog widens while it shows; a narrow detail pane stacks the panel under the card. */
+#skill-selector:has(#skill-selector-detail .support-crafter){width:min(1240px,calc(96vw / var(--page-zoom)));height:min(780px,calc(92vh / var(--page-zoom)))}
+#skill-selector:has(#skill-selector-detail .support-crafter) .skill-selector-body{grid-template-columns:minmax(240px,.5fr) minmax(0,1.5fr)}
+@media(max-width:700px){#skill-selector:has(#skill-selector-detail .support-crafter) .skill-selector-body{grid-template-columns:1fr}}
+
+#skill-selector-detail .support-crafter{container-type:inline-size;margin:0 0 14px}
+#skill-selector-detail .support-crafter-stage{display:grid;grid-template-columns:minmax(0,400px) minmax(290px,360px);justify-content:center;gap:16px;align-items:start}
+@container (max-width:620px){#skill-selector-detail .support-crafter-stage{grid-template-columns:minmax(0,1fr)}#skill-selector-detail .support-crafter-stage>.selector-preview{max-width:400px;justify-self:center}}
+
+/* The preview card beside the panel (user follow-up 2026-12-04): its own look; its affix lines are the selectable rows. */
+body.unified-planner #skill-selector-detail .support-crafter-stage>.selector-preview{width:100%;max-width:none;margin:0}
+#skill-selector-detail .support-crafter-preview .selector-effect-list{max-height:none}
+#skill-selector-detail .support-crafter-setall{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;margin:0 2px 10px;color:#f9ca65;font-size:.64rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+#skill-selector-detail .support-crafter-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;border:1px solid transparent;border-radius:3px;transition:background .12s,border-color .12s}
+#skill-selector-detail .support-crafter-row:hover{border-color:rgba(120,96,68,.55);background:rgba(249,202,101,.08)}
+#skill-selector-detail .support-crafter-row.open{border-color:#f9ca65;background:rgba(249,202,101,.14);box-shadow:0 0 0 1px rgba(255,241,189,.28),0 0 10px rgba(249,202,101,.18)}
+#skill-selector-detail .support-crafter-row-button{display:block;width:100%;min-width:0;margin:0;padding:5px 7px;border:0;border-radius:3px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+#skill-selector-detail .support-crafter-row-button:focus-visible{outline:2px solid #f9ca65;outline-offset:1px}
+#skill-selector-detail .support-crafter-row-summary{display:block;font-size:.76rem;line-height:1.42}
+#skill-selector-detail .support-crafter-row-summary>.affix-tier-badge{margin:0 6px 0 0;vertical-align:1px}
+#skill-selector-detail .support-crafter-row-summary>.support-crafter-chip-space{display:none}
+#skill-selector-detail .support-crafter-row-text{min-width:0;color:#eef1f5;white-space:pre-line;overflow-wrap:anywhere}
+#skill-selector-detail .support-crafter-empty{min-width:0;color:#8e9aa8;font-style:italic}
+#skill-selector-detail .support-crafter-empty span{opacity:.75}
+/* Typed values: green text at rest (no box), an underline on hover, a quiet frame while focused; no spinner. */
+#skill-selector-detail .support-crafter-values{display:flex;align-items:baseline;gap:2px;padding:5px 7px 0 0;font-size:.78rem;line-height:1.4}
+#skill-selector-detail .support-crafter-values:empty{display:none}
+#skill-selector-detail .support-crafter-value-separator{color:#9fec65;font-weight:700}
+#skill-selector-detail .support-crafter-value{width:6ch;min-width:0;height:auto;margin:0;padding:0 2px;border:0;border-bottom:1px solid transparent;border-radius:2px;background:transparent;box-shadow:none;color:#9fec65;font:inherit;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.4;text-align:right;appearance:textfield;-moz-appearance:textfield;cursor:text}
+#skill-selector-detail .support-crafter-value::-webkit-inner-spin-button,
+#skill-selector-detail .support-crafter-value::-webkit-outer-spin-button{margin:0;-webkit-appearance:none}
+#skill-selector-detail .support-crafter-value:hover{border-bottom-color:rgba(159,236,101,.55)}
+#skill-selector-detail .support-crafter-value:focus{outline:1px solid rgba(159,236,101,.7);outline-offset:1px;border-bottom-color:transparent;background:rgba(0,0,0,.28)}
+#skill-selector-detail .support-crafter-stars{margin:0 2px 10px;padding:0 0 9px;border-bottom:1px solid rgba(120,96,68,.65)}
+
+/* Tier chips (the gear tooltips' colours, src/styles.css .affix-tier-badge): pressed in full, the others dimmed. */
+#skill-selector-detail .support-crafter .craft-tier-chips{display:flex;flex-wrap:wrap;gap:5px}
+#skill-selector-detail .support-crafter-chip{min-width:32px;height:22px;margin:0;padding:0 6px;font:inherit;font-size:.66rem;font-weight:800;line-height:1;opacity:.5;cursor:pointer;transition:opacity .12s,box-shadow .12s}
+#skill-selector-detail .support-crafter-chip:hover{opacity:.85}
+#skill-selector-detail .support-crafter-chip.active{opacity:1;box-shadow:0 0 0 2px #f9ca65}
+#skill-selector-detail .support-crafter-chip:focus-visible{outline:2px solid #fff1bd;outline-offset:2px}
+
+/* The options panel. */
+#skill-selector-detail .support-crafter-panel{display:flex;flex-direction:column;min-width:0;padding:10px 12px 12px;border:1px solid #786044;border-radius:5px;background:linear-gradient(180deg,rgba(26,30,37,.97),rgba(14,18,24,.97));box-shadow:0 6px 18px rgba(0,0,0,.35),inset 0 1px rgba(255,231,165,.08);color:#e7edf2;text-align:left}
+#skill-selector-detail .support-crafter-search{display:flex;align-items:center;gap:7px;margin:0 0 4px;padding:0 9px;height:32px;border:1px solid #3a4452;border-radius:4px;background:#0d131b;color:#9aa6b4;font-size:.8rem}
+#skill-selector-detail .support-crafter-search:focus-within{border-color:#786044}
+#skill-selector-detail .support-crafter-search input{flex:1 1 auto;min-width:0;height:28px;padding:0;border:0;background:transparent;color:#e7edf4;font:inherit;font-size:.76rem;outline:none}
+#skill-selector-detail .support-crafter-panel-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:4px 30px 6px 2px;color:#f9ca65;font-size:.64rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+#skill-selector-detail .support-crafter-panel-head small{color:#b89a7d;font-size:inherit}
+#skill-selector-detail .support-crafter-panel-list{display:grid;align-content:start;gap:6px;max-height:300px;overflow:auto;padding-right:2px;scrollbar-width:thin;scrollbar-color:#786044 transparent}
+#skill-selector-detail .support-crafter-option{display:grid;grid-template-columns:minmax(0,1fr) auto 18px;gap:10px;align-items:center;width:100%;min-width:0;margin:0;padding:6px 9px;border:1px solid #2d3644;border-radius:3px;background:#0d131b;color:#e7edf2;font:inherit;font-size:.76rem;line-height:1.35;text-align:left;cursor:pointer;transition:border-color .12s,background .12s}
+#skill-selector-detail .support-crafter-option:hover{border-color:#786044;background:rgba(249,202,101,.06)}
+#skill-selector-detail .support-crafter-option.checked{border-color:#a07a3e;background:rgba(249,202,101,.1)}
+#skill-selector-detail .support-crafter-option:focus-visible{outline:2px solid #f9ca65;outline-offset:1px}
+#skill-selector-detail .support-crafter-option[hidden]{display:none}
+#skill-selector-detail .support-crafter-option .craft-affix-option-text{min-width:0;white-space:pre-line;overflow-wrap:anywhere}
+#skill-selector-detail .support-crafter-option>.affix-tier-badge{justify-self:end}
+#skill-selector-detail .support-crafter-option .craft-affix-option-check{position:relative;width:16px;height:16px;border:1px solid #786044;border-radius:50%;background:#0a0f15}
+#skill-selector-detail .support-crafter-option.checked .craft-affix-option-check{border-color:#f9ca65;background:#f9ca65}
+#skill-selector-detail .support-crafter-option.checked .craft-affix-option-check::after{content:"";position:absolute;left:5px;top:2px;width:4px;height:8px;border:solid #1b1408;border-width:0 2px 2px 0;transform:rotate(45deg)}
+#skill-selector-detail .support-crafter-none{margin:6px 2px;color:#8e9aa8;font-size:.74rem;font-style:italic}
+/* The selected row's own controls under the list: tier chips, slider and number box per value, Remove. */
+#skill-selector-detail .support-crafter-slot{margin-top:10px;padding-top:9px;border-top:1px solid rgba(120,96,68,.65)}
+#skill-selector-detail .support-crafter-slot>h4{margin:0 2px 8px;color:#f9ca65;font-size:.64rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+#skill-selector-detail .support-crafter-slot .special-support-config{display:block;margin:0;padding:0;border:0;background:none}
+#skill-selector-detail .support-crafter-slot .special-affix-block{gap:8px}
+#skill-selector-detail .support-crafter-slot .special-roll-label span{max-width:80%;color:#c9d3de;font-size:.74rem}
+#skill-selector-detail .support-crafter-slot .special-roll-label strong,
+#skill-selector-detail .support-crafter-slot .special-roll-control output{color:#9fec65;font-weight:700}
+#skill-selector-detail .support-crafter-slot .special-roll-control{grid-template-columns:minmax(0,1fr) 64px}
+#skill-selector-detail .support-crafter-slot .special-roll-control output{display:none}
+#skill-selector-detail .support-crafter-slot .special-roll-control input[type=range]{accent-color:#f9ca65}
+#skill-selector-detail .support-crafter-slot .special-roll-control input[type=number]{border-color:#4a5566;background:#0d131b;color:#9fec65;font-weight:700}
+#skill-selector-detail .support-crafter-slot-empty{margin:0 2px;color:#8e9aa8;font-size:.74rem;font-style:italic}
+#skill-selector-detail .support-crafter-slot .craft-card-picker-actions{display:flex;justify-content:flex-end}
+#skill-selector-detail .support-crafter-clear{height:26px;padding:0 10px;border:1px solid #7a3b34;border-radius:3px;background:linear-gradient(180deg,#3a2020,#211618);color:#ffb3a8;font:inherit;font-size:.64rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;cursor:pointer}
+#skill-selector-detail .support-crafter-clear:hover,
+#skill-selector-detail .support-crafter-clear:focus-visible{border-color:#c55a4c;color:#ffd9d3;background:linear-gradient(180deg,#542a26,#2b1a1c)}
+
+/* A support line's tier chip in the hover tooltip, the selector's preview card and the inspector's support cards. */
+.support-tier-line,
+.planner-tooltip .support-tier-line,
+.planner-tooltip .support-tier-line span{display:inline}
+.support-tier-line>.affix-tier-badge{margin:0 6px 0 0;vertical-align:1px}

@@ -34,6 +34,8 @@ export function asViewedPlayerPanel(fn) {
 }
 /** A "(Max Active Divinity: 1)" slate talent (any Judgment scaling: numbers are masked). */
 export const isMaxActiveDivinityAffix = (affix) => maxOneDivinityKeys.has(divinityKey(affix));
+/** A slate talent's Max Active key (numbers masked): the key the stronger-copy rule and resolvedSlates[].divinityLimitedBy use. */
+export const maxActiveDivinityKey = divinityKey;
 /** True while a viewed-player panel reading runs (asViewedPlayerPanel). */
 export const isViewedPlayerPanelReading = () => viewedPlayerPanel;
 
@@ -178,6 +180,12 @@ export function resolveSlateCandidate(captured, equippedIds, state = {}) {
     if (!current || entry.value > current.value + 1e-9) best.set(key, entry);
   });
   const dropped = new Set(occurrences.filter((entry) => best.get(divinityKey(entry.affix)) !== entry));
+  // Which copy each left-out one lost to (the board's red outline and the slate tooltip read it; 2026-12-04). Display only: set only
+  // on a slate that lost a copy, so a build with none keeps its result unchanged.
+  for (const entry of dropped) {
+    const kept = best.get(divinityKey(entry.affix));
+    (entry.item.divinityLimitedBy ||= []).push({ affix: entry.affix, key: divinityKey(entry.affix), field: entry.field, keptById: kept.item.id, keptByName: kept.item.name, keptAffix: kept.affix, keptField: kept.field });
+  }
   for (const item of effective) for (const field of ["fixed", "brands", "copiedTalents", "projectedTalents"]) {
     if (!item[field]?.length) continue;
     const keep = item[field].map((affix, index) => !occurrences.some((entry) => dropped.has(entry) && entry.item === item && entry.field === field && entry.index === index));

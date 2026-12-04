@@ -292,6 +292,16 @@ export function migratePrismTexts(item) {
   return next;
 }
 
+// The node tier a Rare or Legendary prism affix targets, by the calculation's own match (prismNodeAffixes): "micro", "medium" or
+// "legendary" when the line reaches exactly one tier, else "other" (both Medium tiers, or no tier: the mutated cores). The prism
+// crafter's panel tabs read it (user request 2026-12-04).
+export function prismAffixTargetTier(slot, affix) {
+  const probe = { type: "ethereal", [slot === "legendary" ? "legendaryAffix" : "rareAffix"]: affix };
+  const tiers = ["micro", "medium", "legendary"].filter((nodeType) => prismNodeAffixes(probe, nodeType, 0).length);
+  return tiers.length === 1 ? tiers[0] : "other";
+}
+export const PRISM_AFFIX_TIER_TABS = Object.freeze([["micro", "Micro Talent"], ["medium", "Medium Talent"], ["legendary", "Legendary Medium Talent"], ["other", "Other"]]);
+
 // Whether a talent node in the prism's area gains anything from the prism, allocated or not (the in-game violet halo).
 // Ethereal Prism: at least one of its node affixes targets the node's tier (the same match as prismNodeAffixes, which the
 // calculation reads). Inverse Image: a reflected node whose tier's Effect Range roll is not 0 (inverseImageEffectMultiplier).

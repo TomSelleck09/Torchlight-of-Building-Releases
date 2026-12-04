@@ -5279,212 +5279,212 @@ body.layout-tabs .planner-tooltip.damage-limit-tooltip .skill-tooltip-head.damag
 #equipment-crafter:has(>#equipment-crafter-body>.item-card-crafter)>header,
 #equipment-crafter:has(>#equipment-crafter-body>.item-card-crafter)>footer{flex:none}
 #equipment-crafter:has(>#equipment-crafter-body>.item-card-crafter)>#equipment-crafter-body{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter{display:flex;flex-direction:column;align-items:center;flex:1 1 auto;gap:10px;min-height:0;padding:12px 18px 14px;border:0}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter [hidden]{display:none!important}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-card-strip{display:flex;flex:none;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;width:100%}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-strip-field{display:inline-flex;align-items:center;gap:6px;min-width:0;height:32px;margin:0;padding:0 2px 0 9px;border:1px solid #3a4452;border-radius:4px;background:#0d131b;color:#9aa6b4;font-size:.64rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-strip-field:focus-within{border-color:#786044}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-strip-field select,
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-strip-field input{min-width:0;max-width:220px;height:28px;padding:0 6px;border:0;border-radius:3px;background:transparent;color:#e7edf4;font:inherit;font-size:.76rem;font-weight:600;letter-spacing:0;text-transform:none;text-overflow:ellipsis}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-strip-number input{width:56px;text-align:right}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-strip-level select{width:auto}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-strip-field select:focus-visible,
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-strip-field input:focus-visible{outline:1px solid #f9ca65;outline-offset:0}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-strip-change{height:32px;padding:0 12px;border:1px solid #786044;border-radius:3px;background:linear-gradient(180deg,#3c3224,#202025);color:#f9ca65;font:inherit;font-size:.66rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-strip-change:hover,
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-strip-change:focus-visible{border-color:#e7b35d;color:#fff1bd;background:linear-gradient(180deg,#604525,#3c2f20 52%,#222329)}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-strip-change:focus-visible{outline:2px solid #f9ca65;outline-offset:2px}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-card-strip .aember-revert{margin:0 0 0 4px;font-size:.7rem}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-card-wrap{display:flex;flex-direction:column;flex:0 1 auto;width:min(620px,100%);min-height:0}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-item-card{display:flex;flex-direction:column;flex:0 1 auto;min-height:0;padding:12px 14px 14px;border-radius:5px;text-align:left}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-head{position:relative;display:grid;grid-template-columns:58px minmax(0,1fr);gap:12px;align-items:center;padding:0 0 10px;border-bottom:1px solid rgba(151,112,75,.45)}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-head>img:not(.aember-origin-badge){width:58px;height:58px;object-fit:contain;filter:drop-shadow(0 2px 4px rgba(0,0,0,.45))}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-head>img.aember-origin-badge{position:absolute;top:-4px;left:-4px;z-index:1;width:26px;height:26px;padding:1px;border:1px solid #84622d;border-radius:4px;background:rgba(10,8,6,.7);object-fit:contain}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-title{display:grid;gap:3px;min-width:0}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-title h3{margin:0;overflow:hidden;font-family:Georgia,serif;font-size:1.06rem;line-height:1.25;text-overflow:ellipsis;white-space:nowrap}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-title small{font-size:.68rem;letter-spacing:.04em}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-title .aember-origin-chip{justify-self:start}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-body{flex:1 1 auto;min-height:0;margin-top:10px;overflow:auto;gap:8px;align-content:start;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:#786044 transparent}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-item-card .craft-card-section{padding:8px 8px 6px}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-item-card .craft-card-section>h4{margin:0 2px 5px}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-item-card .craft-card-section>h4 small{font-variant-numeric:tabular-nums}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-note{margin:-2px 2px 5px;color:#d9a46c;font-size:.66rem;font-style:italic}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-rows{display:grid;gap:2px}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-fixed-lines{display:grid;gap:2px}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-fixed-lines:empty{display:none}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-fixed{padding:3px 7px 3px 42px;font-size:.78rem;line-height:1.4;white-space:pre-line;opacity:.88}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter{display:flex;flex-direction:column;align-items:center;flex:1 1 auto;gap:10px;min-height:0;padding:12px 18px 14px;border:0}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter [hidden]{display:none!important}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .craft-card-strip{display:flex;flex:none;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;width:100%}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .craft-strip-field{display:inline-flex;align-items:center;gap:6px;min-width:0;height:32px;margin:0;padding:0 2px 0 9px;border:1px solid #3a4452;border-radius:4px;background:#0d131b;color:#9aa6b4;font-size:.64rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .craft-strip-field:focus-within{border-color:#786044}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .craft-strip-field select,
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .craft-strip-field input{min-width:0;max-width:220px;height:28px;padding:0 6px;border:0;border-radius:3px;background:transparent;color:#e7edf4;font:inherit;font-size:.76rem;font-weight:600;letter-spacing:0;text-transform:none;text-overflow:ellipsis}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .craft-strip-number input{width:56px;text-align:right}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .craft-strip-level select{width:auto}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .craft-strip-field select:focus-visible,
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .craft-strip-field input:focus-visible{outline:1px solid #f9ca65;outline-offset:0}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .craft-strip-change{height:32px;padding:0 12px;border:1px solid #786044;border-radius:3px;background:linear-gradient(180deg,#3c3224,#202025);color:#f9ca65;font:inherit;font-size:.66rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .craft-strip-change:hover,
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .craft-strip-change:focus-visible{border-color:#e7b35d;color:#fff1bd;background:linear-gradient(180deg,#604525,#3c2f20 52%,#222329)}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .craft-strip-change:focus-visible{outline:2px solid #f9ca65;outline-offset:2px}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .craft-card-strip .aember-revert{margin:0 0 0 4px;font-size:.7rem}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .craft-card-wrap{display:flex;flex-direction:column;flex:0 1 auto;width:min(620px,100%);min-height:0}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .craft-item-card{display:flex;flex-direction:column;flex:0 1 auto;min-height:0;padding:12px 14px 14px;border-radius:5px;text-align:left}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-head{position:relative;display:grid;grid-template-columns:58px minmax(0,1fr);gap:12px;align-items:center;padding:0 0 10px;border-bottom:1px solid rgba(151,112,75,.45)}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-head>img:not(.aember-origin-badge){width:58px;height:58px;object-fit:contain;filter:drop-shadow(0 2px 4px rgba(0,0,0,.45))}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-head>img.aember-origin-badge{position:absolute;top:-4px;left:-4px;z-index:1;width:26px;height:26px;padding:1px;border:1px solid #84622d;border-radius:4px;background:rgba(10,8,6,.7);object-fit:contain}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-title{display:grid;gap:3px;min-width:0}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-title h3{margin:0;overflow:hidden;font-family:Georgia,serif;font-size:1.06rem;line-height:1.25;text-overflow:ellipsis;white-space:nowrap}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-title small{font-size:.68rem;letter-spacing:.04em}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-title .aember-origin-chip{justify-self:start}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-body{flex:1 1 auto;min-height:0;margin-top:10px;overflow:auto;gap:8px;align-content:start;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:#786044 transparent}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-item-card .craft-card-section{padding:8px 8px 6px}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-item-card .craft-card-section>h4{margin:0 2px 5px}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-item-card .craft-card-section>h4 small{font-variant-numeric:tabular-nums}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-note{margin:-2px 2px 5px;color:#d9a46c;font-size:.66rem;font-style:italic}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-rows{display:grid;gap:2px}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-fixed-lines{display:grid;gap:2px}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-fixed-lines:empty{display:none}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-fixed{padding:3px 7px 3px 42px;font-size:.78rem;line-height:1.4;white-space:pre-line;opacity:.88}
 /* A row: the button (chip and line; it opens the picker) and the typed values beside it (round 3), one tinted strip on hover. */
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-row-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;border:1px solid transparent;border-radius:3px;transition:background .12s,border-color .12s}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-row-head:hover{border-color:rgba(120,96,68,.55);background:rgba(249,202,101,.08)}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-row.open>.craft-card-row-head{border-color:#786044;background:rgba(249,202,101,.12)}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-row-button{display:block;width:100%;min-width:0;margin:0;padding:4px 7px;border:0;border-radius:3px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-row-button:focus-visible{outline:2px solid #f9ca65;outline-offset:1px}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-row-summary{display:grid;grid-template-columns:27px minmax(0,1fr);gap:8px;align-items:start;font-size:.78rem;line-height:1.4}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-row-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;border:1px solid transparent;border-radius:3px;transition:background .12s,border-color .12s}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-row-head:hover{border-color:rgba(120,96,68,.55);background:rgba(249,202,101,.08)}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-row.open>.craft-card-row-head{border-color:#786044;background:rgba(249,202,101,.12)}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-row-button{display:block;width:100%;min-width:0;margin:0;padding:4px 7px;border:0;border-radius:3px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-row-button:focus-visible{outline:2px solid #f9ca65;outline-offset:1px}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-row-summary{display:grid;grid-template-columns:27px minmax(0,1fr);gap:8px;align-items:start;font-size:.78rem;line-height:1.4}
 /* Typed values: green text at rest (no box), an underline on hover, a quiet frame while focused; no spinner. */
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-values{display:flex;align-items:baseline;gap:2px;padding:4px 7px 0 0;font-size:.78rem;line-height:1.4}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-values:empty{display:none}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-value-separator{color:#9fec65;font-weight:700}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-value-input{width:6ch;min-width:0;margin:0;padding:0 2px;border:0;border-bottom:1px solid transparent;border-radius:2px;background:transparent;box-shadow:none;color:#9fec65;font:inherit;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.4;text-align:right;appearance:textfield;-moz-appearance:textfield;cursor:text}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-value-input::-webkit-inner-spin-button,
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-value-input::-webkit-outer-spin-button{margin:0;-webkit-appearance:none}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-value-input:hover{border-bottom-color:rgba(159,236,101,.55)}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-value-input:focus{outline:1px solid rgba(159,236,101,.7);outline-offset:1px;border-bottom-color:transparent;background:rgba(0,0,0,.28);box-shadow:none}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-row-summary>.affix-tier-badge,
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-chip-space{justify-self:start;margin-top:1px}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-text{min-width:0;white-space:pre-line;overflow-wrap:anywhere}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-empty{grid-column:1/-1;padding-left:35px;color:#8e9aa8;font-style:italic}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-warning{display:block;color:#ffb25b;font-size:.66rem;font-style:normal}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-corroded .craft-card-text{color:#d875ff}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-legendary-line .craft-card-text{color:#ffb15c}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-replaced .craft-card-text{opacity:.6;text-decoration:line-through}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-values{display:flex;align-items:baseline;gap:2px;padding:4px 7px 0 0;font-size:.78rem;line-height:1.4}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-values:empty{display:none}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-value-separator{color:#9fec65;font-weight:700}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-value-input{width:6ch;min-width:0;margin:0;padding:0 2px;border:0;border-bottom:1px solid transparent;border-radius:2px;background:transparent;box-shadow:none;color:#9fec65;font:inherit;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.4;text-align:right;appearance:textfield;-moz-appearance:textfield;cursor:text}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-value-input::-webkit-inner-spin-button,
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-value-input::-webkit-outer-spin-button{margin:0;-webkit-appearance:none}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-value-input:hover{border-bottom-color:rgba(159,236,101,.55)}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-value-input:focus{outline:1px solid rgba(159,236,101,.7);outline-offset:1px;border-bottom-color:transparent;background:rgba(0,0,0,.28);box-shadow:none}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-row-summary>.affix-tier-badge,
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-chip-space{justify-self:start;margin-top:1px}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-text{min-width:0;white-space:pre-line;overflow-wrap:anywhere}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-empty{grid-column:1/-1;padding-left:35px;color:#8e9aa8;font-style:italic}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-warning{display:block;color:#ffb25b;font-size:.66rem;font-style:normal}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-corroded .craft-card-text{color:#d875ff}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-legendary-line .craft-card-text{color:#ffb15c}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-replaced .craft-card-text{opacity:.6;text-decoration:line-through}
 /* The picker: the row's own controls, on a dark panel whatever the card's rarity art. */
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker{display:grid;gap:8px;margin:4px 0 6px;padding:10px;border:1px solid #786044;border-radius:4px;background:linear-gradient(180deg,rgba(26,30,37,.97),rgba(14,18,24,.97));box-shadow:0 6px 18px rgba(0,0,0,.4),inset 0 1px rgba(255,231,165,.08);color:#e7edf2;font-size:.76rem}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker select{width:100%;min-width:0;min-height:34px;padding:6px 9px;border:1px solid #4a5566;border-radius:4px;background:#0d131b;color:#e7edf4;font:inherit;font-size:.76rem;text-overflow:ellipsis}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker select:focus-visible{border-color:#f9ca65;outline:1px solid #f9ca65;outline-offset:0}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .craft-card-control,
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .base-affix-control>label{display:grid;gap:5px;margin:0;color:#9aa6b4;font-size:.66rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .craft-card-control>select,
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .base-affix-control select{font-weight:400;letter-spacing:0;text-transform:none}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .base-affix-control{display:grid;gap:8px;margin:0}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .base-affix-rolls:empty{display:none}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .base-affix-rolls>label{display:block}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .craft-affix-control{gap:8px;margin:0!important;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;overflow:visible}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .craft-affix-control>span{min-height:0;padding:0;border:0;background:transparent;color:#9aa6b4;font-size:.66rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .craft-affix-control>select,
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .craft-affix-control>.craft-affix-config{margin:0}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .craft-affix-control.legendary-affix-active{box-shadow:none}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .craft-affix-control.legendary-affix-active>span{background:transparent}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .affix-roll-inputs{grid-template-columns:minmax(100px,1fr) 64px}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .affix-roll-inputs>.affix-roll-number{width:64px}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .affix-roll-inputs+em{display:none}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .craft-tier-rolls>label{display:block}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .fixed-mod{gap:8px;padding:7px 9px;border-color:#5a3f70;border-radius:4px;background:rgba(42,29,53,.7);font-size:.76rem}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .fixed-mod>input[type=range]{grid-column:1/-1;width:100%;padding:0!important;accent-color:#d875ff}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-tier-chips{display:flex;flex-wrap:wrap;gap:5px}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-tier-chip{min-width:32px;height:22px;padding:0 6px;font:inherit;font-size:.66rem;font-weight:800;line-height:1;opacity:.5;cursor:pointer;transition:opacity .12s,box-shadow .12s}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-tier-chip:hover{opacity:.85}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-tier-chip[aria-pressed="true"]{opacity:1;box-shadow:0 0 0 2px #f9ca65}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-tier-chip:focus-visible{outline:2px solid #fff1bd;outline-offset:2px}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-tier-chip.craft-tier-chip-kept{border-style:dashed}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker-actions{display:flex;justify-content:flex-end}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-picker{display:grid;gap:8px;margin:4px 0 6px;padding:10px;border:1px solid #786044;border-radius:4px;background:linear-gradient(180deg,rgba(26,30,37,.97),rgba(14,18,24,.97));box-shadow:0 6px 18px rgba(0,0,0,.4),inset 0 1px rgba(255,231,165,.08);color:#e7edf2;font-size:.76rem}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-picker select{width:100%;min-width:0;min-height:34px;padding:6px 9px;border:1px solid #4a5566;border-radius:4px;background:#0d131b;color:#e7edf4;font:inherit;font-size:.76rem;text-overflow:ellipsis}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-picker select:focus-visible{border-color:#f9ca65;outline:1px solid #f9ca65;outline-offset:0}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-picker .craft-card-control,
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-picker .base-affix-control>label{display:grid;gap:5px;margin:0;color:#9aa6b4;font-size:.66rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-picker .craft-card-control>select,
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-picker .base-affix-control select{font-weight:400;letter-spacing:0;text-transform:none}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-picker .base-affix-control{display:grid;gap:8px;margin:0}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-picker .base-affix-rolls:empty{display:none}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-picker .base-affix-rolls>label{display:block}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-picker .craft-affix-control{gap:8px;margin:0!important;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;overflow:visible}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-picker .craft-affix-control>span{min-height:0;padding:0;border:0;background:transparent;color:#9aa6b4;font-size:.66rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-picker .craft-affix-control>select,
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-picker .craft-affix-control>.craft-affix-config{margin:0}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-picker .craft-affix-control.legendary-affix-active{box-shadow:none}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-picker .craft-affix-control.legendary-affix-active>span{background:transparent}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-picker .affix-roll-inputs{grid-template-columns:minmax(100px,1fr) 64px}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-picker .affix-roll-inputs>.affix-roll-number{width:64px}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-picker .affix-roll-inputs+em{display:none}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-picker .craft-tier-rolls>label{display:block}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-picker .fixed-mod{gap:8px;padding:7px 9px;border-color:#5a3f70;border-radius:4px;background:rgba(42,29,53,.7);font-size:.76rem}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-picker .fixed-mod>input[type=range]{grid-column:1/-1;width:100%;padding:0!important;accent-color:#d875ff}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-tier-chips{display:flex;flex-wrap:wrap;gap:5px}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-tier-chip{min-width:32px;height:22px;padding:0 6px;font:inherit;font-size:.66rem;font-weight:800;line-height:1;opacity:.5;cursor:pointer;transition:opacity .12s,box-shadow .12s}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-tier-chip:hover{opacity:.85}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-tier-chip[aria-pressed="true"]{opacity:1;box-shadow:0 0 0 2px #f9ca65}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-tier-chip:focus-visible{outline:2px solid #fff1bd;outline-offset:2px}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-tier-chip.craft-tier-chip-kept{border-style:dashed}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-picker-actions{display:flex;justify-content:flex-end}
 /* The memory panel's Remove: its own row under the slot's tier chips, slider and value, right-aligned, 8 px under them as the gear
    panel's picker gap puts it (user request 2026-12-04). */
 #hero-memory-content .memory-affix-panel .craft-card-picker-actions{width:100%;margin-top:8px}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-row[data-card-empty="true"] .craft-card-picker-actions{display:none}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-clear{height:26px;padding:0 10px;border:1px solid #7a3b34;border-radius:3px;background:linear-gradient(180deg,#3a2020,#211618);color:#ffb3a8;font:inherit;font-size:.64rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;cursor:pointer}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-clear:hover,
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-clear:focus-visible{border-color:#c55a4c;color:#ffd9d3;background:linear-gradient(180deg,#542a26,#2b1a1c)}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-clear:focus-visible{outline:2px solid #f9ca65;outline-offset:2px}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-row[data-card-empty="true"] .craft-card-picker-actions{display:none}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-clear{height:26px;padding:0 10px;border:1px solid #7a3b34;border-radius:3px;background:linear-gradient(180deg,#3a2020,#211618);color:#ffb3a8;font:inherit;font-size:.64rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;cursor:pointer}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-clear:hover,
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-clear:focus-visible{border-color:#c55a4c;color:#ffd9d3;background:linear-gradient(180deg,#542a26,#2b1a1c)}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-clear:focus-visible{outline:2px solid #f9ca65;outline-offset:2px}
 /* Legendary Mod rows (and First Aember's lines): the Normal / Corroded toggle and the roll inline in the row. */
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-card-legendary-mods{display:grid;gap:2px}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .legendary-mod-control{grid-template-columns:minmax(0,1fr) minmax(150px,200px);gap:4px 12px;align-items:center;padding:4px 7px;border:1px solid transparent;border-radius:3px;background:transparent;color:inherit;font-size:.78rem;line-height:1.4}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .legendary-mod-control:hover{border-color:rgba(120,96,68,.4);background:rgba(249,202,101,.05)}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .legendary-mod-control>span{grid-column:1;gap:8px}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .legendary-mod-control:not(:has(>label:not(.legendary-ring-choice)))>span{grid-column:1/-1}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .legendary-mod-control>label{display:block;grid-column:2}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .legendary-mod-control>.legendary-ring-choice{grid-column:1/-1;order:1;margin:2px 0 0;font-size:.66rem}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .legendary-mod-control>.legendary-ring-choice select{min-height:30px;padding:4px 8px;border-color:#4a5566;background:#0d131b;font-size:.74rem}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .legendary-mod-control>span>button{padding:2px 6px;border-radius:3px;background:rgba(0,0,0,.28);font-size:.58rem;letter-spacing:.04em;text-transform:uppercase}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .legendary-mod-control>span>button:focus-visible{outline:2px solid #f9ca65;outline-offset:1px}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .legendary-mod-control.corrosion-affix{border-color:transparent;background:transparent}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .legendary-mod-control.corrosion-affix [data-legendary-mod],
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .legendary-mod-control.corrosion-affix [data-aember-text]{color:#d875ff}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .legendary-mod-control .affix-roll-inputs{grid-template-columns:minmax(70px,1fr) 58px}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .legendary-mod-control .affix-roll-inputs>.affix-roll-number{width:58px;color:#9fec65!important;font-weight:700}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .legendary-mod-control .affix-roll-inputs+em{display:none}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-card-aember .aember-section h3{margin:0 2px 6px;color:#b89a7d;font-family:inherit;font-size:.58rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-card-aember .aember-section>label{margin:8px 0 0;font-size:.66rem}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-card-aember .aember-section select{min-height:32px;padding:5px 9px;border:1px solid #4a5566;border-radius:4px;background:#0d131b;color:#e7edf4;font-size:.74rem}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .craft-card-legendary-mods{display:grid;gap:2px}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .legendary-mod-control{grid-template-columns:minmax(0,1fr) minmax(150px,200px);gap:4px 12px;align-items:center;padding:4px 7px;border:1px solid transparent;border-radius:3px;background:transparent;color:inherit;font-size:.78rem;line-height:1.4}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .legendary-mod-control:hover{border-color:rgba(120,96,68,.4);background:rgba(249,202,101,.05)}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .legendary-mod-control>span{grid-column:1;gap:8px}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .legendary-mod-control:not(:has(>label:not(.legendary-ring-choice)))>span{grid-column:1/-1}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .legendary-mod-control>label{display:block;grid-column:2}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .legendary-mod-control>.legendary-ring-choice{grid-column:1/-1;order:1;margin:2px 0 0;font-size:.66rem}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .legendary-mod-control>.legendary-ring-choice select{min-height:30px;padding:4px 8px;border-color:#4a5566;background:#0d131b;font-size:.74rem}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .legendary-mod-control>span>button{padding:2px 6px;border-radius:3px;background:rgba(0,0,0,.28);font-size:.58rem;letter-spacing:.04em;text-transform:uppercase}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .legendary-mod-control>span>button:focus-visible{outline:2px solid #f9ca65;outline-offset:1px}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .legendary-mod-control.corrosion-affix{border-color:transparent;background:transparent}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .legendary-mod-control.corrosion-affix [data-legendary-mod],
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .legendary-mod-control.corrosion-affix [data-aember-text]{color:#d875ff}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .legendary-mod-control .affix-roll-inputs{grid-template-columns:minmax(70px,1fr) 58px}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .legendary-mod-control .affix-roll-inputs>.affix-roll-number{width:58px;color:#9fec65!important;font-weight:700}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .legendary-mod-control .affix-roll-inputs+em{display:none}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .craft-card-aember .aember-section h3{margin:0 2px 6px;color:#b89a7d;font-family:inherit;font-size:.58rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .craft-card-aember .aember-section>label{margin:8px 0 0;font-size:.66rem}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .craft-card-aember .aember-section select{min-height:32px;padding:5px 9px;border:1px solid #4a5566;border-radius:4px;background:#0d131b;color:#e7edf4;font-size:.74rem}
 /* A transformed glove's base line is the card's Implicit already. */
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-card-aember .aember-base-line{display:none}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .craft-card-aember .aember-base-line{display:none}
 /* The Common card (item level below 100, no prefix or suffix): light text on the dark-washed silver art. */
-:is(#equipment-crafter-body,#hero-memory-content) .craft-item-card.rarity-common:not(.item-level-100) .craft-card-empty{color:#9aa3ab}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-item-card.rarity-common:not(.item-level-100) .craft-card-value-input,:is(#equipment-crafter-body,#hero-memory-content) .craft-item-card.rarity-common:not(.item-level-100) .craft-card-value-separator{color:#9fec65}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-item-card.rarity-common:not(.item-level-100) .craft-card-note{color:#f0b070}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-item-card.rarity-common:not(.item-level-100) .craft-card-corroded .craft-card-text{color:#c98cf0}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-item-card.rarity-common:not(.item-level-100) .craft-card-head{border-bottom-color:#59616a}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-item-card.rarity-common:not(.item-level-100) .craft-card-row-head:hover{background:rgba(255,255,255,.08)}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-item-card.rarity-common:not(.item-level-100) .craft-card-empty{color:#9aa3ab}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-item-card.rarity-common:not(.item-level-100) .craft-card-value-input,:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-item-card.rarity-common:not(.item-level-100) .craft-card-value-separator{color:#9fec65}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-item-card.rarity-common:not(.item-level-100) .craft-card-note{color:#f0b070}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-item-card.rarity-common:not(.item-level-100) .craft-card-corroded .craft-card-text{color:#c98cf0}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-item-card.rarity-common:not(.item-level-100) .craft-card-head{border-bottom-color:#59616a}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-item-card.rarity-common:not(.item-level-100) .craft-card-row-head:hover{background:rgba(255,255,255,.08)}
 /* The Rare crafter's affix side panel (src/craft-affix-panel.js; 2026-12-03, the game's craft screen): a Prefix / Suffix row selected
    on the card opens the side's pool beside it (tabs by library, one row per family with its craftable range, highest tier and a
    check toggle); the selected slot's own picker sits docked at its foot. The dialog widens while it shows; under 1100 px it stacks. */
 #equipment-crafter:has(>#equipment-crafter-body>.item-card-crafter.craft-affix-panel-open){width:min(1140px,calc(96vw / var(--page-zoom)))}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-card-stage{display:flex;flex:0 1 auto;align-items:stretch;justify-content:center;gap:14px;width:100%;min-height:0}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter.craft-affix-panel-open .craft-card-row.open>.craft-card-row-head{border-color:#f9ca65;background:rgba(249,202,101,.14);box-shadow:0 0 0 1px rgba(255,241,189,.28),0 0 10px rgba(249,202,101,.18)}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel{display:flex;flex-direction:column;flex:0 0 440px;width:440px;min-width:0;min-height:0;padding:10px 12px 12px;border:1px solid #786044;border-radius:5px;background:linear-gradient(180deg,rgba(26,30,37,.98),rgba(14,18,24,.98));box-shadow:0 6px 18px rgba(0,0,0,.4),inset 0 1px rgba(255,231,165,.08);color:#e7edf2;text-align:left}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-tabs{display:flex;flex:none;border-bottom:1px solid rgba(120,96,68,.65)}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-tab{flex:1 1 0;min-width:0;padding:7px 6px 8px;border:0;border-left:1px solid rgba(120,96,68,.45);border-radius:0;background:transparent;color:#8e9aa8;font:inherit;font-size:.74rem;font-weight:700;letter-spacing:.03em;white-space:nowrap;cursor:pointer;box-shadow:inset 0 -2px transparent;transition:color .12s,background .12s}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-tab:first-child{border-left:0}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-tab:hover{color:#d6c39a}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-tab[aria-selected="true"]{color:#fff1bd;background:rgba(249,202,101,.08);box-shadow:inset 0 -2px #f9ca65}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-tab:focus-visible{outline:2px solid #f9ca65;outline-offset:-2px}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-head{display:flex;flex:none;align-items:baseline;justify-content:space-between;gap:10px;margin:10px 30px 6px 2px;color:#f9ca65;font-size:.64rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-head small{color:#b89a7d;font-size:inherit}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-list{display:grid;flex:1 1 auto;align-content:start;gap:6px;min-height:80px;overflow:auto;padding-right:2px;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:#786044 transparent}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option{display:grid;grid-template-columns:minmax(0,1fr) auto 18px;gap:10px;align-items:center;width:100%;min-width:0;margin:0;padding:6px 9px;border:1px solid #2d3644;border-radius:3px;background:#0d131b;color:#e7edf2;font:inherit;font-size:.76rem;line-height:1.35;text-align:left;cursor:pointer;transition:border-color .12s,background .12s}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option:hover:not(:disabled){border-color:#786044;background:rgba(249,202,101,.06)}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option.checked{border-color:#a07a3e;background:rgba(249,202,101,.1)}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option:disabled{opacity:.45;cursor:not-allowed}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option:focus-visible{outline:2px solid #f9ca65;outline-offset:1px}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option-text{min-width:0;white-space:pre-line;overflow-wrap:anywhere}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option-text small{display:block;color:#9aa6b4;font-size:.64rem;font-style:italic}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option>.affix-tier-badge{justify-self:end}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option-check{position:relative;width:16px;height:16px;border:1px solid #786044;border-radius:50%;background:#0a0f15}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option.checked .craft-affix-option-check{border-color:#f9ca65;background:#f9ca65}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option.checked .craft-affix-option-check::after{content:"";position:absolute;left:5px;top:2px;width:4px;height:8px;border:solid #1b1408;border-width:0 2px 2px 0;transform:rotate(45deg)}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-none{margin:6px 2px;color:#8e9aa8;font-size:.74rem;font-style:italic}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-slot{flex:none;margin-top:10px;padding-top:9px;border-top:1px solid rgba(120,96,68,.65)}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-slot>h4{margin:0 2px 7px;color:#f9ca65;font-size:.64rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-empty{display:none;margin:0 2px;color:#8e9aa8;font-size:.74rem;font-style:italic}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel[data-slot-empty="true"] .craft-affix-panel-empty{display:block}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel .craft-card-picker{margin:0;padding:0;border:0;background:transparent;box-shadow:none}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel .craft-affix-control>span>span,
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel .craft-affix-control>select{display:none}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel .craft-affix-control>span{display:none}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .craft-card-stage{display:flex;flex:0 1 auto;align-items:stretch;justify-content:center;gap:14px;width:100%;min-height:0}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter.craft-affix-panel-open .craft-card-row.open>.craft-card-row-head{border-color:#f9ca65;background:rgba(249,202,101,.14);box-shadow:0 0 0 1px rgba(255,241,189,.28),0 0 10px rgba(249,202,101,.18)}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel{display:flex;flex-direction:column;flex:0 0 440px;width:440px;min-width:0;min-height:0;padding:10px 12px 12px;border:1px solid #786044;border-radius:5px;background:linear-gradient(180deg,rgba(26,30,37,.98),rgba(14,18,24,.98));box-shadow:0 6px 18px rgba(0,0,0,.4),inset 0 1px rgba(255,231,165,.08);color:#e7edf2;text-align:left}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel-tabs{display:flex;flex:none;border-bottom:1px solid rgba(120,96,68,.65)}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel-tab{flex:1 1 0;min-width:0;padding:7px 6px 8px;border:0;border-left:1px solid rgba(120,96,68,.45);border-radius:0;background:transparent;color:#8e9aa8;font:inherit;font-size:.74rem;font-weight:700;letter-spacing:.03em;white-space:nowrap;cursor:pointer;box-shadow:inset 0 -2px transparent;transition:color .12s,background .12s}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel-tab:first-child{border-left:0}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel-tab:hover{color:#d6c39a}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel-tab[aria-selected="true"]{color:#fff1bd;background:rgba(249,202,101,.08);box-shadow:inset 0 -2px #f9ca65}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel-tab:focus-visible{outline:2px solid #f9ca65;outline-offset:-2px}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel-head{display:flex;flex:none;align-items:baseline;justify-content:space-between;gap:10px;margin:10px 30px 6px 2px;color:#f9ca65;font-size:.64rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel-head small{color:#b89a7d;font-size:inherit}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel-list{display:grid;flex:1 1 auto;align-content:start;gap:6px;min-height:80px;overflow:auto;padding-right:2px;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:#786044 transparent}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-option{display:grid;grid-template-columns:minmax(0,1fr) auto 18px;gap:10px;align-items:center;width:100%;min-width:0;margin:0;padding:6px 9px;border:1px solid #2d3644;border-radius:3px;background:#0d131b;color:#e7edf2;font:inherit;font-size:.76rem;line-height:1.35;text-align:left;cursor:pointer;transition:border-color .12s,background .12s}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-option:hover:not(:disabled){border-color:#786044;background:rgba(249,202,101,.06)}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-option.checked{border-color:#a07a3e;background:rgba(249,202,101,.1)}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-option:disabled{opacity:.45;cursor:not-allowed}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-option:focus-visible{outline:2px solid #f9ca65;outline-offset:1px}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-option-text{min-width:0;white-space:pre-line;overflow-wrap:anywhere}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-option-text small{display:block;color:#9aa6b4;font-size:.64rem;font-style:italic}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-option>.affix-tier-badge{justify-self:end}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-option-check{position:relative;width:16px;height:16px;border:1px solid #786044;border-radius:50%;background:#0a0f15}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-option.checked .craft-affix-option-check{border-color:#f9ca65;background:#f9ca65}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-option.checked .craft-affix-option-check::after{content:"";position:absolute;left:5px;top:2px;width:4px;height:8px;border:solid #1b1408;border-width:0 2px 2px 0;transform:rotate(45deg)}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel-none{margin:6px 2px;color:#8e9aa8;font-size:.74rem;font-style:italic}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel-slot{flex:none;margin-top:10px;padding-top:9px;border-top:1px solid rgba(120,96,68,.65)}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel-slot>h4{margin:0 2px 7px;color:#f9ca65;font-size:.64rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel-empty{display:none;margin:0 2px;color:#8e9aa8;font-size:.74rem;font-style:italic}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel[data-slot-empty="true"] .craft-affix-panel-empty{display:block}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel .craft-card-picker{margin:0;padding:0;border:0;background:transparent;box-shadow:none}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel .craft-affix-control>span>span,
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel .craft-affix-control>select{display:none}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel .craft-affix-control>span{display:none}
 /* The Vorax Legendary graft toggle on the tab row's right end, a toggle chip; the library tabs are disabled while it is on. */
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-graft{display:inline-flex;flex:none;align-items:center;gap:5px;align-self:center;margin:0 0 4px 8px;padding:4px 9px;border:1px solid #786044;border-radius:3px;background:linear-gradient(180deg,#2b241a,#18161a);color:#d6b77e;font:inherit;font-size:.64rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-graft:hover{border-color:#e7b35d;color:#fff1bd}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-graft[aria-pressed="true"]{border-color:#ff9a3d;background:linear-gradient(180deg,#6a3a12,#3a2210);color:#ffd0a5;box-shadow:0 0 8px rgba(255,154,61,.3)}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-graft:focus-visible{outline:2px solid #f9ca65;outline-offset:2px}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-tab:disabled{opacity:.4;cursor:not-allowed;box-shadow:none;background:transparent}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel .craft-affix-config:empty{display:none}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel .base-affix-control>label{display:none}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel .craft-card-picker>.craft-card-control{display:none}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel .craft-card-picker>[data-craft-corrosion-row]:empty{display:none}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel[data-slot-empty="true"] .craft-card-picker-actions{display:none}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel-graft{display:inline-flex;flex:none;align-items:center;gap:5px;align-self:center;margin:0 0 4px 8px;padding:4px 9px;border:1px solid #786044;border-radius:3px;background:linear-gradient(180deg,#2b241a,#18161a);color:#d6b77e;font:inherit;font-size:.64rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel-graft:hover{border-color:#e7b35d;color:#fff1bd}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel-graft[aria-pressed="true"]{border-color:#ff9a3d;background:linear-gradient(180deg,#6a3a12,#3a2210);color:#ffd0a5;box-shadow:0 0 8px rgba(255,154,61,.3)}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel-graft:focus-visible{outline:2px solid #f9ca65;outline-offset:2px}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel-tab:disabled{opacity:.4;cursor:not-allowed;box-shadow:none;background:transparent}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel .craft-affix-config:empty{display:none}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel .base-affix-control>label{display:none}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel .craft-card-picker>.craft-card-control{display:none}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel .craft-card-picker>[data-craft-corrosion-row]:empty{display:none}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel[data-slot-empty="true"] .craft-card-picker-actions{display:none}
 @media (max-width:1100px){
   #equipment-crafter:has(>#equipment-crafter-body>.item-card-crafter.craft-affix-panel-open){width:min(660px,calc(94vw / var(--page-zoom)))}
-  :is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-card-stage{flex-direction:column;align-items:center;overflow:auto}
-  :is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter.craft-affix-panel-open .craft-card-wrap{flex:none}
-  :is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel{flex:none;width:min(620px,100%)}
-  :is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-list{max-height:340px}
+  :is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .craft-card-stage{flex-direction:column;align-items:center;overflow:auto}
+  :is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter.craft-affix-panel-open .craft-card-wrap{flex:none}
+  :is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel{flex:none;width:min(620px,100%)}
+  :is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel-list{max-height:340px}
 }
 /* Craft Legendary in the side panel: a selected Legendary Mod line's own row sits docked in the Selected slot area (its choice selects
    hidden there: the panel's lists drive them; its Normal / Corroded chip stays) and a summary row holds its place on the card; the Aember section outlines when
    selected. A line with nothing to choose shows no list. */
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel[data-no-list="true"] .craft-affix-panel-search,
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel[data-no-list="true"] .craft-affix-panel-head,
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel[data-no-list="true"] .craft-affix-panel-list{display:none}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel[data-no-list="true"] .craft-affix-panel-slot{flex:1 1 auto;margin-top:6px;border-top:0}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-group{margin:6px 2px 0;color:#b89a7d;font-size:.62rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-group:first-child{margin-top:0}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option-text>b{margin-right:4px;color:#f9ca65;font-size:.66rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel .legendary-mod-control>.legendary-ring-choice{display:none}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel .legendary-mod-control{padding:6px 2px;border:0;background:transparent}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel[data-no-list="true"] .craft-affix-panel-search,
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel[data-no-list="true"] .craft-affix-panel-head,
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel[data-no-list="true"] .craft-affix-panel-list{display:none}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel[data-no-list="true"] .craft-affix-panel-slot{flex:1 1 auto;margin-top:6px;border-top:0}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel-group{margin:6px 2px 0;color:#b89a7d;font-size:.62rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel-group:first-child{margin-top:0}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-option-text>b{margin-right:4px;color:#f9ca65;font-size:.66rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel .legendary-mod-control>.legendary-ring-choice{display:none}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel .legendary-mod-control{padding:6px 2px;border:0;background:transparent}
 #equipment-crafter-body .legendary-line-summary .craft-card-row-button{font-size:.78rem;line-height:1.4}
-:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-card-aember.craft-card-selected{outline:1px solid #f9ca65;outline-offset:-1px;box-shadow:0 0 10px rgba(249,202,101,.18)}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .item-card-crafter .craft-card-aember.craft-card-selected{outline:1px solid #f9ca65;outline-offset:-1px;box-shadow:0 0 10px rgba(249,202,101,.18)}
 #equipment-crafter-body .legendary-config-layout:has([data-craft-affix-panel]) [data-legendary-card] .legendary-mod-control>.legendary-ring-choice{display:none}
 /* The panel's search field (between the tabs and the heading), in the planner's search-field look. */
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-search{display:flex;flex:none;align-items:center;gap:7px;margin:9px 0 0;padding:0 9px;height:32px;border:1px solid #3a4452;border-radius:4px;background:#0d131b;color:#9aa6b4;font-size:.8rem}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-search:focus-within{border-color:#786044}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-search input{flex:1 1 auto;min-width:0;height:28px;padding:0;border:0;background:transparent;color:#e7edf4;font:inherit;font-size:.76rem;outline:none}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-search input::placeholder{color:#6f7b89}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel-search{display:flex;flex:none;align-items:center;gap:7px;margin:9px 0 0;padding:0 9px;height:32px;border:1px solid #3a4452;border-radius:4px;background:#0d131b;color:#9aa6b4;font-size:.8rem}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel-search:focus-within{border-color:#786044}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel-search input{flex:1 1 auto;min-width:0;height:28px;padding:0;border:0;background:transparent;color:#e7edf4;font:inherit;font-size:.76rem;outline:none}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel-search input::placeholder{color:#6f7b89}
 /* A Vorax graft line's donor legendary icon at the row's left (an empty spacer when the donor is unknown). */
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option.with-donor-icon{grid-template-columns:32px minmax(0,1fr) auto 18px}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-option.with-donor-icon{grid-template-columns:32px minmax(0,1fr) auto 18px}
 /* Graft rows on the legendary card art (user request 2026-12-04), with a dark wash so the text stays readable. */
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option.with-donor-icon{border-color:#6b4f2c;background-color:#2b1c13;background-image:linear-gradient(rgba(20,12,6,.22),rgba(20,12,6,.22)),url("./assets/legendary-gear-background-tile.webp");background-position:center top;background-size:100% auto;background-repeat:no-repeat;color:#f6eadb}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option.with-donor-icon:hover:not(:disabled){border-color:#c98a3c;background-image:linear-gradient(rgba(20,12,6,.1),rgba(20,12,6,.1)),url("./assets/legendary-gear-background-tile.webp")}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option.with-donor-icon.checked{border-color:#f9ca65;box-shadow:0 0 0 1px rgba(249,202,101,.35) inset;background-image:linear-gradient(rgba(255,190,90,.08),rgba(255,190,90,.08)),url("./assets/legendary-gear-background-tile.webp")}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option-icon{display:block;width:32px;height:32px;margin:-4px -2px -4px -4px;align-self:center;object-fit:contain;border:0;border-radius:0;background:none;box-shadow:none;transform:scale(1.15)}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-option.with-donor-icon{border-color:#6b4f2c;background-color:#2b1c13;background-image:linear-gradient(rgba(20,12,6,.22),rgba(20,12,6,.22)),url("./assets/legendary-gear-background-tile.webp");background-position:center top;background-size:100% auto;background-repeat:no-repeat;color:#f6eadb}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-option.with-donor-icon:hover:not(:disabled){border-color:#c98a3c;background-image:linear-gradient(rgba(20,12,6,.1),rgba(20,12,6,.1)),url("./assets/legendary-gear-background-tile.webp")}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-option.with-donor-icon.checked{border-color:#f9ca65;box-shadow:0 0 0 1px rgba(249,202,101,.35) inset;background-image:linear-gradient(rgba(255,190,90,.08),rgba(255,190,90,.08)),url("./assets/legendary-gear-background-tile.webp")}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-option-icon{display:block;width:32px;height:32px;margin:-4px -2px -4px -4px;align-self:center;object-fit:contain;border:0;border-radius:0;background:none;box-shadow:none;transform:scale(1.15)}
 #equipment-crafter-body i.craft-affix-option-icon{transform:none}
 /* Craft Legendary's picker step (user request 2026-12-03, "use this space for more legendary cards"): no aside, the results grid spans
    the dialog's width with as many ~250 px columns as fit (4 at the default width, fewer when narrow) and fills its height to the footer. */
@@ -5502,7 +5502,7 @@ body.layout-tabs .planner-tooltip.damage-limit-tooltip .skill-tooltip-head.damag
 #equipment-crafter-body .vorax-select-layout .vorax-base-grid{grid-template-columns:repeat(5,minmax(0,1fr))}
 @media(max-width:800px){#equipment-crafter-body .vorax-select-layout .vorax-base-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 /* A Vorax graft row's donor icon in the card's chip column (no frame; the row keeps its legendary styling). */
-:is(#equipment-crafter-body,#hero-memory-content) .craft-card-row-summary>.craft-card-donor-icon{display:block;justify-self:start;width:30px;height:30px;margin:-6px 0;object-fit:contain}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-card-row-summary>.craft-card-donor-icon{display:block;justify-self:start;width:30px;height:30px;margin:-6px 0;object-fit:contain}
 /* A Vorax Legendary graft line's donor icon in the item tooltip and preview cards, in the tier badge's place (user request 2026-12-04). */
 .equipment-preview .item-mod-section li:has(.affix-donor-icon){display:grid;grid-template-columns:auto 1fr;gap:6px;align-items:center}.affix-donor-icon{display:block;width:30px;height:30px;margin:-6px 0;object-fit:contain}.gear-tooltip-body li>.affix-donor-icon{margin:-7px -5px -6px -8px}
 /* A wrapped line keeps its donor icon centred on the text (user request 2026-12-04). */
@@ -5567,7 +5567,135 @@ body.layout-tabs .planner-tooltip.damage-limit-tooltip .skill-tooltip-head.damag
 #hero-memory-content .memory-heading-chip:hover{color:#e7edf4}
 #hero-memory-content .memory-heading-chip:has(input:focus-visible){outline:2px solid #f9ca65;outline-offset:1px}
 /* Red graft donors (user request 2026-12-04; app.js RED_GRAFT_DONORS): the Vorax limb picker's red card art for their graft rows. */
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option.with-donor-icon.red-donor{border-color:#8d3a2c;background-color:#2d1110;background-image:linear-gradient(rgba(20,6,6,.22),rgba(20,6,6,.22)),url("./assets/ultimate-memory-vorax-background.png")}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option.with-donor-icon.red-donor:hover:not(:disabled){border-color:#ff6a55;background-image:linear-gradient(rgba(255,110,90,.1),rgba(255,110,90,.1)),url("./assets/ultimate-memory-vorax-background.png")}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option.with-donor-icon.red-donor.checked{border-color:#ff6a55;box-shadow:0 0 0 1px rgba(255,106,85,.4) inset;background-image:linear-gradient(rgba(255,110,90,.12),rgba(255,110,90,.12)),url("./assets/ultimate-memory-vorax-background.png")}
-:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-note{margin:0 2px 2px;color:#d6c39a;font-size:.7rem;font-style:italic}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-option.with-donor-icon.red-donor{border-color:#8d3a2c;background-color:#2d1110;background-image:linear-gradient(rgba(20,6,6,.22),rgba(20,6,6,.22)),url("./assets/ultimate-memory-vorax-background.png")}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-option.with-donor-icon.red-donor:hover:not(:disabled){border-color:#ff6a55;background-image:linear-gradient(rgba(255,110,90,.1),rgba(255,110,90,.1)),url("./assets/ultimate-memory-vorax-background.png")}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-option.with-donor-icon.red-donor.checked{border-color:#ff6a55;box-shadow:0 0 0 1px rgba(255,106,85,.4) inset;background-image:linear-gradient(rgba(255,110,90,.12),rgba(255,110,90,.12)),url("./assets/ultimate-memory-vorax-background.png")}
+:is(#equipment-crafter-body,#hero-memory-content,#slate-crafter-body,#prism-crafter-form) .craft-affix-panel-note{margin:0 2px 2px;color:#d6c39a;font-size:.7rem;font-style:italic}
+/* The Divinity Slate crafter on the gear item card's layout (user request 2026-12-04; renderSlateCrafter): the strip (gods, Nether King
+   types or legendary templates as picture tiles, the shape tiles with Rotate / Flip), the slate card on the left in the slate tooltip's
+   art and the always-open side panel on the right; the shared .item-card-crafter / .craft-affix-panel rules do the rest. */
+.slate-inventory.slate-crafting{width:min(1180px,calc(96vw / var(--page-zoom)));height:min(820px,calc(92vh / var(--page-zoom)))}
+#slate-crafter-body .slate-card-crafter{box-sizing:border-box;height:100%;overflow:hidden;padding:10px 18px 14px}
+#slate-crafter-body .slate-card-crafter .craft-card-stage{flex:1 1 auto;flex-direction:row;align-items:stretch;justify-content:center;overflow:hidden}
+#slate-crafter-body .slate-card-crafter .craft-card-wrap{flex:1 1 auto;width:auto;max-width:560px;min-height:0}
+#slate-crafter-body .slate-card-crafter .craft-item-card.slate-craft-item{flex:1 1 auto;margin:0;overflow:hidden;border:1px solid #786044;border-bottom:2px solid #25cdec;color:#e6eaf0;background-color:#071316;background-image:url("./assets/slate-preview-tooltip-background.png");background-position:center;background-size:cover;background-repeat:no-repeat}
+#slate-crafter-body .slate-card-crafter .craft-item-card.slate-craft-item.nether{border-bottom-color:#f66f18}
+#slate-crafter-body .slate-card-crafter .craft-item-card.slate-craft-item.slate-card-legendary{border-bottom-color:#ff7818}
+#slate-crafter-body .slate-craft-item .craft-card-body{flex:1 1 auto;min-height:0;overflow:auto;margin-top:8px}
+#slate-crafter-body .slate-card-head{display:grid;grid-template-columns:64px minmax(0,1fr);gap:12px;align-items:center;padding:0 0 10px}
+#slate-crafter-body .slate-card-head strong{display:block;color:var(--talent-emblem,#41c9ed);font-size:1rem;line-height:1.25}
+#slate-crafter-body .slate-craft-item.nether .slate-card-head strong,#slate-crafter-body .slate-craft-item.slate-card-legendary .slate-card-head strong{color:#ff8b32}
+#slate-crafter-body .slate-card-head small{display:block;margin-top:4px;color:#aeb5c0;font-size:.64rem;letter-spacing:.06em}
+#slate-crafter-body .slate-card-art{display:grid;place-items:center;width:64px;height:64px;overflow:hidden}
+#slate-crafter-body .slate-card-art>img{display:block;width:58px;height:58px;max-width:58px;max-height:58px;object-fit:contain;transform-origin:center}
+#slate-crafter-body .slate-card-art>.god-slate-shape{width:48px;height:48px}
+#slate-crafter-body .slate-card-art>.slate-craft-growth{position:relative;display:block;zoom:1.6}
+#slate-crafter-body .slate-craft-item .craft-card-section h4{display:flex;justify-content:space-between;gap:8px;margin:0 0 6px}
+#slate-crafter-body .slate-card-row-summary{grid-template-columns:minmax(0,1fr)}
+#slate-crafter-body .slate-card-affix,#slate-crafter-body .slate-affix-option .craft-affix-option-text,#slate-crafter-body .slate-panel-slot-choice{display:grid;gap:2px;justify-items:start}
+#slate-crafter-body .slate-affix-meta{display:block;color:#9aa6b4;font-size:.64rem;font-weight:600;font-style:normal;letter-spacing:.02em}
+#slate-crafter-body .slate-affix-option .craft-affix-option-text small.slate-affix-meta{color:#9aa6b4;font-style:normal}
+#slate-crafter-body .slate-affix-meta .slate-affix-tree-name{color:var(--talent-emblem,#c9d2dc);font-weight:800}
+#slate-crafter-body .slate-affix-effect{display:block;white-space:normal}
+#slate-crafter-body .slate-affix-line{display:block;color:#aeb8c5;font-size:.68rem;font-style:normal}
+#slate-crafter-body .craft-card-empty small{color:#8e9aa8;font-size:.64rem}
+#slate-crafter-body .slate-craft-item .core-slate-badge,#slate-crafter-body .slate-affix-panel .core-slate-badge{display:inline-block;padding:1px 6px;border:1px solid #ad7734;border-radius:3px;color:#ffce7a;background:#3b2818;font:700 .56rem/1.2 Arial,sans-serif;letter-spacing:.07em;text-transform:uppercase}
+#slate-crafter-body .slate-craft-item .max-divinity-badge,#slate-crafter-body .slate-affix-panel .max-divinity-badge{margin-top:2px;padding:1px 5px;font-size:.56rem}
+#slate-crafter-body .slate-card-affix .sparks-preview-direction,#slate-crafter-body .slate-affix-option .sparks-preview-direction,#slate-crafter-body .slate-panel-slot-choice .sparks-preview-direction{display:flex;align-items:center;gap:8px;margin:0 0 2px}
+#slate-crafter-body .sparks-preview-arrow{width:24px;height:24px;font-size:1rem}
+#slate-crafter-body .sparks-preview-direction strong{color:#ffd18a;font:700 .72rem/1.2 Arial,sans-serif}
+#slate-crafter-body .slate-craft-item .craft-card-fixed{display:block;padding:4px 7px;font-size:.76rem;line-height:1.45;color:#d9dee6}
+#slate-crafter-body .slate-craft-item .craft-card-fixed b{color:#ffb070}
+#slate-crafter-body .slate-craft-item .notice{margin:0 0 6px;font-size:.7rem}
+#slate-crafter-body .slate-card-choose{display:block;margin:20px 6px;color:#aeb7c5;font-size:.78rem;font-style:italic}
+#slate-crafter-body .slate-affix-panel{flex:0 0 440px;width:440px}
+/* The Brand and legendary pools hold about 900 to 1000 talents: rows off screen skip layout. */
+#slate-crafter-body .slate-affix-option{content-visibility:auto;contain-intrinsic-size:auto 52px}
+#slate-crafter-body .slate-panel-slot-choice{margin:0 2px 8px;font-size:.74rem;line-height:1.4}
+#slate-crafter-body .slate-card-crafter .slate-inventory-actions{position:static;display:flex;flex:none;justify-content:flex-end;gap:10px;width:100%}
+#slate-crafter-body .slate-card-crafter .slate-inventory-actions .button{flex:0 0 auto;min-width:160px;min-height:38px}
+/* The strip: picture tiles (a god's one-piece slate, a Nether King type, a legendary template) and the shape tiles. */
+#slate-crafter-body .slate-craft-strip{gap:16px}
+#slate-crafter-body .slate-strip-tiles{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+#slate-crafter-body .slate-strip-tile{display:grid;grid-template-rows:44px auto;justify-items:center;align-content:start;gap:2px;width:84px;min-height:72px;padding:4px 3px 3px;border:1px solid #3a4452;border-radius:4px;background:#0d131b;color:#9aa6b4;font:inherit;font-size:.6rem;line-height:1.15;cursor:pointer;opacity:.74;transition:opacity .12s,border-color .12s}
+#slate-crafter-body .slate-strip-tile img{width:44px;height:44px;object-fit:contain}
+#slate-crafter-body .slate-strip-tile span{display:-webkit-box;max-width:100%;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;text-align:center;white-space:normal}
+#slate-crafter-body .slate-strip-tile.slate-god-tile span{color:var(--talent-emblem,#9aa6b4)}
+#slate-crafter-body .slate-strip-tile:hover,#slate-crafter-body .slate-strip-tile:focus-visible{opacity:1;border-color:#786044;color:#e7edf4}
+#slate-crafter-body .slate-strip-tile.active{opacity:1;border-color:#f9ca65;color:#fff1bd;box-shadow:0 0 0 1px rgba(249,202,101,.35),0 0 10px rgba(249,202,101,.18)}
+#slate-crafter-body .slate-strip-shapes{display:flex;flex-wrap:nowrap;align-items:center;gap:6px;padding-left:14px;border-left:1px solid rgba(120,96,68,.55)}
+#slate-crafter-body .slate-strip-shapes>button,#slate-crafter-body .slate-strip-shapes.native-slate-assets>button{box-sizing:border-box;display:grid;place-items:center;flex:0 0 52px;width:52px;height:52px;padding:3px;border:1px solid #3a4452;border-radius:4px;background:#0d131b;cursor:pointer}
+#slate-crafter-body .slate-strip-shapes>button img,#slate-crafter-body .slate-strip-shapes.native-slate-assets>button img{width:44px;height:44px;max-width:44px;max-height:44px;object-fit:contain}
+#slate-crafter-body .slate-strip-shapes>button.active{border-color:#f9ca65;background:rgba(249,202,101,.12);box-shadow:0 0 0 1px rgba(249,202,101,.35)}
+#slate-crafter-body .slate-strip-shapes .slate-shape-preview,#slate-crafter-body .slate-strip-shapes.native-slate-assets .slate-shape-preview{box-sizing:border-box;display:grid;place-items:center;flex:0 0 58px;width:58px;height:58px;min-height:0;overflow:hidden;border:1px dashed #4a5566;border-radius:4px}
+#slate-crafter-body .slate-strip-shapes .slate-shape-preview img,#slate-crafter-body .slate-strip-shapes.native-slate-assets .slate-shape-preview img{width:48px;height:48px;max-width:48px;max-height:48px;object-fit:contain;transform-origin:center;transition:transform .15s ease}
+#slate-crafter-body .slate-strip-shapes .slate-transform-options{display:grid;gap:3px}
+#slate-crafter-body .slate-strip-shapes .slate-transform-options button{height:20px;padding:0 8px;border:1px solid #786044;border-radius:3px;background:linear-gradient(180deg,#3c3224,#202025);color:#f9ca65;font:inherit;font-size:.62rem;font-weight:700;cursor:pointer;white-space:nowrap}
+#slate-crafter-body .slate-strip-shapes .slate-transform-options button:hover,#slate-crafter-body .slate-strip-shapes .slate-transform-options button:focus-visible{border-color:#e7b35d;color:#fff1bd}
+#slate-crafter-body .slate-strip-shapes .slate-transform-note{color:#9aa6b4;font-size:.62rem}
+@media (max-width:1100px){
+  #slate-crafter-body .slate-card-crafter{overflow:auto}
+  #slate-crafter-body .slate-card-crafter .craft-card-stage{flex-direction:column;align-items:center;overflow:visible}
+  #slate-crafter-body .slate-affix-panel{flex:none;width:min(620px,100%)}
+}
+#slate-crafter-body .slate-card-crafter .slate-inventory-actions .button:disabled{opacity:.45;cursor:not-allowed}
+/* The prism crafter on the gear item card's layout (user request 2026-12-04; renderPrismCrafter): the strip (Inverse Image and the
+   Ethereal Prism bases as picture tiles), the prism card on the left and the always-open side panel on the right; the old preview aside
+   is not shown. The shared .item-card-crafter / .craft-affix-panel rules do the rest. */
+.prism-crafter-dialog.prism-card-crafting{width:min(1180px,calc(calc(100vw / var(--page-zoom)) - 24px));height:min(860px,calc(calc(100vh / var(--page-zoom)) - 24px))}
+.prism-crafter-dialog.prism-card-crafting .prism-crafter-layout{display:flex;padding:0;gap:0}
+.prism-crafter-dialog.prism-card-crafting .prism-crafter-layout>aside{display:none}
+.prism-crafter-dialog.prism-card-crafting #prism-crafter-form{display:flex;flex:1 1 auto;min-width:0;min-height:0;padding:0;overflow:hidden}
+#prism-crafter-form .prism-card-crafter{box-sizing:border-box;width:100%;height:100%;overflow:hidden;padding:10px 18px 12px}
+#prism-crafter-form .prism-card-crafter .craft-card-stage{flex:1 1 auto;flex-direction:row;align-items:stretch;justify-content:center;overflow:hidden}
+#prism-crafter-form .prism-card-crafter .craft-card-wrap{flex:1 1 auto;width:auto;max-width:560px;min-height:0}
+#prism-crafter-form .prism-card-crafter .craft-item-card.prism-craft-card{flex:1 1 auto;margin:0;overflow:hidden;border:1px solid #806037;border-bottom:2px solid #e97717;color:#e8e6e3;background:radial-gradient(circle at 18% 0,rgba(255,138,49,.16),transparent 55%),linear-gradient(180deg,#221a12,#14110d)}
+#prism-crafter-form .prism-card-crafter .craft-item-card.prism-craft-card.inverse{border-bottom-color:#f0545b;background:radial-gradient(circle at 18% 0,rgba(255,104,94,.16),transparent 55%),linear-gradient(180deg,#24161a,#140f12)}
+#prism-crafter-form .prism-craft-card .craft-card-body{flex:1 1 auto;min-height:0;overflow:auto;margin-top:8px}
+#prism-crafter-form .prism-card-head{display:grid;grid-template-columns:64px minmax(0,1fr);gap:12px;align-items:center;padding:0 0 10px}
+#prism-crafter-form .prism-card-art{display:grid;place-items:center;width:64px;height:64px;color:#ff8a31;font-size:1.6rem}
+#prism-crafter-form .prism-card-art img{width:60px;height:60px;object-fit:contain}
+#prism-crafter-form .prism-card-head strong{display:block;color:#ff8a31;font-size:1rem;line-height:1.25}
+#prism-crafter-form .prism-craft-card.inverse .prism-card-head strong{color:#ff685e}
+#prism-crafter-form .prism-card-head small{display:block;margin-top:4px;color:#c4b29d;font-size:.64rem;letter-spacing:.06em}
+#prism-crafter-form .prism-card-area{margin:0 0 6px;color:#c9bba8;font-size:.74rem}
+#prism-crafter-form .prism-card-area strong{color:#fff1bd}
+#prism-crafter-form .prism-craft-card .craft-card-section h4{display:flex;justify-content:space-between;gap:8px;margin:0 0 6px}
+#prism-crafter-form .prism-craft-card .craft-card-fixed{display:block;padding:4px 7px;font-size:.76rem;line-height:1.45}
+#prism-crafter-form .prism-card-choose{display:block;margin:20px 6px;color:#c9bba8;font-size:.78rem;font-style:italic}
+#prism-crafter-form .prism-roll-range{color:#9aa6b4;font-size:.66rem}
+#prism-crafter-form .prism-card-value.negative{color:#ff555c}
+#prism-crafter-form .prism-card-value.positive{color:#25cc78}
+#prism-crafter-form .prism-card-value.zero{color:#aeb7c5}
+#prism-crafter-form .prism-scale-chip{display:inline-grid;place-items:center;justify-self:start;min-width:27px;height:16px;padding:0 4px;border:1px solid #6b5a43;border-radius:3px;color:#d6c39a;background:#1d1812;font-size:.58rem;font-weight:800;line-height:1}
+#prism-crafter-form .prism-scale-chip.amplified{border-color:#d69842;color:#ffe0a5;background:#493015}
+#prism-crafter-form .craft-affix-option>.prism-scale-chip{justify-self:end}
+#prism-crafter-form .prism-affix-panel{flex:0 0 440px;width:440px}
+#prism-crafter-form .prism-panel-slot-choice{margin:0 2px 8px;font-size:.74rem;line-height:1.4}
+#prism-crafter-form .prism-panel-roll{display:grid;gap:8px}
+/* The strip: Inverse Image and the Ethereal Prism bases as compact picture tiles. */
+#prism-crafter-form .prism-strip-tiles{display:flex;flex-wrap:wrap;justify-content:center;gap:5px;max-width:1120px}
+#prism-crafter-form .prism-strip-tile{display:grid;grid-template-rows:34px auto;justify-items:center;align-content:start;gap:1px;width:78px;min-height:58px;padding:3px 2px;border:1px solid #3a4452;border-radius:4px;background:#0d131b;color:#9aa6b4;font:inherit;font-size:.56rem;line-height:1.12;cursor:pointer;opacity:.76;transition:opacity .12s,border-color .12s}
+#prism-crafter-form .prism-strip-tile img{width:34px;height:34px;object-fit:contain}
+#prism-crafter-form .prism-strip-tile>i{color:#ff8a31;font-size:1.2rem;font-style:normal;line-height:34px}
+#prism-crafter-form .prism-strip-tile span{display:-webkit-box;max-width:100%;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;text-align:center}
+#prism-crafter-form .prism-strip-tile.prism-inverse-tile span{color:#ff9c95}
+#prism-crafter-form .prism-strip-tile:hover:not(:disabled),#prism-crafter-form .prism-strip-tile:focus-visible{opacity:1;border-color:#786044;color:#e7edf4}
+#prism-crafter-form .prism-strip-tile.active{opacity:1;border-color:#f9ca65;color:#fff1bd;box-shadow:0 0 0 1px rgba(249,202,101,.35),0 0 10px rgba(249,202,101,.18)}
+#prism-crafter-form .prism-strip-tile:disabled{opacity:.3;cursor:not-allowed}
+@media (max-width:1100px){
+  #prism-crafter-form .prism-card-crafter{overflow:auto}
+  #prism-crafter-form .prism-card-crafter .craft-card-stage{flex-direction:column;align-items:center;overflow:visible}
+  #prism-crafter-form .prism-affix-panel{flex:none;width:min(620px,100%)}
+}
+/* The prism panel's tier tabs (Micro / Medium / Legendary Medium Talent / Other) wrap rather than run past the panel. */
+#prism-crafter-form .prism-affix-panel .craft-affix-panel-tab{white-space:normal;line-height:1.15;padding:6px 4px 7px}
+/* Max Active Divinity copies left out (user request 2026-12-04): the curse limit's red ring on the board piece (class curse-limit-item),
+   traced along the slate's own exterior edges (markExteriorEdges, the Judgment outline's method) on the board and the Overview's
+   small copy (scaled ×0.54, so thicker there); not on the inventory tile (user request 2026-12-04); the tooltip line gets a red edge. */
+.slate-piece.max-active-limited{z-index:3}
+.slate-piece.max-active-limited i::before{content:"";position:absolute;z-index:4;top:var(--max-active-top-inset,0);right:var(--max-active-right-inset,0);bottom:var(--max-active-bottom-inset,0);left:var(--max-active-left-inset,0);box-sizing:border-box;border-style:solid;border-color:#e33349;border-width:var(--max-active-top-border,0) var(--max-active-right-border,0) var(--max-active-bottom-border,0) var(--max-active-left-border,0);filter:drop-shadow(0 0 3px rgba(227,51,73,.95)) drop-shadow(0 0 7px rgba(227,51,73,.7));pointer-events:none}
+.overview-slates .slate-piece.max-active-limited i::before{border-width:calc(var(--max-active-top-border,0px)*1.7) calc(var(--max-active-right-border,0px)*1.7) calc(var(--max-active-bottom-border,0px)*1.7) calc(var(--max-active-left-border,0px)*1.7)}
+.planner-tooltip.slate-tooltip .slate-craft-affix-preview li.max-active-off{margin-left:-7px;padding:5px 7px;border-left:3px solid #e33349;background:rgba(227,51,73,.12)}
+.planner-tooltip.slate-tooltip .slate-copied-affixes.max-active-off{border-color:#e33349;border-left-color:#e33349;background:rgba(227,51,73,.12)}
+.planner-tooltip .max-active-off-badge{display:inline-block;margin:0}
