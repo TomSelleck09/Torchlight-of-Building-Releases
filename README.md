@@ -4,8 +4,6 @@ An unofficial, fan-made build planner and damage calculator for **Torchlight: In
 
 **▶ Use it in your browser: [tomselleck09.github.io/Torchlight-of-Building-Releases](https://tomselleck09.github.io/Torchlight-of-Building-Releases/)**
 
-**⬇ Or download the Windows app from [Releases](https://github.com/TomSelleck09/Torchlight-of-Building-Releases/releases/latest)**
-
 > **Calculations are a work in progress.** Many mechanics are modeled, but some are only partly modeled or not modeled yet. Every tooltip line has a badge (*In calc*, *Not modeled*, and so on), so you can see what is counted. Treat the figures as estimates, not exact in-game numbers.
 
 ## Modeled builds
@@ -16,9 +14,9 @@ The figures compare the planner's sustained damage on the Lv.85 training dummy a
 
 ## ⭐ Import from game
 
-If the game is installed on the same PC, one click imports the last character you logged into: gear, talents, skills, hero, pacts and more, all read from the game's local log.
+Import the last character you logged into: gear, talents, skills, hero, pacts and more, all read from the game's local log. Pick your `UE_game.log` when the planner asks for it.
 
-**Nothing is sent anywhere.** The import only reads files on your own PC.
+**Nothing is sent anywhere.** The import only reads the file you pick, in your browser.
 
 ## Features
 
@@ -32,34 +30,12 @@ If the game is installed on the same PC, one click imports the last character yo
 - Effective HP
 - Build library with export / import codes
 - Ctrl + F search
-- Built-in update check
 
-## Install and update
+## Use it
 
-Download the latest version from the **[Releases page](https://github.com/TomSelleck09/Torchlight-of-Building-Releases/releases/latest)**. There are two options:
+The planner runs in your browser: https://tomselleck09.github.io/Torchlight-of-Building-Releases/
 
-- **Installer** (`TLI-Build-Planner-Setup-0.2.0.exe`), recommended. It updates itself from inside the app.
-- **Portable** (`TLI-Build-Planner-0.2.0-portable.exe`), no install needed. The app tells you when a new version is out and opens this page.
-
-Prefer the browser? Use it online: https://tomselleck09.github.io/Torchlight-of-Building-Releases/ (Import from game asks you to pick your UE_game.log)
-
-**Windows SmartScreen:** the app isn't code-signed, so the first launch shows "Windows protected your PC". Click **More info → Run anyway**.
-
-**Updating**
-
-- **Installer:** the app checks for updates when it starts, and from **Help → Check for updates**. It then downloads the update and restarts.
-- **Portable:** download the new exe from the Releases page.
-
-**Requirements**
-
-- Windows 10 or 11, 64-bit
-- Import from game needs the game installed on the same PC
-
-## VirusTotal
-
-Scanned on VirusTotal: [Installer v0.2.0](https://www.virustotal.com/gui/file/1d5e263d6c13ff306e16ae9afb811f36cb77cb6900d41523dc5bea33d7174cdb) · [Portable v0.2.0](https://www.virustotal.com/gui/file/fe274fe2b91034d13c19150d8860c9d108fb6f651a4380db9047f15c53be6102)
-
-A few heuristic engines can flag unsigned Electron apps, so an occasional detection like that is expected.
+It always opens the latest version, so there is nothing to install or update. Your builds are saved in your browser.
 
 ## Disclaimer
 
