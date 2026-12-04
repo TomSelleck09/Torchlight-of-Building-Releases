@@ -207,7 +207,7 @@ export function lingerReactivationLayer(hit, path) {
   const share = hit.rate?.demolisherShare;
   if (!flagged.length || !(share > 0)) return null;
   const steady = flagged[0].component.hitsPerUse / share, seconds = flagged[0].component.lingerReactivation.lingerSeconds;
-  const keys = path.parts.filter((part) => flagged.some((item) => item.key === part.key) || part.key === "deterioration:reactivated").map((part) => part.key);
+  const keys = path.parts.filter((part) => flagged.some((item) => item.key === part.key) || part.key === "deterioration:reactivated" || part.key.startsWith("deterioration:reactivated:tick")).map((part) => part.key);
   if (!(steady > 0) || !(seconds > 0) || !keys.length) return null;
   const buff = `lingering:${hit.setupKey ?? hit.key}`;
   const modifier = { source: flagged[0].component.lingerReactivation.source || hit.name, text: `re-activated entities held at the hit ÷ the steady ${Math.round(steady * 1e4) / 1e4}`, layer: "additional", parts: keys, steadyAmount: 0, amount: (world) => (buffStacks(world, buff) / steady - 1) * 100 };

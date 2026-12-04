@@ -1024,6 +1024,7 @@ export const legendaryGearSs13 = [
   {
     "id": "Unholy_Prayer",
     "name": "Unholy Prayer",
+    "variant": "Agility",
     "level": 30,
     "slot": "leftRing",
     "icon": "./src/assets/tli/gear/Unholy_Prayer.webp",
@@ -1035,8 +1036,9 @@ export const legendaryGearSs13 = [
     "source": ""
   },
   {
-    "id": "Unholy_Prayer",
+    "id": "Unholy_Prayer_Focus",
     "name": "Unholy Prayer",
+    "variant": "Focus",
     "level": 30,
     "slot": "leftRing",
     "icon": "./src/assets/tli/gear/Unholy_Prayer.webp",
@@ -1048,8 +1050,9 @@ export const legendaryGearSs13 = [
     "source": ""
   },
   {
-    "id": "Unholy_Prayer",
+    "id": "Unholy_Prayer_Tenacity",
     "name": "Unholy Prayer",
+    "variant": "Tenacity",
     "level": 30,
     "slot": "leftRing",
     "icon": "./src/assets/tli/gear/Unholy_Prayer.webp",

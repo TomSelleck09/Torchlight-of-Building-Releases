@@ -202,3 +202,35 @@ export function exclusiveRevivalState(hero = {}, memory) {
   const applies = !reason;
   return { name, loadoutId, module, applies, reason, lines, intake: applies && !module ? lines.filter((line) => !line.pending).map((line) => line.intakeText) : [] };
 }
+
+/**
+ * A Lunar Phase revival's hero (the memory crafter's Lunar Phase tab, user request 2026-12-04): { loadoutId, hero, trait } from its
+ * "Hero Trait Exclusive: <hero> | <loadout>" line, so per hero loadout; null for a revival every hero can take (Artificial Moon,
+ * Discord of the Second Will, Radical Evolution Theory, Reactive Rainbow, Approaching Nightfall).
+ */
+export function lunarPhaseHero(name) {
+  const id = exclusiveRevivalLoadout(name), entry = id ? heroCatalogSs13.find((hero) => hero.id === id) : null;
+  return entry ? { loadoutId: id, hero: entry.name, trait: entry.trait } : null;
+}
+
+/**
+ * Lunar Phase memories follow the selected hero loadout (user rule 2026-12-04). Read by the UI layer only (src/app.js: the equip
+ * refusal, the dimmed picker rows and the auto-unequip); normalizePlannerState and the planner calculation read the memory slots as
+ * stored. A memory conflicts when a hero loadout (heroId, one of the hero catalog's) is selected and its revived Lunar Phase names
+ * another loadout; an any-hero phase never conflicts. Returns lunarPhaseHero's { loadoutId, hero, trait } or null.
+ */
+export function lunarPhaseConflict(memory, heroId) {
+  if (!heroId || !memory?.revivedAffix || !heroCatalogSs13.some((hero) => hero.id === heroId)) return null;
+  const info = lunarPhaseHero(normalizeRevivedAffix(memory.revivedAffix));
+  return info && info.loadoutId !== heroId ? info : null;
+}
+
+/** The given slots (tier keys of hero.equippedMemoryIds) holding a memory that conflicts with hero.selectedHeroId: [{ tier, memory, info }]. */
+export function mismatchedLunarSlots(hero = {}, tiers = []) {
+  const inventory = hero.memoryInventory || [];
+  return tiers.flatMap((tier) => {
+    const id = hero.equippedMemoryIds?.[tier], memory = id ? inventory.find((item) => item.id === id) : null;
+    const info = lunarPhaseConflict(memory, hero.selectedHeroId);
+    return info ? [{ tier, memory, info }] : [];
+  });
+}

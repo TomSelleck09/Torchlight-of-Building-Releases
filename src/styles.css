@@ -258,7 +258,7 @@ body.unified-planner .change-hero-button{display:inline-flex;align-items:center;
 body.unified-planner .change-hero-button:before{content:"↻";font-size:.78rem}
 body.unified-planner .change-hero-button:hover,body.unified-planner .change-hero-button:focus-visible{border-color:#57b8e9;color:#d4f2ff;background:#172738;text-decoration:none;outline:0;box-shadow:0 0 0 2px rgba(87,184,233,.14)}
 .hero-memory-dialog{width:min(440px,calc(92vw / var(--page-zoom)));padding:0;border:1px solid #3b4654;border-radius:7px;color:var(--text);background:#121820;box-shadow:0 28px 75px #000c}.hero-memory-dialog::backdrop{background:#02060bcc;backdrop-filter:blur(3px)}.hero-memory-dialog header{display:flex;align-items:center;justify-content:space-between;padding:15px 17px;border-bottom:1px solid #2d3744}.hero-memory-dialog header h2{margin:2px 0 0;font-size:1rem}.hero-memory-dialog header button{border:0;color:#9aa7b5;background:transparent;font-size:1.5rem;cursor:pointer}.hero-memory-dialog>label{display:grid;gap:8px;margin:18px;color:#9cabb9;font-size:.72rem}.hero-memory-dialog input,.hero-memory-dialog select{padding:11px;border:1px solid #394758;border-radius:5px;color:#eef3f7;background:#0a1018}.hero-memory-dialog footer{display:flex;justify-content:space-between;padding:14px 18px;border-top:1px solid #2d3744}
-.hero-memory-dialog{width:min(900px,calc(94vw / var(--page-zoom)));max-height:calc(86vh / var(--page-zoom));background:#1a1f26}.hero-memory-dialog header h2{color:#ff8d38}.hero-memory-inventory{display:flex;flex-direction:column;min-height:min(620px,calc(70vh / var(--page-zoom)))}.hero-memory-list{flex:1;min-height:0;overflow:auto;padding:18px}.hero-memory-empty{padding:55px 10px;color:#aab3bf;text-align:center}.hero-memory-empty .button{margin-top:20px}.hero-memory-item{display:grid;grid-template-columns:42px minmax(0,1fr) auto auto auto auto;gap:9px;align-items:center;margin-bottom:8px;padding:10px;border:1px solid #394552;border-radius:7px;background:#1d2632}.hero-memory-item>img{width:38px;height:38px;object-fit:contain}.hero-memory-item strong,.hero-memory-item small{display:block}.hero-memory-item small{margin-top:4px;color:#a8b4c2;font-size:.68rem}.hero-memory-item button{padding:6px 9px;border:1px solid #3a4654;border-radius:4px;color:#dce6ef;background:#252f3c;cursor:pointer}.hero-memory-item button:disabled{opacity:.4;cursor:default}.hero-memory-inventory-footer{display:flex;justify-content:flex-end;gap:9px;padding:14px 18px;border-top:1px solid #303a46}.hero-memory-craft{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(240px,1fr);gap:22px;height:min(690px,calc(75vh / var(--page-zoom)));padding:16px 22px}.hero-memory-form{display:grid;align-content:start;gap:15px;min-height:0;padding-right:15px;overflow:auto;border-right:1px solid #303945}.hero-memory-form>label{display:grid;gap:7px;color:#aeb8c5;font-size:.75rem}.hero-memory-form input,.hero-memory-form select{width:100%;box-sizing:border-box;padding:10px;border:1px solid #2d3948;border-radius:6px;color:#eaf0f6;background:#1d2632}.hero-memory-form input[type=range]{padding:0;accent-color:#ff861e}.hero-memory-form h3{margin:5px 0 0;color:#b0bac5;font-size:.75rem}.hero-memory-choice-row{display:flex;flex-wrap:wrap;gap:7px}.hero-memory-choice-row button{padding:8px 11px;border:1px solid #2b3544;border-radius:5px;color:#cbd5df;background:#202838;cursor:pointer}.hero-memory-choice-row button.active{border-color:#f4811c;color:#ffb36b;background:#34261c}.hero-memory-choice-row.rarities button.active{color:#fff;background:#a15b24}.hero-memory-form .memory-wax{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border:1px solid #2d3948;border-radius:6px}.hero-memory-form .memory-wax input{width:auto}.hero-memory-craft>aside{display:flex;flex-direction:column;min-height:0;color:#aeb9c5;font-size:.75rem}.hero-memory-preview{margin-top:9px;padding:13px;border:1px solid #5b4838;border-radius:8px;color:#e9e7e6;background:#271b16;line-height:1.4}.hero-memory-preview header{justify-content:start;gap:10px;padding:0 0 8px;border-bottom:1px solid #a65d2c}.hero-memory-preview header img{width:35px;height:35px;object-fit:contain}.hero-memory-preview header strong,.hero-memory-preview header small{display:block}.hero-memory-preview header strong{color:#ff9452}.hero-memory-preview header small{margin-top:3px;color:#d7b99f;text-transform:uppercase}.hero-memory-preview h4{margin:10px 0 3px;color:#bbad9e;font-size:.65rem;text-transform:uppercase}.hero-memory-preview>div:not(:first-child){margin:3px 0}.hero-memory-preview-empty{display:grid;place-items:center;min-height:150px;color:#a3acb7;text-align:center}.hero-memory-craft-actions{display:flex;gap:10px;margin-top:auto}.hero-memory-craft-actions button{flex:1}.hero-memory-craft-actions button:disabled{opacity:.45;cursor:default}@media(max-width:700px){.hero-memory-craft{grid-template-columns:1fr;height:min(700px,calc(78vh / var(--page-zoom)));overflow:auto}.hero-memory-form{max-height:calc(48vh / var(--page-zoom));border-right:0;border-bottom:1px solid #303945}.hero-memory-item{grid-template-columns:40px minmax(0,1fr) auto}.hero-memory-item button{grid-row:2}}
+.hero-memory-dialog{width:min(900px,calc(94vw / var(--page-zoom)));max-height:calc(86vh / var(--page-zoom));background:#1a1f26}.hero-memory-dialog header h2{color:#ff8d38}.hero-memory-inventory{display:flex;flex-direction:column;min-height:min(620px,calc(70vh / var(--page-zoom)))}.hero-memory-list{flex:1;min-height:0;overflow:auto;padding:18px}.hero-memory-empty{padding:55px 10px;color:#aab3bf;text-align:center}.hero-memory-empty .button{margin-top:20px}.hero-memory-item{display:grid;grid-template-columns:42px minmax(0,1fr) auto auto auto auto;gap:9px;align-items:center;margin-bottom:8px;padding:10px;border:1px solid #394552;border-radius:7px;background:#1d2632}.hero-memory-item>img{width:38px;height:38px;object-fit:contain}.hero-memory-item strong,.hero-memory-item small{display:block}.hero-memory-item small{margin-top:4px;color:#a8b4c2;font-size:.68rem}.hero-memory-item button{padding:6px 9px;border:1px solid #3a4654;border-radius:4px;color:#dce6ef;background:#252f3c;cursor:pointer}.hero-memory-item button:disabled{opacity:.4;cursor:default}.hero-memory-inventory-footer{display:flex;justify-content:flex-end;gap:9px;padding:14px 18px;border-top:1px solid #303a46}.hero-memory-craft{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(240px,1fr);gap:22px;height:min(690px,calc(75vh / var(--page-zoom)));padding:16px 22px}.hero-memory-form{display:grid;align-content:start;gap:15px;min-height:0;padding-right:15px;overflow:auto;border-right:1px solid #303945}.hero-memory-form>label{display:grid;gap:7px;color:#aeb8c5;font-size:.75rem}.hero-memory-form input,.hero-memory-form select{width:100%;box-sizing:border-box;padding:10px;border:1px solid #2d3948;border-radius:6px;color:#eaf0f6;background:#1d2632}.hero-memory-form input[type=range]{padding:0;accent-color:#ff861e}.hero-memory-form h3{margin:5px 0 0;color:#b0bac5;font-size:.75rem}.hero-memory-choice-row{display:flex;flex-wrap:wrap;gap:7px}.hero-memory-choice-row button{padding:8px 11px;border:1px solid #2b3544;border-radius:5px;color:#cbd5df;background:#202838;cursor:pointer}.hero-memory-choice-row button.active{border-color:#f4811c;color:#ffb36b;background:#34261c}.hero-memory-choice-row.rarities button.active{color:#fff;background:#a15b24}:is(.hero-memory-form,.memory-craft-toggles) .memory-wax{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border:1px solid #2d3948;border-radius:6px}:is(.hero-memory-form,.memory-craft-toggles) .memory-wax input{width:auto}.hero-memory-craft>aside{display:flex;flex-direction:column;min-height:0;color:#aeb9c5;font-size:.75rem}.hero-memory-preview{margin-top:9px;padding:13px;border:1px solid #5b4838;border-radius:8px;color:#e9e7e6;background:#271b16;line-height:1.4}.hero-memory-preview header{justify-content:start;gap:10px;padding:0 0 8px;border-bottom:1px solid #a65d2c}.hero-memory-preview header img{width:35px;height:35px;object-fit:contain}.hero-memory-preview header strong,.hero-memory-preview header small{display:block}.hero-memory-preview header strong{color:#ff9452}.hero-memory-preview header small{margin-top:3px;color:#d7b99f;text-transform:uppercase}.hero-memory-preview h4{margin:10px 0 3px;color:#bbad9e;font-size:.65rem;text-transform:uppercase}.hero-memory-preview>div:not(:first-child){margin:3px 0}.hero-memory-preview-empty{display:grid;place-items:center;min-height:150px;color:#a3acb7;text-align:center}.hero-memory-craft-actions{display:flex;gap:10px;margin-top:auto}.hero-memory-craft-actions button{flex:1}.hero-memory-craft-actions button:disabled{opacity:.45;cursor:default}@media(max-width:700px){.hero-memory-craft{grid-template-columns:1fr;height:min(700px,calc(78vh / var(--page-zoom)));overflow:auto}.hero-memory-form{max-height:calc(48vh / var(--page-zoom));border-right:0;border-bottom:1px solid #303945}.hero-memory-item{grid-template-columns:40px minmax(0,1fr) auto}.hero-memory-item button{grid-row:2}}
 .hero-memory-choice-row.memory-types button{display:inline-flex;align-items:center;gap:7px}
 .hero-memory-choice-row.memory-types img{width:24px;height:26px;object-fit:contain}
 .memory-rarity-normal{--memory-accent:#d6dce2;--memory-tint:#343b44}
@@ -280,7 +280,7 @@ body.unified-planner .change-hero-button:hover,body.unified-planner .change-hero
 .memory-base-reduction-tag,.planner-tooltip .memory-base-reduction-tag{display:inline;color:var(--muted);font-size:.86em;font-weight:400;text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--muted) 60%,transparent);text-underline-offset:2px;white-space:nowrap}
 .hero-memory-preview .memory-base-slot-line{color:#c5cdd6}.hero-memory-preview .memory-base-slot-line b{color:#f1f4f7}
 .hero-memory-preview .memory-base-slot-note{color:var(--muted);font-style:italic}
-.hero-memory-preview.memory-rarity-normal .memory-base-reduction-tag,.hero-memory-preview.memory-rarity-normal .memory-base-slot-note,.hero-memory-preview.memory-rarity-normal .memory-base-slot-line,.planner-tooltip.memory-tooltip[data-rarity="normal"] .memory-base-reduction-tag{color:#2a3036}
+.hero-memory-preview.memory-rarity-normal .memory-base-reduction-tag,.hero-memory-preview.memory-rarity-normal .memory-base-slot-note,.hero-memory-preview.memory-rarity-normal .memory-base-slot-line,.planner-tooltip.memory-tooltip[data-rarity="normal"] .memory-base-reduction-tag{color:#9aa3ab}
 .hero-memory-preview.memory-rarity-normal .memory-base-slot-line b{color:#15191d}
 .hero-memory-socket.filled[class*="memory-rarity-"] .hero-memory-art{border-color:var(--memory-accent);box-shadow:0 0 10px color-mix(in srgb,var(--memory-accent) 40%,transparent)}
 .hero-memory-socket.filled[class*="memory-rarity-"] .hero-memory-art{background:var(--memory-accent)}
@@ -335,13 +335,13 @@ body.revival-alt-held .hero-memory-preview{min-height:0;overflow-y:auto}
 .hero-memory-item.incompatible{opacity:.62}
 .hero-memory-item.incompatible button:disabled{cursor:not-allowed}
 .memory-tier-row{display:flex;gap:3px}.memory-tier-row button{flex:1;padding:3px 6px;border:1px solid #526071;border-radius:4px;color:#b9c6d3;background:#2b3543;cursor:pointer}.memory-tier-row button.active{border-color:#ffad51;color:#ffd29a;background:#4b3522}.memory-roll-value{color:#ffbc70;font-size:.7rem}
-.memory-roll-controls{display:grid;grid-template-columns:minmax(0,1fr) 82px;gap:10px;align-items:center}.hero-memory-form .memory-roll-controls input[type=range]{min-width:0}.hero-memory-form .memory-roll-controls input[type=number]{width:82px;padding:7px 5px;text-align:center;font-variant-numeric:tabular-nums}
-.hero-memory-form .memory-wax{cursor:pointer}
-.hero-memory-form .memory-wax input[type="checkbox"]{flex:none;box-sizing:border-box;width:42px;height:24px;margin:0;padding:0;appearance:none;border:1px solid #526071;border-radius:14px;background:#303a47;cursor:pointer}
-.hero-memory-form .memory-wax input[type="checkbox"]::before{top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#e5ebf1;box-shadow:0 1px 3px #0007}
-.hero-memory-form .memory-wax input[type="checkbox"]:checked{border-color:#f59a3f;background:#b95e16}
-.hero-memory-form .memory-wax input[type="checkbox"]:checked::before{transform:translateX(18px);background:#fff3df}
-.hero-memory-form .memory-wax input[type="checkbox"]:focus-visible{outline:2px solid #ffb569;outline-offset:3px}
+.memory-roll-controls{display:grid;grid-template-columns:minmax(0,1fr) 82px;gap:10px;align-items:center}:is(.hero-memory-form,.memory-affix-panel) .memory-roll-controls input[type=range]{min-width:0}:is(.hero-memory-form,.memory-affix-panel) .memory-roll-controls input[type=number]{width:82px;padding:7px 5px;text-align:center;font-variant-numeric:tabular-nums}
+:is(.hero-memory-form,.memory-craft-toggles) .memory-wax{cursor:pointer}
+:is(.hero-memory-form,.memory-craft-toggles) .memory-wax input[type="checkbox"]{flex:none;box-sizing:border-box;width:42px;height:24px;margin:0;padding:0;appearance:none;border:1px solid #526071;border-radius:14px;background:#303a47;cursor:pointer}
+:is(.hero-memory-form,.memory-craft-toggles) .memory-wax input[type="checkbox"]::before{top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#e5ebf1;box-shadow:0 1px 3px #0007}
+:is(.hero-memory-form,.memory-craft-toggles) .memory-wax input[type="checkbox"]:checked{border-color:#f59a3f;background:#b95e16}
+:is(.hero-memory-form,.memory-craft-toggles) .memory-wax input[type="checkbox"]:checked::before{transform:translateX(18px);background:#fff3df}
+:is(.hero-memory-form,.memory-craft-toggles) .memory-wax input[type="checkbox"]:focus-visible{outline:2px solid #ffb569;outline-offset:3px}
 .planner-tooltip.hero-trait-tooltip{width:min(385px,calc(calc(100vw / var(--page-zoom)) - 24px));padding:12px;border:1px solid #4b5665;border-top:1px solid #6a7583;border-radius:7px;background:#151a21;clip-path:none;box-shadow:0 16px 42px rgba(0,0,0,.58)}.hero-trait-tooltip-head{display:flex;align-items:center;justify-content:space-between;gap:16px}.hero-trait-tooltip-head strong{color:#ffd21f;font-size:.91rem;line-height:1.25}.hero-trait-tooltip-head em{flex:0 0 auto;padding:3px 8px;border:1px solid #957a08;border-radius:12px;color:#ffd21f;background:#292509;font-size:.61rem;font-style:normal}.hero-trait-unlock{display:block;margin:8px 0 10px;color:#9ba9b8;font-size:.68rem}.hero-trait-effects{display:grid;gap:4px}.hero-trait-effects p{margin:0;color:#f0f3f6;font-size:.73rem;line-height:1.5}.hero-trait-effects .trait-other-value{color:#d5a928}.hero-trait-effects .trait-current-value{color:#48e390;font-weight:900;text-shadow:0 0 10px rgba(72,227,144,.22)}.hero-trait-effects .trait-separator{margin:0 2px;color:#778493}.hero-trait-source{display:block;margin-top:10px;padding-top:8px;border-top:1px solid #303945;color:#8794a2;font-size:.57rem;letter-spacing:.05em}
 .hero-trait-card{margin:13px;padding:13px;border-left:2px solid #a690e8;background:rgba(92,70,144,.13)}.hero-trait-card span,.hero-trait-card strong,.hero-trait-card small{display:block}.hero-trait-card span{color:#a99bd6;font-size:.61rem;text-transform:uppercase}.hero-trait-card strong{margin:3px 0}.hero-trait-card small{color:var(--muted);font-size:.68rem}
 .hero-quick-stats{display:grid;grid-template-columns:1fr 1fr 1fr;margin:13px;border-top:1px solid #343b48}.hero-quick-stats div{padding:12px 4px;text-align:center}.hero-quick-stats span,.hero-quick-stats strong{display:block}.hero-quick-stats span{color:var(--muted);font-size:.57rem;text-transform:uppercase}.hero-quick-stats strong{margin-top:3px;font-size:.77rem}.talent-board-tabs{padding:10px}.talent-board-tab{min-height:105px;padding:52px 10px 10px}.talent-board-tab:before{left:calc(50% - 16px);top:14px}.talent-board-tab strong,.talent-board-tab span{text-align:center}.talent-layout{min-width:0}.talent-tree-panel{min-width:0}.talent-stage{min-width:500px}
@@ -1917,7 +1917,7 @@ body.unified-planner .hero-memory-dialog .hero-memory-inventory-footer .button:h
 body.unified-planner .hero-memory-item{border-color:#695437;background:linear-gradient(100deg,rgba(210,151,63,.09),#192131 48%)}
 body.unified-planner .hero-memory-item button{border-color:#8d6937;color:#e6c991;background:linear-gradient(180deg,#3e3326,#1b2026)}
 body.unified-planner .hero-memory-item button:hover:not(:disabled){border-color:#e7b35d;color:#fff1bd;background:linear-gradient(180deg,#604525,#222329)}
-body.unified-planner .hero-memory-form .memory-roll-controls input[type=range]{
+body.unified-planner :is(.hero-memory-form,.memory-affix-panel) .memory-roll-controls input[type=range]{
   height:8px;
   appearance:none;
   border:1px solid #a67736;
@@ -1926,7 +1926,7 @@ body.unified-planner .hero-memory-form .memory-roll-controls input[type=range]{
   box-shadow:inset 0 1px 2px rgba(57,32,11,.6),0 0 8px rgba(232,173,79,.12);
   cursor:pointer;
 }
-body.unified-planner .hero-memory-form .memory-roll-controls input[type=range]::-webkit-slider-thumb{
+body.unified-planner :is(.hero-memory-form,.memory-affix-panel) .memory-roll-controls input[type=range]::-webkit-slider-thumb{
   width:17px;
   height:17px;
   appearance:none;
@@ -1935,7 +1935,7 @@ body.unified-planner .hero-memory-form .memory-roll-controls input[type=range]::
   background:radial-gradient(circle at 35% 30%,#fff0b0,#e8ad4f 58%,#a66b2c);
   box-shadow:0 1px 4px #0009,0 0 7px rgba(249,202,101,.45);
 }
-body.unified-planner .hero-memory-form .memory-roll-controls input[type=range]::-moz-range-thumb{
+body.unified-planner :is(.hero-memory-form,.memory-affix-panel) .memory-roll-controls input[type=range]::-moz-range-thumb{
   width:15px;
   height:15px;
   border:1px solid #ffe0a0;
@@ -1943,7 +1943,7 @@ body.unified-planner .hero-memory-form .memory-roll-controls input[type=range]::
   background:radial-gradient(circle at 35% 30%,#fff0b0,#e8ad4f 58%,#a66b2c);
   box-shadow:0 1px 4px #0009,0 0 7px rgba(249,202,101,.45);
 }
-body.unified-planner .hero-memory-form .memory-roll-controls input[type=range]:focus-visible{outline:2px solid #f9ca65;outline-offset:4px}
+body.unified-planner :is(.hero-memory-form,.memory-affix-panel) .memory-roll-controls input[type=range]:focus-visible{outline:2px solid #f9ca65;outline-offset:4px}
 body.unified-planner .hero-memory-craft-actions .button{
   min-height:40px;
   border:1px solid #a67736;
@@ -2572,30 +2572,114 @@ body.unified-planner #hero-selector .hero-search:focus-within{border-color:#e7b3
 body.unified-planner #hero-selector .hero-search span{color:#f9ca65}
 body.unified-planner #hero-selector .hero-search input{color:#f1e5cc}
 body.unified-planner #hero-selector .hero-search input::placeholder{color:#99a5af}
-body.unified-planner #hero-selector .hero-selector-card{
-  border:1px solid #554a3a;
-  border-radius:4px;
+/* Hero selector, grouped by hero (user design 2026-12-04): a 4 x 3 grid of hero group cards, each with its loadouts as tiles side by
+   side, so all twelve heroes show without scrolling at 1920 x 950 and 1440 x 900. Scoped to #hero-selector: the follower picker shares
+   .hero-selector-dialog / .hero-selector-grid and keeps its own look. */
+#hero-selector{
+  --hero-tile-portrait:68px;
+  width:min(1240px,calc(94vw / var(--page-zoom)));
+  height:fit-content;
+  max-height:calc(94vh / var(--page-zoom));
+}
+#hero-selector[open]{display:flex;flex-direction:column}
+#hero-selector>header,#hero-selector .hero-search{flex:0 0 auto}
+#hero-selector .hero-search{margin:12px 16px}
+#hero-selector .hero-selector-grid{
+  flex:1 1 auto;
+  min-height:0;
+  height:auto;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:10px;
+  padding:0 16px 16px;
+  overflow:auto;
+}
+#hero-selector .hero-select-group{
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+  min-width:0;
+  padding:7px 8px 9px;
+  border:1px solid #2f3b48;
+  border-radius:7px;
+  background:linear-gradient(160deg,#18212b,#121a23 78%);
+  box-shadow:inset 0 1px rgba(255,231,165,.04);
+  transition:border-color .12s ease;
+}
+#hero-selector .hero-select-group:hover{border-color:#5c4d38}
+#hero-selector .hero-select-group-name{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  margin:0;
+  padding-bottom:4px;
+  border-bottom:1px solid #26313d;
+  background:linear-gradient(180deg,#fff0b0 0%,#f9ca65 43%,#df9230 100%);
+  background-clip:text;
+  -webkit-background-clip:text;
+  color:transparent;
+  font:900 1rem "Palatino Linotype","Book Antiqua",Georgia,serif;
+  letter-spacing:.04em;
+}
+#hero-selector .hero-select-group.current .hero-select-group-name::after{
+  content:"";
+  flex:0 0 auto;
+  width:6px;
+  height:6px;
+  border-radius:50%;
+  background:#f9ca65;
+  box-shadow:0 0 6px rgba(249,202,101,.75);
+}
+#hero-selector .hero-select-loadouts{display:flex;justify-content:center;gap:6px}
+#hero-selector .hero-loadout-tile{
+  flex:0 0 calc((100% - 12px) / 3);
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:5px;
+  min-width:0;
+  padding:6px 3px 5px;
+  border:1px solid transparent;
+  border-radius:6px;
   color:#e9edf3;
-  background:linear-gradient(145deg,#1d252d,#151b23);
-  box-shadow:inset 0 1px rgba(255,231,165,.05);
+  background:transparent;
+  font:inherit;
+  cursor:pointer;
+  transition:border-color .12s ease,background .12s ease;
 }
-body.unified-planner #hero-selector .hero-selector-card:hover,
-body.unified-planner #hero-selector .hero-selector-card:focus-visible{
-  border-color:#e7b35d;
-  background:linear-gradient(145deg,#342e25,#1b2229);
-  box-shadow:0 0 0 1px rgba(249,202,101,.17),inset 0 1px rgba(255,231,165,.12);
-}
-body.unified-planner #hero-selector .hero-selector-card.selected{
+#hero-selector .hero-loadout-tile:hover{border-color:#c99a45;background:linear-gradient(160deg,rgba(201,154,69,.1),rgba(21,28,37,0) 80%)}
+#hero-selector .hero-loadout-tile:focus-visible{outline:2px solid #fff0b0;outline-offset:1px;border-color:#c99a45}
+#hero-selector .hero-loadout-tile.selected{
   border-color:#f9ca65;
   background:linear-gradient(145deg,#483723,#20252b 72%);
   box-shadow:inset 0 1px rgba(255,231,165,.2),0 0 15px rgba(249,202,101,.13);
 }
-body.unified-planner #hero-selector .hero-selector-card img,
-body.unified-planner #hero-selector .hero-card-fallback{border-color:#806037}
-body.unified-planner #hero-selector .hero-selector-card.selected img,
-body.unified-planner #hero-selector .hero-selector-card.selected .hero-card-fallback{border-color:#f9ca65}
-body.unified-planner #hero-selector .hero-selector-card strong{font-family:"Palatino Linotype","Book Antiqua",Georgia,serif;font-size:.86rem}
-body.unified-planner #hero-selector .hero-selector-card small{color:#f9ca65;font-size:.72rem}
+#hero-selector .hero-loadout-tile img,
+#hero-selector .hero-loadout-tile .hero-card-fallback{
+  flex:0 0 auto;
+  width:var(--hero-tile-portrait);
+  height:var(--hero-tile-portrait);
+  border:2px solid #806037;
+  border-radius:6px;
+  object-fit:cover;
+}
+#hero-selector .hero-loadout-tile.selected img,
+#hero-selector .hero-loadout-tile.selected .hero-card-fallback{border-color:#f9ca65}
+#hero-selector .hero-loadout-tile small{
+  display:-webkit-box;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:2;
+  overflow:hidden;
+  min-height:2.5em;
+  color:#f9ca65;
+  font-size:.72rem;
+  line-height:1.25;
+  text-align:center;
+  overflow-wrap:break-word;
+}
+@media (max-height:860px){#hero-selector{--hero-tile-portrait:52px}}
+@media (max-width:1100px){#hero-selector .hero-selector-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:800px){#hero-selector .hero-selector-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 body.unified-planner #carino-ammo-selector{
   border:1px solid #806037;
@@ -3090,6 +3174,8 @@ body.unified-planner #kismet-crafter>footer [data-clear-kismet-slot]{border-colo
 
 /* Shared red artwork for Ultimate Hero Memories and Vorax gear. */
 body.unified-planner .hero-memory-item[class*="memory-rarity-"]{border-left:3px solid var(--memory-accent)}
+#hero-memory-content .memory-rarity-box.memory-rarity-ultimate,
+#hero-memory-content .memory-craft-strip[data-rarity="ultimate"] .memory-type-tile,
 .hero-memory-preview.memory-rarity-ultimate,
 .planner-tooltip.memory-tooltip[data-rarity="ultimate"],
 .hero-memory-socket.filled.memory-rarity-ultimate .hero-memory-art,
@@ -3110,6 +3196,9 @@ body.unified-planner #equipment-view .equipment-item.rarity-vorax,
   background-image:radial-gradient(ellipse at top left,rgba(12,5,8,.55),rgba(12,5,8,.18) 45%,transparent 75%),url("./assets/ultimate-memory-vorax-background.png");
 }
 .hero-memory-socket.filled.memory-rarity-ultimate .hero-memory-art{border:1px solid #6d5350;box-shadow:none}
+/* The Vorax limb picker's choices wear the same red Vorax card art (user request 2026-12-04). */
+#equipment-crafter .vorax-base-grid button{border-color:#8d3a2c;background-color:#2d1110;background-image:url("./assets/ultimate-memory-vorax-background.png");background-position:center top;background-size:cover;background-repeat:no-repeat;color:#f3e3df}
+#equipment-crafter .vorax-base-grid button:hover,#equipment-crafter .vorax-base-grid button:focus-visible{border-color:#ff6a55;background-image:linear-gradient(rgba(255,110,90,.1),rgba(255,110,90,.1)),url("./assets/ultimate-memory-vorax-background.png")}
 .inventory-item.rarity-vorax::before,
 body.unified-planner #equipment-view .equipment-item.rarity-vorax::before,
 .equipment-preview.rarity-vorax::before,body.unified-planner #overview-gear .equipment-item.rarity-vorax::before{display:none}
@@ -3117,6 +3206,8 @@ body.unified-planner #equipment-view .equipment-item.rarity-vorax::before,
 .planner-tooltip.gear-tooltip[data-rarity="vorax"] .gear-tooltip-body{background:rgba(24,10,10,.58)}
 
 /* Legendary items use their own artwork while memory inventory rows stay dark. */
+#hero-memory-content .memory-rarity-box.memory-rarity-legendary,
+#hero-memory-content .memory-craft-strip[data-rarity="legendary"] .memory-type-tile,
 .hero-memory-preview.memory-rarity-legendary,
 .planner-tooltip.memory-tooltip[data-rarity="legendary"],
 .hero-memory-socket.filled.memory-rarity-legendary .hero-memory-art,
@@ -3138,6 +3229,10 @@ body.unified-planner #equipment-view .equipment-item.rarity-legendary,
 body.unified-planner #equipment-view .equipment-item.rarity-legendary,
 .inventory-quick-actions.rarity-legendary,
 body.unified-planner #overview-gear .equipment-item.rarity-legendary{background-image:url("./assets/legendary-gear-background-tile.webp")}
+/* The Craft Legendary picker's choices wear the same legendary card art (user request 2026-12-04). */
+#equipment-crafter .legendary-choice{border-color:#80643f;background-color:#2b1c13;background-image:url("./assets/legendary-gear-background-tile.webp");background-position:center top;background-size:cover;background-repeat:no-repeat}
+#equipment-crafter .legendary-choice:hover,#equipment-crafter .legendary-choice.selected{border-color:#f69335;background-color:#2b1c13;background-image:linear-gradient(rgba(255,170,80,.08),rgba(255,170,80,.08)),url("./assets/legendary-gear-background-tile.webp")}
+#equipment-crafter .legendary-choice small{color:#d6b98f}
 .inventory-item.rarity-legendary::before,
 body.unified-planner #equipment-view .equipment-item.rarity-legendary::before,
 .equipment-preview.rarity-legendary::before,body.unified-planner #overview-gear .equipment-item.rarity-legendary::before{display:none}
@@ -3178,6 +3273,8 @@ body.unified-planner #equipment-view .equipment-item.rarity-legendary::before,
 .planner-tooltip.gear-tooltip[data-rarity="vorax"] .gear-tooltip-head em.vorax{border-color:#a64a3e;color:#ff9b8c;background:rgba(72,22,19,.7)}
 
 /* Violet artwork for Epic gear and memories, plus Aura previews and tooltips. */
+#hero-memory-content .memory-rarity-box.memory-rarity-epic,
+#hero-memory-content .memory-craft-strip[data-rarity="epic"] .memory-type-tile,
 .hero-memory-preview.memory-rarity-epic,
 .planner-tooltip.memory-tooltip[data-rarity="epic"],
 .planner-tooltip.pact-tooltip[data-rarity="rare"],
@@ -3190,8 +3287,8 @@ body.unified-planner #equipment-view .equipment-item.rarity-epic:not(.item-level
 .planner-tooltip.gear-tooltip[data-rarity="epic"]:not(.item-level-100),
 body.unified-planner #skill-selector .selector-preview.aura,
 .planner-tooltip.skill-tooltip.aura-tooltip,body.unified-planner #overview-gear .equipment-item.rarity-epic:not(.item-level-100){
-  background-color:#1b1740;
-  background-image:url("./assets/epic-gear-memory-aura-background.png");
+  background-color:#141030;
+  background-image:linear-gradient(rgba(10,8,24,.32),rgba(10,8,24,.32)),url("./assets/epic-gear-memory-aura-background.png");
   background-position:center top;
   background-size:cover;
   background-repeat:no-repeat;
@@ -3209,6 +3306,8 @@ body.unified-planner #skill-selector .selector-preview.aura .selector-preview-he
 .planner-tooltip.skill-tooltip.aura-tooltip .skill-tooltip-source{background:rgba(18,16,46,.56)}
 
 /* Blue artwork for Active Skills and Magic (rare) memories and gear. */
+#hero-memory-content .memory-rarity-box.memory-rarity-magic,
+#hero-memory-content .memory-craft-strip[data-rarity="magic"] .memory-type-tile,
 .hero-memory-preview.memory-rarity-magic,
 .planner-tooltip.memory-tooltip[data-rarity="magic"],
 .planner-tooltip.pact-tooltip[data-rarity="magic"],
@@ -3237,71 +3336,73 @@ body.unified-planner #skill-selector .selector-preview:not(.support):not(.aura) 
 .planner-tooltip.skill-tooltip:not(.support-tooltip):not(.aura-tooltip) .skill-tooltip-tags{background:rgba(12,38,52,.54)}
 .planner-tooltip.skill-tooltip:not(.support-tooltip):not(.aura-tooltip) .skill-tooltip-source{background:rgba(12,30,40,.56)}
 
-/* Silver artwork for Common gear and Normal memories. The art is light, so these cards use dark text. */
+/* Silver artwork for Common gear and Normal memories. Dark wash over the art, light text (like the game's Normal memory tooltip). */
+#hero-memory-content .memory-rarity-box.memory-rarity-normal,
+#hero-memory-content .memory-craft-strip[data-rarity="normal"] .memory-type-tile,
 .hero-memory-preview.memory-rarity-normal,
 .planner-tooltip.memory-tooltip[data-rarity="normal"],
 .equipment-preview.rarity-common:not(.item-level-100),
 .inventory-quick-actions.rarity-common:not(.priceless-item),
 .planner-tooltip.gear-tooltip[data-rarity="common"]:not(.item-level-100){
-  background-color:#c9ced3;
-  background-image:linear-gradient(rgba(255,255,255,.22),rgba(255,255,255,.22)),url("./assets/common-memory-gear-background.webp");
+  background-color:#23282e;
+  background-image:linear-gradient(rgba(18,22,27,.78),rgba(18,22,27,.78)),url("./assets/common-memory-gear-background.webp");
   background-position:center top;
   background-size:cover;
   background-repeat:no-repeat;
 }
 .equipment-preview.rarity-common:not(.item-level-100)::before{display:none}
 .hero-memory-preview.memory-rarity-normal,
-.planner-tooltip.memory-tooltip[data-rarity="normal"]{--memory-accent:#454d55;color:#15191d}
+.planner-tooltip.memory-tooltip[data-rarity="normal"]{--memory-accent:#c9ced3;color:#d8dcdf}
 .hero-memory-preview.memory-rarity-normal header strong,
-.planner-tooltip.memory-tooltip[data-rarity="normal"] .memory-tooltip-head strong{color:#0f1215}
+.planner-tooltip.memory-tooltip[data-rarity="normal"] .memory-tooltip-head strong{color:#f0f2f5}
 .hero-memory-preview.memory-rarity-normal header small,
 .planner-tooltip.memory-tooltip[data-rarity="normal"] .memory-tooltip-head small,
 .planner-tooltip.memory-tooltip[data-rarity="normal"] .memory-tooltip-body>p,
-.planner-tooltip.memory-tooltip[data-rarity="normal"]>small{color:#2a3036}
+.planner-tooltip.memory-tooltip[data-rarity="normal"]>small{color:#9aa3ab}
 .hero-memory-preview.memory-rarity-normal h4,
-.planner-tooltip.memory-tooltip[data-rarity="normal"] .memory-tooltip-body h4{color:#2a3036}
+.planner-tooltip.memory-tooltip[data-rarity="normal"] .memory-tooltip-body h4{color:#9aa3ab}
 .hero-memory-preview.memory-rarity-normal [data-memory-trait-preview],
 .hero-memory-preview.memory-rarity-normal .memory-affix-row,
 .planner-tooltip.memory-tooltip[data-rarity="normal"] .memory-tooltip-body>p b,
 .planner-tooltip.memory-tooltip[data-rarity="normal"] .memory-tooltip-body section p,
-.planner-tooltip.memory-tooltip[data-rarity="normal"] .memory-affix-row{color:#15191d}
+.planner-tooltip.memory-tooltip[data-rarity="normal"] .memory-affix-row{color:#d8dcdf}
 .hero-memory-preview.memory-rarity-normal .memory-trait-bonus,
 .hero-memory-preview.memory-rarity-normal .memory-implicit.wax-applied,
 .planner-tooltip.memory-tooltip[data-rarity="normal"] .memory-tooltip-body>p:nth-child(2) b,
-.planner-tooltip.memory-tooltip[data-rarity="normal"] .memory-tooltip-body section.memory-implicit.wax-applied p{color:#0f5323}
-.planner-tooltip.memory-tooltip[data-rarity="normal"]>small{border-top-color:#7d858d}
+.planner-tooltip.memory-tooltip[data-rarity="normal"] .memory-tooltip-body section.memory-implicit.wax-applied p{color:#9fec65}
+.planner-tooltip.memory-tooltip[data-rarity="normal"]>small{border-top-color:#59616a}
 .equipment-preview.rarity-common:not(.item-level-100),
-.planner-tooltip.gear-tooltip[data-rarity="common"]:not(.item-level-100){border-color:#6f777f;color:#15191d}
+.planner-tooltip.gear-tooltip[data-rarity="common"]:not(.item-level-100){border-color:#858b92;color:#d8dcdf}
 .equipment-preview.rarity-common:not(.item-level-100) p,
-.equipment-preview.rarity-common:not(.item-level-100) h3{color:#0f1215}
-.equipment-preview.rarity-common:not(.item-level-100) small{color:#2a3036}
-.equipment-preview.rarity-common:not(.item-level-100) ul{border-top-color:#7d858d}
-.equipment-preview.rarity-common:not(.item-level-100) a{color:#1c4a86}
+.equipment-preview.rarity-common:not(.item-level-100) h3{color:#f0f2f5}
+.equipment-preview.rarity-common:not(.item-level-100) small{color:#9aa3ab}
+.equipment-preview.rarity-common:not(.item-level-100) ul{border-top-color:#59616a}
+.equipment-preview.rarity-common:not(.item-level-100) a{color:#8fb8ff}
 .equipment-preview.rarity-common:not(.item-level-100) .item-mod-section,
-.planner-tooltip.gear-tooltip[data-rarity="common"]:not(.item-level-100) .tooltip-mod-sections>section{border-color:rgba(61,69,77,.45);background:rgba(255,255,255,.22)}
+.planner-tooltip.gear-tooltip[data-rarity="common"]:not(.item-level-100) .tooltip-mod-sections>section{border-color:rgba(190,198,207,.22);background:rgba(0,0,0,.22)}
 .equipment-preview.rarity-common:not(.item-level-100) .item-mod-section h4,
 .planner-tooltip.gear-tooltip[data-rarity="common"]:not(.item-level-100) .tooltip-mod-sections h4,
-.planner-tooltip.gear-tooltip[data-rarity="common"]:not(.item-level-100) .gear-tooltip-body h4{color:#2a3036}
+.planner-tooltip.gear-tooltip[data-rarity="common"]:not(.item-level-100) .gear-tooltip-body h4{color:#9aa3ab}
 .equipment-preview.rarity-common:not(.item-level-100) .item-mod-section h4 small,
-.planner-tooltip.gear-tooltip[data-rarity="common"]:not(.item-level-100) .tooltip-mod-sections h4 small{color:#2a3036}
+.planner-tooltip.gear-tooltip[data-rarity="common"]:not(.item-level-100) .tooltip-mod-sections h4 small{color:#9aa3ab}
 .equipment-preview.rarity-common:not(.item-level-100) li,
 .planner-tooltip.gear-tooltip[data-rarity="common"]:not(.item-level-100) .gear-tooltip-body li,
 .planner-tooltip.gear-tooltip[data-rarity="common"]:not(.item-level-100) .gear-tooltip-body li>span,
-.planner-tooltip.memory-tooltip[data-rarity="normal"] .memory-affix-row>span{color:#15191d}
+.planner-tooltip.memory-tooltip[data-rarity="normal"] .memory-affix-row>span{color:#d8dcdf}
 .equipment-preview.rarity-common:not(.item-level-100) li.corrosion-affix,
 .planner-tooltip.gear-tooltip[data-rarity="common"]:not(.item-level-100) .gear-tooltip-body li.corrosion-affix,
-.planner-tooltip.gear-tooltip[data-rarity="common"]:not(.item-level-100) .gear-tooltip-body li.corrosion-affix>span{color:#5e2380!important}
-.planner-tooltip.gear-tooltip[data-rarity="common"]:not(.item-level-100){--gear-name-color:#0f1215;box-shadow:inset 0 -3px 0 #6f777f,0 14px 38px #000b}
+.planner-tooltip.gear-tooltip[data-rarity="common"]:not(.item-level-100) .gear-tooltip-body li.corrosion-affix>span{color:#c98cf0!important}
+.planner-tooltip.gear-tooltip[data-rarity="common"]:not(.item-level-100){--gear-name-color:#f0f2f5;box-shadow:inset 0 -3px 0 #6f777f,0 14px 38px #000b}
 .planner-tooltip.gear-tooltip[data-rarity="common"]:not(.item-level-100) .gear-tooltip-head{border-color:#6f777f;background:transparent}
 .planner-tooltip.gear-tooltip[data-rarity="common"]:not(.item-level-100) .gear-tooltip-head::before{display:none}
 .planner-tooltip.gear-tooltip[data-rarity="common"]:not(.item-level-100) .gear-tooltip-body{background:transparent}
 .planner-tooltip.gear-tooltip[data-rarity="common"]:not(.item-level-100) .gear-tooltip-head span,
 .planner-tooltip.gear-tooltip[data-rarity="common"]:not(.item-level-100) .gear-tooltip-head em,
-.planner-tooltip.gear-tooltip[data-rarity="common"]:not(.item-level-100) .gear-level{border-color:#6f777f;color:#15191d;background:rgba(255,255,255,.3)}
-.planner-tooltip.gear-tooltip[data-rarity="common"]:not(.item-level-100) .gear-energy{border-color:#6f777f;color:#0b5566;background:rgba(255,255,255,.3)}
-.planner-tooltip.gear-tooltip[data-rarity="common"]:not(.item-level-100) .gear-tooltip-body li i{border-color:#5b636b;color:#2a3036}
-.planner-tooltip.gear-tooltip[data-rarity="common"]:not(.item-level-100)>small{border-top-color:#7d858d;color:#2a3036}
-body.unified-planner .inventory-quick-actions.rarity-common:not(.priceless-item){--item-name:#0f1215;--item-frame:#5b636b}
+.planner-tooltip.gear-tooltip[data-rarity="common"]:not(.item-level-100) .gear-level{border-color:#6f777f;color:#d8dcdf;background:rgba(255,255,255,.08)}
+.planner-tooltip.gear-tooltip[data-rarity="common"]:not(.item-level-100) .gear-energy{border-color:#6f777f;color:#7fd8ec;background:rgba(255,255,255,.08)}
+.planner-tooltip.gear-tooltip[data-rarity="common"]:not(.item-level-100) .gear-tooltip-body li i{border-color:#6f777f;color:#9aa3ab}
+.planner-tooltip.gear-tooltip[data-rarity="common"]:not(.item-level-100)>small{border-top-color:#59616a;color:#9aa3ab}
+body.unified-planner .inventory-quick-actions.rarity-common:not(.priceless-item){--item-name:#f0f2f5;--item-frame:#bbc2c9}
 
 /* Green artwork for Support Skill previews and tooltips. */
 body.unified-planner #skill-selector .selector-preview.support,
@@ -5157,3 +5258,316 @@ body.layout-tabs .planner-tooltip.damage-limit-tooltip .skill-tooltip-head.damag
 
 /* Legendary gear tooltip: name and icon frame in the legendary orange (user request 2026-12-03). */
 .planner-tooltip.gear-tooltip[data-rarity="legendary"]{--gear-name-color:#ff9a3d;--gear-icon-border:#ff9a3d}
+/* Tooltip head icon (user report 2026-12-03): the skill's, trait's or follower's own image at the left of the title, in the
+   frame its slot draws (follower skills ring in the rarity accent, hero traits in gold, the follower portrait a rounded square). */
+.hero-trait-tooltip-head.with-icon{justify-content:flex-start;gap:10px}
+.hero-trait-tooltip-head .tooltip-head-icon{flex:none;display:block;box-sizing:border-box;width:36px;height:36px;overflow:hidden;border-radius:50%;background:#0d1117}
+.hero-trait-tooltip-head .tooltip-head-icon img{display:block;width:100%;height:100%;object-fit:cover}
+.hero-trait-tooltip-head .tooltip-head-icon.hero-trait{border:2px solid #d5a928;box-shadow:0 0 8px rgba(213,169,40,.28)}
+.hero-trait-tooltip-head .tooltip-head-icon.follower-skill{border:2px solid var(--follower-accent,#d5a928);box-shadow:0 0 8px var(--follower-glow,rgba(213,169,40,.28))}
+.hero-trait-tooltip-head .tooltip-head-icon.follower-portrait{border:1px solid var(--follower-accent,#d5a928);border-radius:7px;background:var(--follower-tint,#0d1117)}
+.hero-trait-tooltip-head.with-icon>strong{flex:1 1 auto}
+/* Craft gear dialogs: the item card is the editor (src/craft-item-card.js; orchestrator design 2026-12-03). A compact strip of the
+   item's own fields, then one item card in the game tooltip's section order; each line a row button that opens a picker under it
+   holding the dialog's own controls. Scoped to the Craft dialog body: the inventory editor and the tooltips share some classes. */
+/* The dialog is a column while it holds the card: header and footer keep their height and the card body scrolls inside (a long
+   legendary, a short window). */
+#equipment-crafter[open]:has(>#equipment-crafter-body>.item-card-crafter){display:flex;flex-direction:column}
+/* As wide as the card and its padding (user request 2026-12-03: "don't make the look so wide"); the legendary search and the Vorax
+   limb grid keep the wide dialog. */
+#equipment-crafter:has(>#equipment-crafter-body>.item-card-crafter){width:min(660px,calc(94vw / var(--page-zoom)))}
+#equipment-crafter:has(>#equipment-crafter-body>.item-card-crafter)>header,
+#equipment-crafter:has(>#equipment-crafter-body>.item-card-crafter)>footer{flex:none}
+#equipment-crafter:has(>#equipment-crafter-body>.item-card-crafter)>#equipment-crafter-body{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter{display:flex;flex-direction:column;align-items:center;flex:1 1 auto;gap:10px;min-height:0;padding:12px 18px 14px;border:0}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter [hidden]{display:none!important}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-card-strip{display:flex;flex:none;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;width:100%}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-strip-field{display:inline-flex;align-items:center;gap:6px;min-width:0;height:32px;margin:0;padding:0 2px 0 9px;border:1px solid #3a4452;border-radius:4px;background:#0d131b;color:#9aa6b4;font-size:.64rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-strip-field:focus-within{border-color:#786044}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-strip-field select,
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-strip-field input{min-width:0;max-width:220px;height:28px;padding:0 6px;border:0;border-radius:3px;background:transparent;color:#e7edf4;font:inherit;font-size:.76rem;font-weight:600;letter-spacing:0;text-transform:none;text-overflow:ellipsis}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-strip-number input{width:56px;text-align:right}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-strip-level select{width:auto}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-strip-field select:focus-visible,
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-strip-field input:focus-visible{outline:1px solid #f9ca65;outline-offset:0}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-strip-change{height:32px;padding:0 12px;border:1px solid #786044;border-radius:3px;background:linear-gradient(180deg,#3c3224,#202025);color:#f9ca65;font:inherit;font-size:.66rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-strip-change:hover,
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-strip-change:focus-visible{border-color:#e7b35d;color:#fff1bd;background:linear-gradient(180deg,#604525,#3c2f20 52%,#222329)}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-strip-change:focus-visible{outline:2px solid #f9ca65;outline-offset:2px}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-card-strip .aember-revert{margin:0 0 0 4px;font-size:.7rem}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-card-wrap{display:flex;flex-direction:column;flex:0 1 auto;width:min(620px,100%);min-height:0}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-item-card{display:flex;flex-direction:column;flex:0 1 auto;min-height:0;padding:12px 14px 14px;border-radius:5px;text-align:left}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-head{position:relative;display:grid;grid-template-columns:58px minmax(0,1fr);gap:12px;align-items:center;padding:0 0 10px;border-bottom:1px solid rgba(151,112,75,.45)}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-head>img:not(.aember-origin-badge){width:58px;height:58px;object-fit:contain;filter:drop-shadow(0 2px 4px rgba(0,0,0,.45))}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-head>img.aember-origin-badge{position:absolute;top:-4px;left:-4px;z-index:1;width:26px;height:26px;padding:1px;border:1px solid #84622d;border-radius:4px;background:rgba(10,8,6,.7);object-fit:contain}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-title{display:grid;gap:3px;min-width:0}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-title h3{margin:0;overflow:hidden;font-family:Georgia,serif;font-size:1.06rem;line-height:1.25;text-overflow:ellipsis;white-space:nowrap}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-title small{font-size:.68rem;letter-spacing:.04em}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-title .aember-origin-chip{justify-self:start}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-body{flex:1 1 auto;min-height:0;margin-top:10px;overflow:auto;gap:8px;align-content:start;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:#786044 transparent}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-item-card .craft-card-section{padding:8px 8px 6px}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-item-card .craft-card-section>h4{margin:0 2px 5px}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-item-card .craft-card-section>h4 small{font-variant-numeric:tabular-nums}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-note{margin:-2px 2px 5px;color:#d9a46c;font-size:.66rem;font-style:italic}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-rows{display:grid;gap:2px}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-fixed-lines{display:grid;gap:2px}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-fixed-lines:empty{display:none}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-fixed{padding:3px 7px 3px 42px;font-size:.78rem;line-height:1.4;white-space:pre-line;opacity:.88}
+/* A row: the button (chip and line; it opens the picker) and the typed values beside it (round 3), one tinted strip on hover. */
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-row-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;border:1px solid transparent;border-radius:3px;transition:background .12s,border-color .12s}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-row-head:hover{border-color:rgba(120,96,68,.55);background:rgba(249,202,101,.08)}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-row.open>.craft-card-row-head{border-color:#786044;background:rgba(249,202,101,.12)}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-row-button{display:block;width:100%;min-width:0;margin:0;padding:4px 7px;border:0;border-radius:3px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-row-button:focus-visible{outline:2px solid #f9ca65;outline-offset:1px}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-row-summary{display:grid;grid-template-columns:27px minmax(0,1fr);gap:8px;align-items:start;font-size:.78rem;line-height:1.4}
+/* Typed values: green text at rest (no box), an underline on hover, a quiet frame while focused; no spinner. */
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-values{display:flex;align-items:baseline;gap:2px;padding:4px 7px 0 0;font-size:.78rem;line-height:1.4}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-values:empty{display:none}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-value-separator{color:#9fec65;font-weight:700}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-value-input{width:6ch;min-width:0;margin:0;padding:0 2px;border:0;border-bottom:1px solid transparent;border-radius:2px;background:transparent;box-shadow:none;color:#9fec65;font:inherit;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.4;text-align:right;appearance:textfield;-moz-appearance:textfield;cursor:text}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-value-input::-webkit-inner-spin-button,
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-value-input::-webkit-outer-spin-button{margin:0;-webkit-appearance:none}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-value-input:hover{border-bottom-color:rgba(159,236,101,.55)}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-value-input:focus{outline:1px solid rgba(159,236,101,.7);outline-offset:1px;border-bottom-color:transparent;background:rgba(0,0,0,.28);box-shadow:none}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-row-summary>.affix-tier-badge,
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-chip-space{justify-self:start;margin-top:1px}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-text{min-width:0;white-space:pre-line;overflow-wrap:anywhere}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-empty{grid-column:1/-1;padding-left:35px;color:#8e9aa8;font-style:italic}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-warning{display:block;color:#ffb25b;font-size:.66rem;font-style:normal}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-corroded .craft-card-text{color:#d875ff}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-legendary-line .craft-card-text{color:#ffb15c}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-replaced .craft-card-text{opacity:.6;text-decoration:line-through}
+/* The picker: the row's own controls, on a dark panel whatever the card's rarity art. */
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker{display:grid;gap:8px;margin:4px 0 6px;padding:10px;border:1px solid #786044;border-radius:4px;background:linear-gradient(180deg,rgba(26,30,37,.97),rgba(14,18,24,.97));box-shadow:0 6px 18px rgba(0,0,0,.4),inset 0 1px rgba(255,231,165,.08);color:#e7edf2;font-size:.76rem}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker select{width:100%;min-width:0;min-height:34px;padding:6px 9px;border:1px solid #4a5566;border-radius:4px;background:#0d131b;color:#e7edf4;font:inherit;font-size:.76rem;text-overflow:ellipsis}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker select:focus-visible{border-color:#f9ca65;outline:1px solid #f9ca65;outline-offset:0}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .craft-card-control,
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .base-affix-control>label{display:grid;gap:5px;margin:0;color:#9aa6b4;font-size:.66rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .craft-card-control>select,
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .base-affix-control select{font-weight:400;letter-spacing:0;text-transform:none}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .base-affix-control{display:grid;gap:8px;margin:0}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .base-affix-rolls:empty{display:none}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .base-affix-rolls>label{display:block}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .craft-affix-control{gap:8px;margin:0!important;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;overflow:visible}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .craft-affix-control>span{min-height:0;padding:0;border:0;background:transparent;color:#9aa6b4;font-size:.66rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .craft-affix-control>select,
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .craft-affix-control>.craft-affix-config{margin:0}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .craft-affix-control.legendary-affix-active{box-shadow:none}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .craft-affix-control.legendary-affix-active>span{background:transparent}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .affix-roll-inputs{grid-template-columns:minmax(100px,1fr) 64px}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .affix-roll-inputs>.affix-roll-number{width:64px}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .affix-roll-inputs+em{display:none}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .craft-tier-rolls>label{display:block}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .fixed-mod{gap:8px;padding:7px 9px;border-color:#5a3f70;border-radius:4px;background:rgba(42,29,53,.7);font-size:.76rem}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker .fixed-mod>input[type=range]{grid-column:1/-1;width:100%;padding:0!important;accent-color:#d875ff}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-tier-chips{display:flex;flex-wrap:wrap;gap:5px}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-tier-chip{min-width:32px;height:22px;padding:0 6px;font:inherit;font-size:.66rem;font-weight:800;line-height:1;opacity:.5;cursor:pointer;transition:opacity .12s,box-shadow .12s}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-tier-chip:hover{opacity:.85}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-tier-chip[aria-pressed="true"]{opacity:1;box-shadow:0 0 0 2px #f9ca65}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-tier-chip:focus-visible{outline:2px solid #fff1bd;outline-offset:2px}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-tier-chip.craft-tier-chip-kept{border-style:dashed}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-picker-actions{display:flex;justify-content:flex-end}
+/* The memory panel's Remove: its own row under the slot's tier chips, slider and value, right-aligned, 8 px under them as the gear
+   panel's picker gap puts it (user request 2026-12-04). */
+#hero-memory-content .memory-affix-panel .craft-card-picker-actions{width:100%;margin-top:8px}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-row[data-card-empty="true"] .craft-card-picker-actions{display:none}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-clear{height:26px;padding:0 10px;border:1px solid #7a3b34;border-radius:3px;background:linear-gradient(180deg,#3a2020,#211618);color:#ffb3a8;font:inherit;font-size:.64rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;cursor:pointer}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-clear:hover,
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-clear:focus-visible{border-color:#c55a4c;color:#ffd9d3;background:linear-gradient(180deg,#542a26,#2b1a1c)}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-clear:focus-visible{outline:2px solid #f9ca65;outline-offset:2px}
+/* Legendary Mod rows (and First Aember's lines): the Normal / Corroded toggle and the roll inline in the row. */
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-card-legendary-mods{display:grid;gap:2px}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .legendary-mod-control{grid-template-columns:minmax(0,1fr) minmax(150px,200px);gap:4px 12px;align-items:center;padding:4px 7px;border:1px solid transparent;border-radius:3px;background:transparent;color:inherit;font-size:.78rem;line-height:1.4}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .legendary-mod-control:hover{border-color:rgba(120,96,68,.4);background:rgba(249,202,101,.05)}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .legendary-mod-control>span{grid-column:1;gap:8px}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .legendary-mod-control:not(:has(>label:not(.legendary-ring-choice)))>span{grid-column:1/-1}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .legendary-mod-control>label{display:block;grid-column:2}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .legendary-mod-control>.legendary-ring-choice{grid-column:1/-1;order:1;margin:2px 0 0;font-size:.66rem}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .legendary-mod-control>.legendary-ring-choice select{min-height:30px;padding:4px 8px;border-color:#4a5566;background:#0d131b;font-size:.74rem}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .legendary-mod-control>span>button{padding:2px 6px;border-radius:3px;background:rgba(0,0,0,.28);font-size:.58rem;letter-spacing:.04em;text-transform:uppercase}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .legendary-mod-control>span>button:focus-visible{outline:2px solid #f9ca65;outline-offset:1px}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .legendary-mod-control.corrosion-affix{border-color:transparent;background:transparent}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .legendary-mod-control.corrosion-affix [data-legendary-mod],
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .legendary-mod-control.corrosion-affix [data-aember-text]{color:#d875ff}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .legendary-mod-control .affix-roll-inputs{grid-template-columns:minmax(70px,1fr) 58px}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .legendary-mod-control .affix-roll-inputs>.affix-roll-number{width:58px;color:#9fec65!important;font-weight:700}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .legendary-mod-control .affix-roll-inputs+em{display:none}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-card-aember .aember-section h3{margin:0 2px 6px;color:#b89a7d;font-family:inherit;font-size:.58rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-card-aember .aember-section>label{margin:8px 0 0;font-size:.66rem}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-card-aember .aember-section select{min-height:32px;padding:5px 9px;border:1px solid #4a5566;border-radius:4px;background:#0d131b;color:#e7edf4;font-size:.74rem}
+/* A transformed glove's base line is the card's Implicit already. */
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-card-aember .aember-base-line{display:none}
+/* The Common card (item level below 100, no prefix or suffix): light text on the dark-washed silver art. */
+:is(#equipment-crafter-body,#hero-memory-content) .craft-item-card.rarity-common:not(.item-level-100) .craft-card-empty{color:#9aa3ab}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-item-card.rarity-common:not(.item-level-100) .craft-card-value-input,:is(#equipment-crafter-body,#hero-memory-content) .craft-item-card.rarity-common:not(.item-level-100) .craft-card-value-separator{color:#9fec65}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-item-card.rarity-common:not(.item-level-100) .craft-card-note{color:#f0b070}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-item-card.rarity-common:not(.item-level-100) .craft-card-corroded .craft-card-text{color:#c98cf0}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-item-card.rarity-common:not(.item-level-100) .craft-card-head{border-bottom-color:#59616a}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-item-card.rarity-common:not(.item-level-100) .craft-card-row-head:hover{background:rgba(255,255,255,.08)}
+/* The Rare crafter's affix side panel (src/craft-affix-panel.js; 2026-12-03, the game's craft screen): a Prefix / Suffix row selected
+   on the card opens the side's pool beside it (tabs by library, one row per family with its craftable range, highest tier and a
+   check toggle); the selected slot's own picker sits docked at its foot. The dialog widens while it shows; under 1100 px it stacks. */
+#equipment-crafter:has(>#equipment-crafter-body>.item-card-crafter.craft-affix-panel-open){width:min(1140px,calc(96vw / var(--page-zoom)))}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-card-stage{display:flex;flex:0 1 auto;align-items:stretch;justify-content:center;gap:14px;width:100%;min-height:0}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter.craft-affix-panel-open .craft-card-row.open>.craft-card-row-head{border-color:#f9ca65;background:rgba(249,202,101,.14);box-shadow:0 0 0 1px rgba(255,241,189,.28),0 0 10px rgba(249,202,101,.18)}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel{display:flex;flex-direction:column;flex:0 0 440px;width:440px;min-width:0;min-height:0;padding:10px 12px 12px;border:1px solid #786044;border-radius:5px;background:linear-gradient(180deg,rgba(26,30,37,.98),rgba(14,18,24,.98));box-shadow:0 6px 18px rgba(0,0,0,.4),inset 0 1px rgba(255,231,165,.08);color:#e7edf2;text-align:left}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-tabs{display:flex;flex:none;border-bottom:1px solid rgba(120,96,68,.65)}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-tab{flex:1 1 0;min-width:0;padding:7px 6px 8px;border:0;border-left:1px solid rgba(120,96,68,.45);border-radius:0;background:transparent;color:#8e9aa8;font:inherit;font-size:.74rem;font-weight:700;letter-spacing:.03em;white-space:nowrap;cursor:pointer;box-shadow:inset 0 -2px transparent;transition:color .12s,background .12s}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-tab:first-child{border-left:0}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-tab:hover{color:#d6c39a}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-tab[aria-selected="true"]{color:#fff1bd;background:rgba(249,202,101,.08);box-shadow:inset 0 -2px #f9ca65}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-tab:focus-visible{outline:2px solid #f9ca65;outline-offset:-2px}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-head{display:flex;flex:none;align-items:baseline;justify-content:space-between;gap:10px;margin:10px 30px 6px 2px;color:#f9ca65;font-size:.64rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-head small{color:#b89a7d;font-size:inherit}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-list{display:grid;flex:1 1 auto;align-content:start;gap:6px;min-height:80px;overflow:auto;padding-right:2px;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:#786044 transparent}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option{display:grid;grid-template-columns:minmax(0,1fr) auto 18px;gap:10px;align-items:center;width:100%;min-width:0;margin:0;padding:6px 9px;border:1px solid #2d3644;border-radius:3px;background:#0d131b;color:#e7edf2;font:inherit;font-size:.76rem;line-height:1.35;text-align:left;cursor:pointer;transition:border-color .12s,background .12s}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option:hover:not(:disabled){border-color:#786044;background:rgba(249,202,101,.06)}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option.checked{border-color:#a07a3e;background:rgba(249,202,101,.1)}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option:disabled{opacity:.45;cursor:not-allowed}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option:focus-visible{outline:2px solid #f9ca65;outline-offset:1px}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option-text{min-width:0;white-space:pre-line;overflow-wrap:anywhere}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option-text small{display:block;color:#9aa6b4;font-size:.64rem;font-style:italic}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option>.affix-tier-badge{justify-self:end}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option-check{position:relative;width:16px;height:16px;border:1px solid #786044;border-radius:50%;background:#0a0f15}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option.checked .craft-affix-option-check{border-color:#f9ca65;background:#f9ca65}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option.checked .craft-affix-option-check::after{content:"";position:absolute;left:5px;top:2px;width:4px;height:8px;border:solid #1b1408;border-width:0 2px 2px 0;transform:rotate(45deg)}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-none{margin:6px 2px;color:#8e9aa8;font-size:.74rem;font-style:italic}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-slot{flex:none;margin-top:10px;padding-top:9px;border-top:1px solid rgba(120,96,68,.65)}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-slot>h4{margin:0 2px 7px;color:#f9ca65;font-size:.64rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-empty{display:none;margin:0 2px;color:#8e9aa8;font-size:.74rem;font-style:italic}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel[data-slot-empty="true"] .craft-affix-panel-empty{display:block}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel .craft-card-picker{margin:0;padding:0;border:0;background:transparent;box-shadow:none}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel .craft-affix-control>span>span,
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel .craft-affix-control>select{display:none}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel .craft-affix-control>span{display:none}
+/* The Vorax Legendary graft toggle on the tab row's right end, a toggle chip; the library tabs are disabled while it is on. */
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-graft{display:inline-flex;flex:none;align-items:center;gap:5px;align-self:center;margin:0 0 4px 8px;padding:4px 9px;border:1px solid #786044;border-radius:3px;background:linear-gradient(180deg,#2b241a,#18161a);color:#d6b77e;font:inherit;font-size:.64rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-graft:hover{border-color:#e7b35d;color:#fff1bd}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-graft[aria-pressed="true"]{border-color:#ff9a3d;background:linear-gradient(180deg,#6a3a12,#3a2210);color:#ffd0a5;box-shadow:0 0 8px rgba(255,154,61,.3)}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-graft:focus-visible{outline:2px solid #f9ca65;outline-offset:2px}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-tab:disabled{opacity:.4;cursor:not-allowed;box-shadow:none;background:transparent}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel .craft-affix-config:empty{display:none}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel .base-affix-control>label{display:none}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel .craft-card-picker>.craft-card-control{display:none}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel .craft-card-picker>[data-craft-corrosion-row]:empty{display:none}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel[data-slot-empty="true"] .craft-card-picker-actions{display:none}
+@media (max-width:1100px){
+  #equipment-crafter:has(>#equipment-crafter-body>.item-card-crafter.craft-affix-panel-open){width:min(660px,calc(94vw / var(--page-zoom)))}
+  :is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-card-stage{flex-direction:column;align-items:center;overflow:auto}
+  :is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter.craft-affix-panel-open .craft-card-wrap{flex:none}
+  :is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel{flex:none;width:min(620px,100%)}
+  :is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-list{max-height:340px}
+}
+/* Craft Legendary in the side panel: a selected Legendary Mod line's own row sits docked in the Selected slot area (its choice selects
+   hidden there: the panel's lists drive them; its Normal / Corroded chip stays) and a summary row holds its place on the card; the Aember section outlines when
+   selected. A line with nothing to choose shows no list. */
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel[data-no-list="true"] .craft-affix-panel-search,
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel[data-no-list="true"] .craft-affix-panel-head,
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel[data-no-list="true"] .craft-affix-panel-list{display:none}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel[data-no-list="true"] .craft-affix-panel-slot{flex:1 1 auto;margin-top:6px;border-top:0}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-group{margin:6px 2px 0;color:#b89a7d;font-size:.62rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-group:first-child{margin-top:0}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option-text>b{margin-right:4px;color:#f9ca65;font-size:.66rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel .legendary-mod-control>.legendary-ring-choice{display:none}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel .legendary-mod-control{padding:6px 2px;border:0;background:transparent}
+#equipment-crafter-body .legendary-line-summary .craft-card-row-button{font-size:.78rem;line-height:1.4}
+:is(#equipment-crafter-body,#hero-memory-content) .item-card-crafter .craft-card-aember.craft-card-selected{outline:1px solid #f9ca65;outline-offset:-1px;box-shadow:0 0 10px rgba(249,202,101,.18)}
+#equipment-crafter-body .legendary-config-layout:has([data-craft-affix-panel]) [data-legendary-card] .legendary-mod-control>.legendary-ring-choice{display:none}
+/* The panel's search field (between the tabs and the heading), in the planner's search-field look. */
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-search{display:flex;flex:none;align-items:center;gap:7px;margin:9px 0 0;padding:0 9px;height:32px;border:1px solid #3a4452;border-radius:4px;background:#0d131b;color:#9aa6b4;font-size:.8rem}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-search:focus-within{border-color:#786044}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-search input{flex:1 1 auto;min-width:0;height:28px;padding:0;border:0;background:transparent;color:#e7edf4;font:inherit;font-size:.76rem;outline:none}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-search input::placeholder{color:#6f7b89}
+/* A Vorax graft line's donor legendary icon at the row's left (an empty spacer when the donor is unknown). */
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option.with-donor-icon{grid-template-columns:32px minmax(0,1fr) auto 18px}
+/* Graft rows on the legendary card art (user request 2026-12-04), with a dark wash so the text stays readable. */
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option.with-donor-icon{border-color:#6b4f2c;background-color:#2b1c13;background-image:linear-gradient(rgba(20,12,6,.22),rgba(20,12,6,.22)),url("./assets/legendary-gear-background-tile.webp");background-position:center top;background-size:100% auto;background-repeat:no-repeat;color:#f6eadb}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option.with-donor-icon:hover:not(:disabled){border-color:#c98a3c;background-image:linear-gradient(rgba(20,12,6,.1),rgba(20,12,6,.1)),url("./assets/legendary-gear-background-tile.webp")}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option.with-donor-icon.checked{border-color:#f9ca65;box-shadow:0 0 0 1px rgba(249,202,101,.35) inset;background-image:linear-gradient(rgba(255,190,90,.08),rgba(255,190,90,.08)),url("./assets/legendary-gear-background-tile.webp")}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option-icon{display:block;width:32px;height:32px;margin:-4px -2px -4px -4px;align-self:center;object-fit:contain;border:0;border-radius:0;background:none;box-shadow:none;transform:scale(1.15)}
+#equipment-crafter-body i.craft-affix-option-icon{transform:none}
+/* Craft Legendary's picker step (user request 2026-12-03, "use this space for more legendary cards"): no aside, the results grid spans
+   the dialog's width with as many ~250 px columns as fit (4 at the default width, fewer when narrow) and fills its height to the footer. */
+#equipment-crafter[open]:has(>#equipment-crafter-body>.legendary-craft-layout){display:flex;flex-direction:column;height:calc(90vh / var(--page-zoom))}
+#equipment-crafter:has(>#equipment-crafter-body>.legendary-craft-layout)>header,
+#equipment-crafter:has(>#equipment-crafter-body>.legendary-craft-layout)>footer{flex:none}
+#equipment-crafter:has(>#equipment-crafter-body>.legendary-craft-layout)>#equipment-crafter-body{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+#equipment-crafter-body .legendary-craft-layout{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+#equipment-crafter-body .legendary-craft-layout>section{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;border-right:0}
+#equipment-crafter-body .legendary-craft-layout .legendary-results{flex:1 1 auto;min-height:0;max-height:none;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));align-content:start}
+/* Craft Vorax Item's limb picker (user request 2026-12-03): no Preview aside, the 10 limbs in 5 columns (2 rows) across the full width;
+   the step's dialog is only as tall as the grid and the footer. */
+#equipment-crafter-body .vorax-select-layout{display:block;min-height:0}
+#equipment-crafter-body .vorax-select-layout>section{border-right:0}
+#equipment-crafter-body .vorax-select-layout .vorax-base-grid{grid-template-columns:repeat(5,minmax(0,1fr))}
+@media(max-width:800px){#equipment-crafter-body .vorax-select-layout .vorax-base-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* A Vorax graft row's donor icon in the card's chip column (no frame; the row keeps its legendary styling). */
+:is(#equipment-crafter-body,#hero-memory-content) .craft-card-row-summary>.craft-card-donor-icon{display:block;justify-self:start;width:30px;height:30px;margin:-6px 0;object-fit:contain}
+/* A Vorax Legendary graft line's donor icon in the item tooltip and preview cards, in the tier badge's place (user request 2026-12-04). */
+.equipment-preview .item-mod-section li:has(.affix-donor-icon){display:grid;grid-template-columns:auto 1fr;gap:6px;align-items:center}.affix-donor-icon{display:block;width:30px;height:30px;margin:-6px 0;object-fit:contain}.gear-tooltip-body li>.affix-donor-icon{margin:-7px -5px -6px -8px}
+/* A wrapped line keeps its donor icon centred on the text (user request 2026-12-04). */
+.gear-tooltip-body li>.affix-donor-icon,.equipment-preview .item-mod-section li>.affix-donor-icon,#equipment-crafter-body .craft-card-row-summary>.craft-card-donor-icon{align-self:center}
+/* The Hero Memory crafter on the gear item card's layout (user request 2026-12-04; renderHeroMemoryCraft): the dialog widens while
+   crafting; the card and side panel take the shared .item-card-crafter / .craft-affix-panel styles. */
+.hero-memory-dialog.memory-crafting{width:min(1180px,calc(96vw / var(--page-zoom)));max-height:calc(92vh / var(--page-zoom))}
+#hero-memory-content .hero-memory-craft.memory-card-crafter{display:flex;grid-template-columns:none;height:min(780px,calc(80vh / var(--page-zoom)));overflow:hidden;padding:12px 18px 14px}
+#hero-memory-content .memory-card-crafter .craft-card-stage{flex:1 1 auto;flex-direction:row;align-items:stretch;justify-content:center;overflow:hidden}
+#hero-memory-content .memory-card-crafter .craft-card-wrap{flex:1 1 auto;width:auto;max-width:560px;min-height:0}
+#hero-memory-content .memory-card-crafter .craft-item-card{flex:1 1 auto;margin:0;overflow:hidden}
+#hero-memory-content .memory-card-crafter .craft-card-body{flex:1 1 auto;min-height:0;overflow:auto;margin-top:8px}
+#hero-memory-content .memory-card-crafter .memory-card-head{display:flex;align-items:center;gap:10px;padding:0 0 8px}
+#hero-memory-content .memory-card-crafter .memory-card-head>div{flex:1 1 auto;min-width:0}
+#hero-memory-content .memory-card-crafter .memory-card-levels{margin:0 0 4px;font-size:.72rem;line-height:1.5}
+#hero-memory-content .memory-card-crafter .craft-card-section h4{display:flex;justify-content:space-between;gap:8px;margin:0 0 6px}
+#hero-memory-content .memory-card-crafter .craft-card-fixed{font-size:.78rem}
+#hero-memory-content .memory-card-crafter .memory-craft-toggles{display:grid;gap:6px;margin:0 0 6px}
+#hero-memory-content .memory-card-crafter .memory-craft-toggles .memory-wax{padding:5px 8px;font-size:.72rem}
+#hero-memory-content .memory-card-crafter .craft-card-row-summary.memory-affix-row,#hero-memory-content .memory-card-crafter .craft-card-row-summary .memory-revived-effect{margin:0}
+#hero-memory-content .memory-card-crafter .craft-card-row>.affix-level-warning{display:block;margin:2px 7px 0}
+#hero-memory-content .memory-affix-panel{flex:0 0 420px;width:420px}
+#hero-memory-content .memory-affix-panel .craft-affix-option small.memory-panel-option-line{display:block;margin-top:2px;color:#aeb8c5;font-size:.68rem}
+#hero-memory-content .memory-affix-panel .memory-slot-control{display:grid;gap:8px}
+#hero-memory-content .memory-affix-panel .memory-revived-controls{display:grid;gap:8px}
+#hero-memory-content .memory-affix-panel .memory-tier-row{flex-wrap:wrap;gap:6px}
+#hero-memory-content .memory-affix-panel .memory-tier-row .craft-tier-chip{flex:none}
+#hero-memory-content .memory-card-crafter .craft-card-row-summary>.memory-revived-effect{grid-column:1/-1;display:grid;grid-template-columns:27px minmax(0,1fr);gap:2px 8px;align-items:start}
+#hero-memory-content .memory-card-crafter .craft-card-row-summary>.memory-revived-effect>:not(.affix-tier-badge){grid-column:2}
+#hero-memory-content .memory-card-crafter .hero-memory-craft-actions{flex:none;justify-content:flex-end;width:100%;margin-top:0}
+#hero-memory-content .memory-card-crafter .hero-memory-craft-actions button{flex:0 0 auto;min-width:150px}
+/* The memory crafter's strip (user request 2026-12-04): memory types as picture tiles, rarities as text boxes in their colours. */
+#hero-memory-content .memory-craft-strip{gap:14px}
+#hero-memory-content .memory-type-tiles{display:flex;flex-wrap:nowrap;gap:6px}
+#hero-memory-content .memory-type-tile{display:grid;justify-items:center;gap:2px;width:78px;padding:4px 3px 3px;border:1px solid #3a4452;border-radius:4px;background-color:#0d131b;color:#9aa6b4;font:inherit;font-size:.6rem;line-height:1.15;cursor:pointer;opacity:.72;transition:opacity .12s,border-color .12s}
+#hero-memory-content .memory-type-tile img{width:44px;height:44px;object-fit:contain}
+#hero-memory-content .memory-type-tile span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#hero-memory-content .memory-type-tile:hover,#hero-memory-content .memory-type-tile:focus-visible{opacity:1;border-color:#786044;color:#e7edf4}
+#hero-memory-content .memory-type-tile.active{opacity:1;border-color:#f9ca65;color:#fff1bd;box-shadow:0 0 0 1px rgba(249,202,101,.35),0 0 10px rgba(249,202,101,.18)}
+#hero-memory-content .memory-rarity-boxes{display:flex;flex-wrap:wrap;gap:5px}
+#hero-memory-content .memory-rarity-box{min-width:66px;height:30px;padding:0 10px;border:1px solid var(--memory-accent);border-radius:3px;color:var(--memory-accent);font:inherit;font-size:.7rem;font-weight:700;letter-spacing:.04em;text-shadow:0 1px 2px #000,0 0 4px #000;cursor:pointer;opacity:.75}
+#hero-memory-content .memory-rarity-box:hover,#hero-memory-content .memory-rarity-box:focus-visible{opacity:1}
+#hero-memory-content .memory-rarity-box.active{opacity:1;border-color:color-mix(in srgb,var(--memory-accent) 65%,#fff);box-shadow:0 0 0 1px var(--memory-accent),0 0 10px color-mix(in srgb,var(--memory-accent) 55%,transparent)}
+/* The rarity boxes and, for the selected rarity, the memory type tiles wear that rarity's card art (user request 2026-12-04): their
+   selectors sit in the memory cards' art rules above. */
+#hero-memory-content .memory-type-tile span{text-shadow:0 1px 2px #000}
+#hero-memory-content .memory-card-enhancement{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;margin:0 0 2px;font-size:.72rem}
+#hero-memory-content .memory-card-enhancement .memory-enhancement-controls{grid-template-columns:minmax(0,1fr) 52px;gap:8px}
+#hero-memory-content .memory-card-enhancement .memory-enhancement-controls input[type=range]{min-width:0;accent-color:#ff861e}
+#hero-memory-content .memory-card-enhancement small{color:#c9b8a8}
+/* Wax and Wane / Rising Moon as toggle chips in the Base Stat and Fixed Affixes headings (user request 2026-12-04). */
+#hero-memory-content .memory-card-crafter .craft-card-section h4>span:first-child{flex:none}
+#hero-memory-content .memory-card-crafter .craft-card-section h4>small{margin-left:auto}
+#hero-memory-content .memory-heading-chip{display:inline-flex;align-items:center;gap:5px;height:16px;margin:-2px 0;padding:0 7px 0 4px;border:1px solid #4a5566;border-radius:9px;color:#8e9aa8;background:rgba(13,19,27,.6);font-size:.58rem;font-weight:700;letter-spacing:.04em;text-transform:none;cursor:pointer;white-space:nowrap}
+#hero-memory-content .memory-heading-chip input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+#hero-memory-content .memory-heading-chip .memory-chip-switch{position:relative;width:18px;height:10px;border-radius:6px;background:#3a4452;transition:background .12s}
+#hero-memory-content .memory-heading-chip .memory-chip-switch::before{content:"";position:absolute;top:2px;left:2px;width:6px;height:6px;border-radius:50%;background:#c5cdd6;transition:transform .12s}
+#hero-memory-content .memory-heading-chip.on{border-color:#5ea8ff;color:#cfe6ff;background:rgba(39,92,160,.35)}
+#hero-memory-content .memory-heading-chip.on .memory-chip-switch{background:#2f7fe0}
+#hero-memory-content .memory-heading-chip.on .memory-chip-switch::before{transform:translateX(8px);background:#fff}
+#hero-memory-content .memory-heading-chip.kept{border-style:dashed}
+#hero-memory-content .memory-heading-chip:hover{color:#e7edf4}
+#hero-memory-content .memory-heading-chip:has(input:focus-visible){outline:2px solid #f9ca65;outline-offset:1px}
+/* Red graft donors (user request 2026-12-04; app.js RED_GRAFT_DONORS): the Vorax limb picker's red card art for their graft rows. */
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option.with-donor-icon.red-donor{border-color:#8d3a2c;background-color:#2d1110;background-image:linear-gradient(rgba(20,6,6,.22),rgba(20,6,6,.22)),url("./assets/ultimate-memory-vorax-background.png")}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option.with-donor-icon.red-donor:hover:not(:disabled){border-color:#ff6a55;background-image:linear-gradient(rgba(255,110,90,.1),rgba(255,110,90,.1)),url("./assets/ultimate-memory-vorax-background.png")}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-option.with-donor-icon.red-donor.checked{border-color:#ff6a55;box-shadow:0 0 0 1px rgba(255,106,85,.4) inset;background-image:linear-gradient(rgba(255,110,90,.12),rgba(255,110,90,.12)),url("./assets/ultimate-memory-vorax-background.png")}
+:is(#equipment-crafter-body,#hero-memory-content) .craft-affix-panel-note{margin:0 2px 2px;color:#d6c39a;font-size:.7rem;font-style:italic}

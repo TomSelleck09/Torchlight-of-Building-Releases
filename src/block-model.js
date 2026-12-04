@@ -8,7 +8,7 @@ import { kismetAffixesWithRolls } from "./kismet-crafting.js";
 import { dualKismetCopies, kismetSlotApplies, microFateEffectScale, scaleKismetAffix } from "./kismet-effects.js";
 import { fateExtraSlots } from "./fate-slot-unlocks.js";
 import { rareBaseForItem } from "./rare-base-lookup.js";
-import { legendaryGearSs13 } from "./data/gear/legendary-gear-ss13.generated.js";
+import { legendaryEntryForItem } from "./legendary-catalog.js";
 import { defaultBaseForItem } from "./data/gear/corrosion-implicits-ss13.js";
 import { namedGearAffixLines } from "./named-gear-affixes.js";
 import { MAX_BLOCK_CHANCE_PERCENT } from "./game-attribute-defaults.js";
@@ -23,7 +23,7 @@ function isOneHandedWeapon(item) {
   const rareBase = rareBaseForItem(item, [item.base]);
   if (rareBase) return oneHandedWeaponTypes.has(rareBase.type);
   if (oneHandedWeaponTypes.has(item.base)) return true;
-  const catalogItem = legendaryGearSs13.find(entry => entry.name === item.name || entry.id === item.baseId);
+  const catalogItem = legendaryEntryForItem(item);
   const remoteIcon = item.remoteIcon || catalogItem?.remoteIcon;
   return Boolean(remoteIcon && oneHandedWeaponTypes.has(defaultBaseForItem({ ...item, remoteIcon })));
 }

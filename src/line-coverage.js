@@ -181,8 +181,8 @@ const noDpsRules = [
 
 /**
  * Status of an Ill Omen line (src/ill-omen.js), or null for other lines (and without a planner, where the generic
- * "Not on dummy" rule answers). No Ominous in the build: Inactive. Nether King's extra effect: Not modeled. Ill Omen fires once on the
- * Boss dummy and its burst is left out (no dummy Max Life; user decision 2026-11-13): Not on dummy. With Reap Purification and the illOmen
+ * "Not on dummy" rule answers). No Ominous in the build: Inactive. Nether King's extra effect: Not modeled. The training dummy is immune
+ * to Ill Omen (user-confirmed 2026-12-03): Not on dummy. With Reap Purification and the illOmen
  * condition on, the provisional continuous reading is in the figures: In calc.
  */
 export function illOmenLineStatus(text, planner = context) {

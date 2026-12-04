@@ -10,7 +10,7 @@
 
 import { MEMORY_ENHANCE, MEMORY_MATERIALS, MEMORY_RECONSTRUCT, MEMORY_SCRAP, MEMORY_THREAD_EPIC } from "./data/heroes/memory-crafting-ss14.js";
 import { allowedTiers, enhancementTargets, memoryCostCovers, memoryCraftingCostPlan, poolWeight, rowChance } from "./memory-crafting-cost.js";
-import { createPriceStore, movableBox } from "./craft-cost-panel.js";
+import { affixShortDisplay, createPriceStore, movableBox } from "./craft-cost-panel.js";
 import { craftingMaterialIcon } from "./data/gear/crafting-material-icons.js";
 import { normalizePercentageText } from "./percentage-text.js";
 import { heroMemoryTierAffixesSs13 } from "./data/heroes/hero-memory-tiers-ss13.js";
@@ -95,6 +95,12 @@ export const randomTierText = (type, family, tier) => TIER_TEXT.get(`${type}|${f
 function shortFamily(text) {
   return lineText(String(text || "").split(" · ")[0]).replace(/^[+-]?\(?[\d.–-]+\)?%?\s*/, "");
 }
+/** The family's short name as shown: English as shortFamily; in Chinese the line's game text without its numbers (affixShortDisplay). */
+function familyName(text) {
+  const english = shortFamily(text);
+  const shown = affixShortDisplay(lineText(String(text || "").split(" · ")[0]));
+  return /[㐀-鿿]/.test(shown) ? shown : english;
+}
 
 function itemMarkup(draft, icon, selection, targetLevel) {
   const name = displayGameText("memory", draft.type);
@@ -140,7 +146,7 @@ function materialsMarkup(draft, plan, prices, baseCost) {
 const triesText = (value) => (value >= 100 ? formatNumber(value, 0) : formatNumber(value, 1));
 
 function stepsMarkup(plan) {
-  const target = (entry) => `<span class="craft-cost-step-pair">${tierChip(entry.tier)} ${escapeHtml(displayGameLine("affix", shortFamily(entry.family)))}</span>`;
+  const target = (entry) => `<span class="craft-cost-step-pair">${tierChip(entry.tier)} ${escapeHtml(familyName(entry.family))}</span>`;
   const lines = plan.steps.map((step, index) => {
     let where, what, tries = "";
     if (step.kind === "enhance") {
@@ -178,7 +184,7 @@ export function detailsMarkup(draft, plan, { open = false } = {}) {
   const table = MEMORY_ENHANCE[rarity];
   const cost = MEMORY_RECONSTRUCT[rarity].cost;
   const tiers = allowedTiers(rarity);
-  const chances = plan?.targets?.map((entry) => `<li>${tierChip(entry.tier)} ${escapeHtml(displayGameLine("affix", shortFamily(entry.family)))}: ${tiers.filter((tier) => tier <= entry.tier).map((tier) => `T${tier} ${percent(rowChance(entry.weightClass, tier, rarity))}`).join(" + ")} = ${percent(entry.chance)} ${t("per try")}</li>`).join("") || "";
+  const chances = plan?.targets?.map((entry) => `<li>${tierChip(entry.tier)} ${escapeHtml(familyName(entry.family))}: ${tiers.filter((tier) => tier <= entry.tier).map((tier) => `T${tier} ${percent(rowChance(entry.weightClass, tier, rarity))}`).join(" + ")} = ${percent(entry.chance)} ${t("per try")}</li>`).join("") || "";
   return `<details class="craft-cost-details" data-craft-cost-details${open ? " open" : ""}><summary><span aria-hidden="true">ⓘ</span> ${t("Details")}</summary>`
     + (chances ? `<ul>${chances}</ul>` : "")
     + `<p>${escapeHtml(t("Enhancement from Lv {from} (a dropped memory's starting level is not known; the table starts at Lv {from}) to the target: the game's enhance table, per level. Random Affix slots open at Lv 20 and Lv 40, Trait Level +1 at {trait}.", { from: table.startLevel, trait: table.traitLevelAt.map((level) => `Lv ${level}`).join(" / ") }))}</p>`

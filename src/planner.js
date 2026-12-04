@@ -1209,8 +1209,8 @@ function withRecountConditionAssumptions(recount, groups, planner) {
     flag("blur", "Blur"), { ...flag("blurRecentlyEnded", "Within 3 s after Blur ends"), ...(conditions.blur && conditions.blurRecentlyEnded ? { value: false, text: "Within 3 s after Blur ends: inactive (Blur is active)." } : {}) },
     flag("aim", "Aim", conditions.aim && planner.aim?.active ? ` (${planner.aim.uptimeLabel})` : ""),
     flag("idyll", "Idyll", conditions.idyll ? ` (${combat.idyllStacks} stacks)` : ""),
-    // Ill Omen on the Boss dummy (user decision 2026-11-13; src/ill-omen.js): once, its burst left out (no dummy Max Life).
-    ...(planner.illOmen && !planner.illOmen.reapPurification?.active ? [{ id: "illOmen", value: "once (left out)", text: `${planner.illOmen.main.text} Ominous from ${planner.illOmen.ominousSource}; Cumulative Efficiency ${planner.illOmen.efficiency.percent}%${planner.illOmen.efficiency.capped ? " (capped at 100%)" : ""}.` }] : []),
+    // Ill Omen (src/ill-omen.js): the training dummy is immune (user-confirmed 2026-12-03), so it is left out.
+    ...(planner.illOmen && !planner.illOmen.reapPurification?.active ? [{ id: "illOmen", value: "dummy immune (left out)", text: `${planner.illOmen.main.text} Ominous from ${planner.illOmen.ominousSource}; Cumulative Efficiency ${planner.illOmen.efficiency.percent}%${planner.illOmen.efficiency.capped ? " (capped at 100%)" : ""}.` }] : []),
     // Curse slots (user-confirmed 2026-10-19): skill bar curses in bar order, then gear, then pacts and other triggers.
     ...curseSlotAssumptions(planner),
     // Pressed skills sharing one action timeline (src/planner.js pressRotation, 2026-11-05).
@@ -1390,8 +1390,8 @@ export function bestCaseAssumptions(planner) {
     items.push({ id: `condition:${effect.id}`, toggle: effect.id, label: `${effect.label}${effect.source && effect.source !== effect.label ? ` (${effect.source})` : ""}`, on, value: active, note: !on ? off : active ? `Best case: ${effect.summary}` : `Not applied: ${effect.reason}`,
       text: `${effect.label} (${effect.source}): ${!on ? "inactive (condition off)" : active ? `best case, ${effect.summary || "applied"}` : `not applied: ${effect.reason}`}${on && active ? `; ${effect.reason}` : ""}.` });
   }
-  // Ill Omen (user decision 2026-11-13: once on the Boss dummy, left out with no dummy Max Life; src/ill-omen.js): a best-case switch only for
-  // Reap Purification's provisional continuous reading. Without it the recount assumptions state the once-only rule (withRecountConditionAssumptions).
+  // Ill Omen (src/ill-omen.js; the training dummy is immune, user-confirmed 2026-12-03): a best-case switch only for Reap Purification's
+  // provisional continuous reading. Without it the recount assumptions state that the dummy is immune (withRecountConditionAssumptions).
   if (planner.illOmen?.reapPurification?.active) items.push({ id: "condition:illOmen", toggle: "illOmen", label: "Ill Omen with Reap Purification (every stack, a Boss included)", on: requested.illOmen !== false, value: planner.illOmen.main.applied, note: requested.illOmen === false ? off : `Best case: ${planner.illOmen.main.short || "Reap Purification"} (provisional)`, text: `${planner.illOmen.main.text} Ominous from ${planner.illOmen.ominousSource}; Cumulative Efficiency ${planner.illOmen.efficiency.percent}%${planner.illOmen.efficiency.capped ? " (capped at 100%)" : ""}.` });
   // Iris Nourishment (src/minion-damage-model.js): the Trait Skill pressed on cooldown; a trait that auto-triggers it forces it on.
   const nourishment = (planner.minions || []).map((minion) => minion.magus?.nourishment).find(Boolean);

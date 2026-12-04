@@ -12,7 +12,7 @@
 // Aember lines exactly as rolled (a "+X% Gear Armor" line stays Armor on an INT glove); its own lines use the normal legendary
 // roll editor. The item stores the Aember lines in `corrosionModifiers` and `aemberSource: "First_Aember"`.
 import { corrosionImplicitPoolsSs13, defaultBaseForItem } from "./data/gear/corrosion-implicits-ss13.js";
-import { legendaryBasesSs14 } from "./data/gear/legendary-bases-ss14.generated.js";
+import { legendaryGameRecord } from "./legendary-catalog.js";
 import { rareBaseItemsSs13 } from "./data/gear/rare-base-items-ss13.generated.js";
 import { matchCorrosionEntry } from "./corrosion-implicit-options.js";
 
@@ -68,7 +68,7 @@ export function aemberTransformTargets(catalog) {
 
 /** A legendary's own game base: { base (item name), type ("INT Gloves"), baseId, line (its base defence) }. */
 export function legendaryGameBase(entry) {
-  const record = legendaryBasesSs14[entry?.name];
+  const record = legendaryGameRecord(entry);
   const type = record?.type || defaultBaseForItem(entry || {});
   const rare = record ? rareBaseItemsSs13.find((base) => base.name === record.base && base.type === record.type) : null;
   return { base: record?.base || "", type, baseId: record?.baseId, line: rare?.modifiers?.[0] || "" };

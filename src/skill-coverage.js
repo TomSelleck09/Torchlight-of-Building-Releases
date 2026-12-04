@@ -443,7 +443,7 @@ function classifySkill(planner, skillName, setup) {
       const reads = (planner?.modifierTexts || []).some((line) => line.origin === "derived" && String(line.source).startsWith(`${skillName} curse`));
       return reads ? result("Inactive", `+${taken.value}% additional ${taken.type} Damage taken: the build deals no ${taken.type === "Hit" ? "hit" : taken.type} damage that reads it`) : result("Not modeled", "curse effect is not applied");
     }
-    // Ominous's Ill Omen line: once on the Boss dummy, its burst left out (no dummy Max Life; user decision 2026-11-13, src/ill-omen.js); with Reap
+    // Ominous's Ill Omen line: the training dummy is immune (user-confirmed 2026-12-03, src/ill-omen.js), so left out; with Reap
     // Purification its provisional continuous reading is in the figures (switch illOmen). Scorch reaches a Fire Minion through the planner's
     // own curse value, with no ledger row of its name (chunk 9: the two rule B fails of the badge probe, since 2026-10-27).
     if (skillName === "Ominous" && planner?.illOmen?.main?.applied) return result("In calc", `Ill Omen with Reap Purification, best case (switch "Ill Omen"): ${planner.illOmen.main.factor}× the DoT and Reap damage as True Damage (src/ill-omen.js; provisional)`);

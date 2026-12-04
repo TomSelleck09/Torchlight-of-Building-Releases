@@ -17,36 +17,26 @@
 // Total Life 2202.334 = (1337 + 110 Pantheon's Elegy) × 1.522, Total Evasion 2356.9 = (198 + 1615 Lone Walker's Boots) × 1.3, and
 // Total Energy Shield needs Crimson Gash's +3 Intelligence. Corrosion changes none of these lines: they are Base Stats (src/gear-base-stats.js;
 // a corroded Lone Walker's Boots keeps its +1615, a corroded Ripple Pendant its +8 Dexterity).
-import { legendaryBasesSs14 } from "./data/gear/legendary-bases-ss14.generated.js";
 import { rareBaseGameIds } from "./data/gear/rare-base-game-ids.generated.js";
 import { rareBaseItemsSs13 } from "./data/gear/rare-base-items-ss13.generated.js";
 import { isGearBaseStatLine } from "./gear-base-stats.js";
+import { legendaryGameRecordForItem } from "./legendary-catalog.js";
 import { legendaryModifierSignature } from "./legendary-modifier-signature.js";
 import { normalizePercentageText } from "./percentage-text.js";
 
 // Divine Body (#3299, Omniscient Prototype's base) is not in the rare base catalog: config_item_base gives it base affix 570000,
 // the affix of base #3200 ("+10 gear Energy Shield").
 const GAME_ONLY_BASE_LINES = Object.freeze({ 3299: ["+10 gear Energy Shield"] });
-// The three Unholy Prayer records share a name on three Ring bases. config_item_gold (chunk 12): key 113134 Agility on base 4633 (Lightning), 113135 Focus on 4627 (Cold),
-// 113136 Tenacity on 4621 (Fire): each record's slots name its Blessing's rows.
-const UNHOLY_PRAYER_BASES = Object.freeze({ agility: 4633, focus: 4627, tenacity: 4621 });
 
 const rareByGameId = new Map(Object.entries(rareBaseGameIds).map(([id, record]) => [record.gameId, id]));
 const rareById = new Map(rareBaseItemsSs13.map((base) => [base.id, base]));
-const plainName = (item) => String(item?.name || "").replace(/ - Priceless$/i, "").trim();
 const lineKey = (text) => normalizePercentageText(String(text ?? "").replace(/\s+/g, " ").trim()).toLowerCase();
 
+// The item's own game record (src/legendary-catalog.js: a name with several records, the three Unholy Prayer rings, resolves to the
+// ring whose lines the item holds, and that record's base).
 function gameBaseOf(item) {
-  const record = legendaryBasesSs14[plainName(item)];
-  if (!record) return null;
-  let { baseId, base } = record;
-  if (record.bases?.length > 1) {
-    const texts = [...(item.legendaryModifiers || []), ...(item.modifiers || [])].join(" ");
-    const blessing = /Max (Agility|Tenacity|Focus) Blessing/i.exec(texts)?.[1]?.toLowerCase();
-    const variant = record.bases.find((entry) => entry.id === UNHOLY_PRAYER_BASES[blessing]);
-    if (variant) ({ id: baseId, name: base } = variant);
-  }
-  return { base, baseId };
+  const record = legendaryGameRecordForItem(item);
+  return record ? { base: record.base, baseId: record.baseId } : null;
 }
 
 /** Every line of the legendary's game base as { base, baseId, lines } (null: not a legendary with a known base). */

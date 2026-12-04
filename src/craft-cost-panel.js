@@ -29,7 +29,7 @@ import { craftingCostPlan, FLAME_ELEMENTIUM, handsForBase } from "./crafting-cos
 import { CRAFTING_SS14 } from "./data/gear/crafting-ss14.js";
 import { craftAffixesSs13 } from "./data/gear/craft-affixes-ss13.generated.js";
 import { craftingMaterialIcon } from "./data/gear/crafting-material-icons.js";
-import { t, displayGameText, displayGameLine, onLanguageChange } from "./i18n.js";
+import { t, displayGameText, displayGameLine, displayGameTemplate, onLanguageChange } from "./i18n.js";
 import { toPagePx } from "./page-scale.js";
 
 export const CRAFT_PRICES_STORAGE_KEY = "tli-builder:craft-prices:v1";
@@ -42,7 +42,9 @@ const LIBRARY_LABELS = { "Basic Affix": "Basic Affix", "Advanced Affix": "Advanc
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 const materialName = (id) => {
   const name = MATERIAL_BY_ID.get(Number(id))?.name || `#${id}`;
-  return displayGameText("item", name);
+  // The material names are item_base rows the game text table's item kind does not hold: the UI table carries them (src/i18n-strings.js).
+  const shown = displayGameText("item", name);
+  return shown !== name ? shown : t(name);
 };
 const formatNumber = (value, digits = 1) => (Number.isFinite(value) ? value.toLocaleString("en-US", { maximumFractionDigits: digits }) : "—");
 const tierLabel = (tier) => `T${tier}`;
@@ -256,8 +258,31 @@ export function affixShortName(label) {
   return text;
 }
 const shortAffix = (label) => shortAffixText(label);
+/**
+ * affixShortName as shown: in Chinese the family label's game text (displayGameTemplate) with its numbers and "#" taken out
+ * ("+# Max Life" -> "最大生命"); the English short name when the line has no game row or the language is English.
+ */
+export function affixShortDisplay(label) {
+  const english = affixShortName(label);
+  const source = String(label || "").replace(/^\[[^\]]*\]\s*/, "").split("\n")[0];
+  const shown = source.includes("#") ? displayGameTemplate("affix", source) : displayGameLine("affix", source);
+  if (!shown || shown === source) return english;
+  let text = shown.split("。")[0];
+  // A leading condition ("若…，+#% 连携伤害加深", "开始移动时，…") keeps the effect after it.
+  const clauses = text.split("，");
+  if (clauses.length > 1 && (/^(若|当|在|每|开始|对)/.test(clauses[0]) || /时$/.test(clauses[0]))) text = clauses[1];
+  text = text.replace(/[+-]?#%?(\s*-\s*#%?)?\s*(点|级|秒|层)?/g, "").replace(/[+-]?\d+(\.\d+)?%?/g, "").replace(/[()（）–~]/g, "").replace(/\s+/g, "").trim();
+  return text || english;
+}
+const affixName = (label) => affixShortDisplay(label);
 const POOL_SHORT = { "Basic Affix": "Basic", "Advanced Affix": "Advanced", "Ultimate Affix": "Ultimate" };
 const SIDE_NAME = { prefix: "Prefix", suffix: "Suffix" };
+// The pool tag: the game's library name without "Affix" (初阶 / 进阶 / 至臻 in Chinese, the Craft screen's own words); English keeps
+// the short tag.
+const poolName = (pool) => {
+  const full = t(pool || "");
+  return pool && full !== pool ? full.replace(/词缀$/, "") : t(POOL_SHORT[pool] || pool || "");
+};
 const LOCATION = (side, slot) => `${t(SIDE_NAME[side] || side)}${slot ? ` ${slot}` : ""}`;
 
 /** "A, B or C"; names sharing their last words read "Focus, Combo or Terra Damage Enhancement". */
@@ -278,16 +303,16 @@ function namesList(names, joiner) {
  */
 function stepViews(plan) {
   const steps = shownMethod(plan)?.steps || [];
-  const lookupName = (familyId, label) => affixShortName(label || familyId || "");
+  const lookupName = (familyId, label) => affixName(label || familyId || "");
   const views = [];
   for (const step of steps) {
-    const targets = (step.targets || []).map((target) => ({ tier: target.energyPercent ? null : target.minTier, name: target.energyPercent ? `${target.energyPercent}% Energy` : lookupName(target.familyId, target.label) }));
+    const targets = (step.targets || []).map((target) => ({ tier: target.energyPercent ? null : target.minTier, name: target.energyPercent ? t("{percent}% Energy", { percent: target.energyPercent }) : lookupName(target.familyId, target.label) }));
     const prior = views.at(-1);
     if (step.afterBlocker && prior) {
       prior.continueOn.push(LOCATION(step.side, step.slot));
       continue;
     }
-    const view = { action: step.action, where: LOCATION(step.side, step.slot), pool: t(POOL_SHORT[step.pool] || step.pool || ""), targets, tries: step.expectedAttempts, notes: [], continueOn: [] };
+    const view = { action: step.action, where: LOCATION(step.side, step.slot), pool: poolName(step.pool), targets, tries: step.expectedAttempts, notes: [], continueOn: [] };
     if (step.action === "upgrade") { view.pool = t("Upgrade"); for (const target of targets) target.tier = 1; } // a crafted T1 upgraded to T0
     if (step.action === "empower") { view.pool = t("Empower"); view.where = ""; }
     if (step.action === "clear") view.notes.push(t("Replaces the blocker with a Basic affix"));
@@ -295,17 +320,17 @@ function stepViews(plan) {
     if (step.overwrites === "target") view.notes.push(t("Replaces a landed affix"));
     const blockers = step.blockers || [];
     if (blockers.length) {
-      if (step.keepsAnyOther) view.notes.push(`${t("Keep any other")} ${t(POOL_SHORT[step.pool] || step.pool)} ${t("affix as a blocker")}`);
+      if (step.keepsAnyOther) view.notes.push(t("Keep any other {pool} affix as a blocker", { pool: poolName(step.pool) }));
       else {
         const names = [];
-        for (const blocker of blockers) blocker.labels.forEach((label) => names.push(blocker.below ? `${affixShortName(label)} ${t("below its tier")}` : affixShortName(label)));
-        view.notes.push(`${t("Keep")} ${namesList(names, t("or"))} ${t("as a blocker")}`);
+        for (const blocker of blockers) blocker.labels.forEach((label) => names.push(blocker.below ? t("{name} below its tier", { name: affixName(label) }) : affixName(label)));
+        view.notes.push(t("Keep {names} as a blocker", { names: namesList(names, t("or")) }));
       }
     }
     if (targets.length > 2) view.anyOf = true;
     views.push(view);
   }
-  for (const view of views) if (view.continueOn.length) view.notes.push(`${t("If you keep one, continue on")} ${view.continueOn.join(`, ${t("then")} `)}`);
+  for (const view of views) if (view.continueOn.length) view.notes.push(t("If you keep one, continue on {slots}", { slots: view.continueOn.join(`, ${t("then")} `) }));
   return views;
 }
 
@@ -366,10 +391,12 @@ export function itemAffixRows(item, plan = null) {
   return presentSlots(item).map((index) => {
     const family = familyOf(item, index);
     const tier = String(item.craftAffixTierIds?.[index] ?? "");
-    const template = family?.tiers?.find((entry) => String(entry.tier) === tier)?.template || shortAffix(family?.label || item.craftAffixFamilyIds[index]);
+    const tierTemplate = family?.tiers?.find((entry) => String(entry.tier) === tier)?.template;
+    const label = family?.label || item.craftAffixFamilyIds[index];
+    const template = tierTemplate || shortAffix(label);
     const blocked = plan?.notCraftable?.find((entry) => entry.index === index);
     const legendary = tier === "L" || item.craftAffixLegendary?.[index];
-    return { index, side: SIDE_OF(index), tier, text: template, craftable: !blocked && !legendary && Boolean(family) && tier !== "0+", reason: blocked?.reason || (legendary ? "a Vorax legendary line is grafted, not crafted" : !family ? "not in the craft pool" : "") };
+    return { index, side: SIDE_OF(index), tier, text: template, label: tierTemplate ? null : label, craftable: !blocked && !legendary && Boolean(family) && tier !== "0+", reason: blocked?.reason || (legendary ? "a Vorax legendary line is grafted, not crafted" : !family ? "not in the craft pool" : "") };
   });
 }
 
@@ -395,9 +422,10 @@ export function itemMarkup(item, plan, selection) {
     const items = list.map((row) => {
       const on = row.craftable && chosen.has(row.index);
       const badge = on && order.length ? `<span class="craft-cost-order" data-craft-cost-order>${order.indexOf(row.index) + 1}</span>` : "";
-      const text = escapeHtml(displayGameLine("affix", row.text));
+      const shownText = row.label ? affixName(row.label) : displayGameLine("affix", row.text);
+      const text = escapeHtml(shownText);
       return `<li class="craft-cost-affix${on ? " selected" : ""}${row.craftable ? "" : " not-craftable"}" data-craft-cost-affix="${row.index}">${tierChip(row.tier)}<span class="craft-cost-affix-text">${text}</span>${badge}`
-        + `<button type="button" class="craft-cost-select" role="checkbox" aria-checked="${on ? "true" : "false"}" data-craft-cost-select="${row.index}"${row.craftable ? "" : ` disabled title="${escapeHtml(row.reason)}"`} aria-label="${escapeHtml(`${t("Select")} ${row.text}`)}"></button></li>`;
+        + `<button type="button" class="craft-cost-select" role="checkbox" aria-checked="${on ? "true" : "false"}" data-craft-cost-select="${row.index}"${row.craftable ? "" : ` disabled title="${escapeHtml(t(row.reason))}"`} aria-label="${escapeHtml(`${t("Select")} ${shownText}`)}"></button></li>`;
     }).join("");
     return `<div class="craft-cost-group"><h4>${t(title)} (${list.length}/3)</h4>${items ? `<ul>${items}</ul>` : ""}</div>`;
   };
@@ -452,7 +480,7 @@ export function craftCostHintMarkup(result) {
 /** The Steps section's content: heading, the short step lines, what is not crafted. */
 function stepsSectionInner(plan) {
   const notCraftable = plan.notCraftable || [];
-  return `<h4>${t("Steps")}</h4>${stepsMarkup(plan)}${notCraftable.length ? `<p class="craft-cost-hint">${t("Not crafted")}: ${notCraftable.map((entry) => escapeHtml(shortAffix(entry.label))).join(", ")}</p>` : ""}`;
+  return `<h4>${t("Steps")}</h4>${stepsMarkup(plan)}${notCraftable.length ? `<p class="craft-cost-hint">${t("Not crafted")}: ${notCraftable.map((entry) => escapeHtml(affixName(entry.label))).join(", ")}</p>` : ""}`;
 }
 
 /** The collapsed detail: per step odds, the game's Success Rate when below 100%, 90% attempts and FE, the plain method's total, what is not crafted, the provisional notes. */
@@ -470,7 +498,7 @@ export function detailsMarkup(plan, { open = false } = {}) {
     const where = step.action === "upgrade" ? `${t("Upgrade")} ${LOCATION(step.side, step.slot)}` : step.action === "empower" ? t("Empower") : LOCATION(step.side, step.slot);
     return `<li>${step.afterBlocker ? `${escapeHtml(t("If you keep one"))}: ` : ""}${escapeHtml(where)}: ${parts.join(" · ")}</li>`;
   }).join("");
-  const pools = (method?.pools || []).map((pool) => `<li>${escapeHtml(t(POOL_SHORT[pool.pool] || pool.pool))} ${t(SIDE_NAME[pool.side] || pool.side)}: ${tries(pool.expectedAttempts)} ${t("tries")} · ${formatNumber(pool.fe)} FE</li>`).join("");
+  const pools = (method?.pools || []).map((pool) => `<li>${escapeHtml(poolName(pool.pool))} ${t(SIDE_NAME[pool.side] || pool.side)}: ${tries(pool.expectedAttempts)} ${t("tries")} · ${formatNumber(pool.fe)} FE</li>`).join("");
   const plain = plan.methods.straightforward;
   const optimal = plan.methods.optimised;
   const ordered = plan.methods.ordered;
@@ -480,7 +508,7 @@ export function detailsMarkup(plan, { open = false } = {}) {
     + (steps ? `<ol class="craft-cost-detail-steps">${steps}</ol>` : "")
     + (pools ? `<ul class="craft-cost-detail-pools">${pools}</ul>` : "")
     + `<ul>${ordered ? methodLine(t("Your order"), ordered) : ""}${methodLine(t("Optimal method"), optimal)}${methodLine(t("Plain method"), plain)}</ul>`
-    + (notCraftable.length ? `<p>${t("Not crafted")}: ${notCraftable.map((entry) => `${escapeHtml(shortAffix(entry.label))} (${escapeHtml(entry.reason)})`).join("; ")}</p>` : "")
+    + (notCraftable.length ? `<p>${t("Not crafted")}: ${notCraftable.map((entry) => `${escapeHtml(affixName(entry.label))} (${escapeHtml(t(entry.reason))})`).join("; ")}</p>` : "")
     + (method?.blocking ? `<p>${t("Steps follow the likeliest path. A blocker is a kept affix that leaves the roll's pool; if a target lands early, keep it and go on with the next.")}</p>` : "")
     + `<p>${t("Odds: as the game's Affix Details Probability column (tier first: T1 and T2 a chance per affix, T3-T7 a share of the rest). At item level 100 T1 is 1% (Ultimate 5%), as the game's column computes it (the table also holds 0.94% / 4.79%). When no affix in the pool has the drawn tier, the roll lands nothing (the game's column shows it so), so a kept blocker never changes a T1 or T2 chance of its own. Auto Craft with a Target Tier costs the same as these rolls. Open: whether Affix Upgrade works on a crafted T1.")}</p></details>`;
 }
@@ -620,6 +648,10 @@ export function installCraftCostPanel(doc = globalThis.document, { storage } = {
   let selection = selectAll();
   const label = () => { button.textContent = t("Craft cost"); };
   label();
+  // Craft Rare Item only (user request 2026-12-03): Craft Legendary (it has its Corrosion cost box) and Craft Vorax Item hide the
+  // button, as do their first steps (the legendary search, the Vorax limb grid); the dialog body marks its mode (src/app.js
+  // renderEquipmentCrafter, data-craft-mode).
+  const showButton = () => { button.hidden = !body.querySelector?.('[data-craft-mode="rare"]'); if (button.hidden) hide({ focus: false }); };
   onLanguageChange?.(() => { label(); if (!panel.hidden) render(true); });
 
   const { place } = movableBox(panel, dialog, view);
@@ -678,13 +710,13 @@ export function installCraftCostPanel(doc = globalThis.document, { storage } = {
     render(true);
     (panel.querySelector("[data-craft-price]") || panel.querySelector("[data-craft-cost-close]"))?.focus?.({ preventScroll: true });
   };
-  const hide = ({ focus = true } = {}) => {
+  function hide({ focus = true } = {}) {
     if (panel.hidden) return;
     panel.hidden = true;
     button.setAttribute("aria-expanded", "false");
     button.classList.remove("active");
     if (focus) button.focus?.({ preventScroll: true });
-  };
+  }
 
   button.addEventListener("click", () => (panel.hidden ? open() : hide()));
   // Selection clicks re-render the content; the clicked control keeps the focus (found again by its data attribute).
@@ -718,9 +750,10 @@ export function installCraftCostPanel(doc = globalThis.document, { storage } = {
   for (const type of ["input", "change", "click"]) body.addEventListener(type, schedule);
   const Observer = view?.MutationObserver || globalThis.MutationObserver;
   if (Observer) {
-    new Observer(schedule).observe(body, { childList: true, subtree: true });
+    new Observer(() => { showButton(); schedule(); }).observe(body, { childList: true, subtree: true });
     // Closing the Craft dialog closes the box: the open attribute going (the close event does not always reach us).
-    new Observer(() => { if (!dialog.open) hide({ focus: false }); else schedule(); }).observe(dialog, { attributes: true, attributeFilter: ["open"] });
+    new Observer(() => { if (!dialog.open) hide({ focus: false }); else { showButton(); schedule(); } }).observe(dialog, { attributes: true, attributeFilter: ["open"] });
   }
-  return { open, hide, render, panel, button, selection: () => selection };
+  showButton();
+  return { open, hide, render, panel, button, selection: () => selection, sync: showButton };
 }

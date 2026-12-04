@@ -16,6 +16,7 @@ import { craftAffixesSs13 } from "./data/gear/craft-affixes-ss13.generated.js";
 import { ss14BaseAffixTemplatesById, ss14CraftFamilyAliases, ss14CraftRowFamilies } from "./data/gear/gear-affix-game-ids-ss14.generated.js";
 import { legendaryGearSs13 } from "./data/gear/legendary-gear-ss13.generated.js";
 import { corrodedLinesFor } from "./legendary-corroded-lines.js";
+import { legendaryEntryById, legendaryEntryForGameKey } from "./legendary-catalog.js";
 import { legendaryRolledRowIdsSs14 } from "./data/gear/legendary-rolled-slots-ss14.generated.js";
 import { beltBlendsSs13 } from "./data/gear/belt-blends-ss13.generated.js";
 import { towerSequencesSs13 } from "./data/gear/tower-sequences-ss13.generated.js";
@@ -651,10 +652,12 @@ const energyOf = (item) => Math.max(0, Math.min(1000, Math.round(Number(item.cos
 function voraxDonorLineById(baseName, affix) {
   const hit = legendaryAffixIdsSs14[affix?.Id] ?? legendaryRolledRowIdsSs14[affix?.Id];
   if (!hit || (hit[2] !== "normal" && hit[2] !== "pool")) return null;
-  const name = legendaryGearSs13.find((entry) => entry.id === hit[0])?.name;
+  const donorEntry = legendaryEntryById(hit[0]);
+  const name = donorEntry?.name;
   const index = hit[3]?.[0];
   const families = voraxLegendaryAffixPool(baseName).filter((family) => family.donor === name && family.slotIndex === index);
-  if (hit[2] === "normal") return families.find((family) => !family.roll) || null;
+  // Several donors of one name (the three Unholy Prayer rings): the one whose line is this entry's.
+  if (hit[2] === "normal") { const own = families.filter((family) => !family.roll); return own.find((family) => affixSignature(family.tiers[0].template) === affixSignature(donorEntry.modifiers[index])) || own[0] || null; }
   // A pool roll: its own family, or the donor's catalog line when that line is this roll (a rolled slot's first roll).
   const option = placeholderOption(hit[0], index, hit[4]);
   return families.find((family) => family.roll === hit[4]) || (option ? families.find((family) => !family.roll && affixSignature(family.tiers[0].template) === affixSignature(option.template)) : null) || null;
@@ -769,10 +772,12 @@ function fillRepeatedRanges(template, args) {
 
 function resolveLegendary(item, label, idMap, report, unresolved, lineText) {
   const name = idMap.legendaries[item.UniqueItmId];
-  // Several catalog entries can share a name (the three Unholy Prayer rings): the logged line ids pick the entry.
+  // Several catalog entries can share a name (the three Unholy Prayer rings, keys 113134 / 113135 / 113136): the logged item key picks
+  // the entry (src/legendary-catalog.js), else a logged line id that names one of them, else the first.
   const named = name ? legendaryGearSs13.filter((entry) => entry.name === name) : [];
-  const variant = [...entries(item.Prefix), ...entries(item.Suffix)].map((affix) => legendaryAffixIdsSs14[affix.Id]).find((hit) => hit && hit[2] === "normal" && named[hit[1]]?.id === hit[0])?.[1] ?? 0;
-  const source = named[variant] || named[0];
+  const byKey = legendaryEntryForGameKey(item.UniqueItmId);
+  const byLine = [...entries(item.Prefix), ...entries(item.Suffix)].map((affix) => legendaryAffixIdsSs14[affix.Id]?.[0]).map(legendaryEntryById).find((entry) => entry && named.includes(entry));
+  const source = (byKey && named.includes(byKey) ? byKey : null) || byLine || named[0];
   if (!source) return null;
   const corrodedTemplates = corrodedLinesFor(source);
   const isFolklore = source.id === "Folklore_of_Locking_Fingers";

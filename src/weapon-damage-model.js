@@ -4,8 +4,7 @@ import { anyHitRecipeMode, hitRecipeReader, pickHitReading, recipeHitFacts, weap
 import { pathModesKey, resolvedIntoSetKey } from "./line-intake.js";
 import { effectiveGearModifierTexts } from "./engine.js";
 import { rareBaseForItem, rareBaseByName } from "./rare-base-lookup.js";
-import { legendaryBasesSs14 } from "./data/gear/legendary-bases-ss14.generated.js";
-import { legendaryGearSs13 } from "./data/gear/legendary-gear-ss13.generated.js";
+import { legendaryEntryForItem, legendaryGameRecordForItem } from "./legendary-catalog.js";
 import { defaultBaseForItem } from "./data/gear/corrosion-implicits-ss13.js";
 
 // Weapon-damage model for "Deals X% Weapon Attack Damage" skills (the attack batch of
@@ -86,7 +85,7 @@ export function weaponTypeOf(item) {
   const rareBase = rareBaseForItem(item, [item.base, item.name]);
   if (rareBase) return rareBase.type;
   if (item.base && [...ONE_HANDED_WEAPON_TYPES, ...TWO_HANDED_WEAPON_TYPES, ...SHIELD_TYPES].includes(item.base)) return item.base;
-  const catalogItem = legendaryGearSs13.find((entry) => entry.name === item.name || entry.id === item.baseId);
+  const catalogItem = legendaryEntryForItem(item);
   const remoteIcon = item.remoteIcon || catalogItem?.remoteIcon;
   const resolved = defaultBaseForItem({ ...item, remoteIcon: remoteIcon || "" });
   return resolved || null;
@@ -138,7 +137,7 @@ export function weaponLocalLineKind(text) {
 // weapon damage, so its Attack skills dealt only added damage.
 export function legendaryWeaponBaseLines(item) {
   if (!item || (item.rarity && !["legendary", "captured"].includes(item.rarity))) return [];
-  const entry = legendaryBasesSs14[String(item.name || "").replace(/ - Priceless$/i, "")];
+  const entry = legendaryGameRecordForItem(item);
   if (!entry) return [];
   const carried = effectiveGearModifierTexts(item).map(clean);
   if (carried.some((line) => [BASE_DAMAGE, BASE_CRIT, BASE_SPEED].some((pattern) => pattern.test(line)))) return [];

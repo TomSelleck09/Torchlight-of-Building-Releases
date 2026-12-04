@@ -1031,7 +1031,7 @@ export const OPEN_QUESTIONS = Object.freeze([
     title: "Ill Omen with Reap Purification on a Boss",
     question: "With Reap Purification, does every Ill Omen stack deal 2.5% Max Life as True Damage on a Boss continuously, bypassing the once-only Boss rule?",
     evidence: "provisional",
-    current: "Provisional (the user's source): yes, continuous on every tier, in the dummy figures behind the best-case switch \"illOmen\". Without Reap Purification Ill Omen fires once on the Boss dummy and is left out of the dummy figures (no dummy Max Life; user decision 2026-11-13).",
+    current: "Provisional (the user's source): yes, continuous on every tier, in the dummy figures behind the best-case switch \"illOmen\". Without Reap Purification nothing is in the dummy figures: the training dummy is immune to Ill Omen (user-confirmed 2026-12-03).",
     alternatives: [{ reading: "The Boss lockout still applies", effect: "Ill Omen fires once on a Boss" }],
     test: "A long Boss or dummy run with Reap Purification, watching for repeated True Damage numbers.",
     source: "src/ill-omen.js; research/google-ai-mode-answers-2026-10-13.md",

@@ -71,24 +71,29 @@ function compileParts(hit, { ownUse = false } = {}) {
   // Per-use damage outside the components (Spell Ripple, Sweeping Fury) stays one static part. Deterioration is its own part, dealt when its
   // instance runs out (6 T Corrosive Throw D1, 2026-11-20; research/build-6t-corrosive-throw-deterioration-2026-11-20.md §2, proven but for two
   // inferred links: the duration lines shorten it, and the timer's end removes with reason 0): the first frame at or after the hit + its
-  // whole-frame duration (src/combat-states.js heldSeconds), at the value read at the hit. Ruinous Star's ticking variant (no single expiry)
-  // stays at the hit.
+  // whole-frame duration (src/combat-states.js heldSeconds), at the value read at the hit. Ruinous Star's ticking variant has no expiry damage:
+  // it is one part per tick, each dealt on its own frame after the hit (src/combat-states.js tickFactor.schedule, the client's accumulator walk;
+  // 2026-12-03), its share the tick's weight ÷ Σ weights, all at the value read at the hit.
   const inParts = parts.reduce((sum, part) => sum + part.perUse, 0);
   const perUse = ownUse ? ownPerUse(hit) : hit.combat.perUse;
   let rest = perUse - inParts;
   const deterioration = hit.deterioration;
+  const ticks = deterioration?.ticking && deterioration.ticks?.length ? deterioration.ticks : null;
+  // One Deterioration amount as its part(s): one at the expiry, or one per tick on the tick's frame.
+  const deteriorationParts = (key, label, amount, extra = {}) => ticks
+    ? ticks.map((tick, index) => ({ key: `${key}:tick${index + 1}`, label: `${label}, tick ${index + 1} (frame ${tick.frame} after the hit)`, type: null, hitsPerUse: 1, base: amount * tick.share, increasedPercent: 0, additionalFactor: 1, perUse: amount * tick.share, ...extra, delayFrames: tick.frame }))
+    : [{ key, label, type: null, hitsPerUse: 1, base: amount, increasedPercent: 0, additionalFactor: 1, perUse: amount, ...extra, ...(deterioration.heldSeconds > 0 ? { delayFrames: Math.max(1, Math.round(deterioration.heldSeconds * 30)) } : {}) }];
   // The Deterioration of the hits re-activated from entities earlier casts left (Groundshaker: Collapse; hit.deterioration.rampedPerUse) is
-  // its own part, so the entities' layer (src/tick-plain-skills.js lingerReactivationLayer) builds it from zero with the hits: at the
-  // expiry beside the rest, or at the hit for a ticking instance (Ruinous Star).
+  // its own part (its own ticks for a ticking instance), so the entities' layer (src/tick-plain-skills.js lingerReactivationLayer) builds it
+  // from zero with the hits.
   const ramped = deterioration?.rampedPerUse > 0 && Math.abs(rest) > 1e-9 * perUse ? Math.min(deterioration.rampedPerUse, rest) : 0;
-  const deteriorationDelay = deterioration?.heldSeconds > 0 && !deterioration.ticking ? { delayFrames: Math.max(1, Math.round(deterioration.heldSeconds * 30)) } : {};
   if (ramped > 0) {
-    parts.push({ key: "deterioration:reactivated", label: "Deterioration of the re-activated hits", type: null, hitsPerUse: 1, base: ramped, increasedPercent: 0, additionalFactor: 1, perUse: ramped, lingerReactivation: true, ...deteriorationDelay });
+    parts.push(...deteriorationParts("deterioration:reactivated", "Deterioration of the re-activated hits", ramped, { lingerReactivation: true }));
     rest -= ramped;
   }
-  if (deterioration?.perUse > 0 && deterioration.heldSeconds > 0 && !deterioration.ticking && Math.abs(rest) > 1e-9 * perUse) {
+  if (deterioration?.perUse > 0 && deterioration.heldSeconds > 0 && (!deterioration.ticking || ticks) && Math.abs(rest) > 1e-9 * perUse) {
     const share = Math.min(deterioration.perUse - ramped, rest);
-    parts.push({ key: "deterioration", label: "Deterioration (at its expiry)", type: null, hitsPerUse: 1, base: share, increasedPercent: 0, additionalFactor: 1, perUse: share, delayFrames: Math.max(1, Math.round(deterioration.heldSeconds * 30)) });
+    parts.push(...deteriorationParts("deterioration", ticks ? "Deterioration" : "Deterioration (at its expiry)", share));
     rest -= share;
   }
   if (Math.abs(rest) > 1e-9 * perUse) parts.push({ key: "extras", label: "Other per-use damage in the planner's figure", type: null, hitsPerUse: 1, base: rest, increasedPercent: 0, additionalFactor: 1, perUse: rest });

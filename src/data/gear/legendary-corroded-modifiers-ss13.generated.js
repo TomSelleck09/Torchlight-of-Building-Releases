@@ -1480,6 +1480,14 @@ export const legendaryCorrodedModifiersSs13 = {
     "(-40–-20) % Reaping Recovery Speed"
   ],
   "Unholy_Prayer": [
+    "+1 to Max Agility Blessing Stacks\n+10 % additional damage",
+    "Gains 1 stack of Agility Blessing upon inflicting damage. Interval: 0.5 s"
+  ],
+  "Unholy_Prayer_Focus": [
+    "+1 to Max Focus Blessing Stacks\n+10 % additional damage",
+    "Gains 1 stack of Focus Blessing upon inflicting damage. Interval: 0.5 s"
+  ],
+  "Unholy_Prayer_Tenacity": [
     "+1 to Max Tenacity Blessing Stacks\n+10 % additional damage",
     "Gains 1 stack of Tenacity Blessing upon inflicting damage. Interval: 0.5 s"
   ],

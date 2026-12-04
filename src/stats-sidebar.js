@@ -170,7 +170,8 @@ export function sidebarSkillPickerMarkup(view, escapeHtml, icon = () => "", kill
  */
 export function sidebarKillTimeInputs(planner, view) {
   const picked = view.allSkills === false ? view.options.find((option) => option.selected && !option.all)?.value : null;
-  return { sustainedDps: view.figures?.sustained, setupKey: picked || planner?.mainSkill?.setupKey || null, modeled: Boolean(view.modeled) };
+  // allSkills: Ill Omen's stacks come from the whole build's damage over time, so it is counted under "All skills" only.
+  return { sustainedDps: view.figures?.sustained, setupKey: picked || planner?.mainSkill?.setupKey || null, modeled: Boolean(view.modeled), allSkills: view.allSkills !== false };
 }
 
 /**

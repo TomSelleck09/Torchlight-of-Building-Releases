@@ -158,12 +158,16 @@ export function applyLegendaryEditorEdits(item, model, { texts = new Map(), corr
   return { modifiers, corrodedModifierIndices, ...(legendaryModifiers ? { legendaryModifiers } : {}) };
 }
 
-// The catalog entry for an item. Some names have several catalog variants (Unholy Prayer has three); pick the one whose
-// lines the item actually carries, falling back to the first.
+// The catalog entry for an item. Some names have several catalog variants (Unholy Prayer has three, each with its own id since
+// 2026-12-03); pick the one whose lines the item actually carries, on a tie the one whose id the item carries (a catalog entry or a
+// fresh craft), else the first.
 export function legendarySourceForItem(item, catalog, corrodedModifiers = {}) {
   const name = String(item?.name || "").replace(/ - Priceless$/i, "").toLowerCase();
   const entries = catalog.filter((entry) => entry.name.toLowerCase() === name);
   if (entries.length < 2) return entries[0] || null;
   const score = (entry) => legendaryEditorModel(item, entry, { corrodedLines: corrodedModifiers[entry.id] }).slots.filter((slot) => slot.position >= 0 && legendaryLineTemplates(entry, slot.catalogIndex, corrodedModifiers[entry.id]).some((template) => legendaryModifierSignature(template) === legendaryModifierSignature(slot.text))).length;
-  return entries.reduce((best, entry) => (score(entry) > score(best) ? entry : best), entries[0]);
+  const scores = new Map(entries.map((entry) => [entry, score(entry)]));
+  const best = Math.max(...scores.values());
+  const tied = entries.filter((entry) => scores.get(entry) === best);
+  return tied.find((entry) => entry.id === item?.id) || tied[0];
 }

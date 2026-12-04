@@ -533,8 +533,8 @@ export function combinedPathModel(paths, { format: rawFormat, recountTotalDps = 
 export function illOmenCardMarkup(illOmen, { format = (n) => String(n) } = {}) {
   if (!illOmen) return "";
   const efficiency = illOmen.efficiency;
-  // User decision 2026-11-13: once on the Boss dummy, left out (no dummy Max Life); only Reap Purification's provisional reading is in the figures.
-  const tag = illOmen.main?.applied ? "Theoretical · Reap Purification in the dummy figures (best case)" : illOmen.main?.reason ? "Theoretical · once on the Boss dummy, not in dummy figures" : "Theoretical · not in dummy figures";
+  // The training dummy is immune to Ill Omen (user-confirmed 2026-12-03); only Reap Purification's provisional reading is in the figures.
+  const tag = illOmen.main?.applied ? "Theoretical · Reap Purification in the dummy figures (best case)" : illOmen.main?.reason ? "Theoretical · the dummy is immune, not in dummy figures" : "Theoretical · not in dummy figures";
   const subline = [
     `Ominous: ${illOmen.ominousSource}`,
     `Cumulative Efficiency ${efficiency.rawPercent >= 0 ? "+" : ""}${format(efficiency.rawPercent)}%${efficiency.capped ? " (capped at 100%)" : ""}`,

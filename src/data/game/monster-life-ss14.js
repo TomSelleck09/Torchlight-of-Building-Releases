@@ -38,7 +38,10 @@ export const STANDARD_MAP_LIFE_FACTOR = 1.21;
 const tierMonster = (level, template, templateHp, ampHp, rarityHp, hpRarity, life) => Object.freeze({ level, template, templateHp, ampHp, rarityHp, hpRarity, life });
 // A Traveler phase: one phase NPC holds the single Life bar from startFraction down to endFraction of its own Max Life, then the next
 // phase NPC replaces it (research note §13.3). Life to deal = Σ Life × (startFraction − endFraction).
-const phase = (name, npc, template, templateHp, startFraction, endFraction) => Object.freeze({ name, npc, template, templateHp, startFraction, endFraction });
+// lifeLock: Termination (121080) gets buff 40018 at spawn (affix 200000148: label 3001400 and field 2007110 = 10); the damage step clamps
+// every damage record so Life stays at 10% of Max Life until its scripted cast (research/kill-time-life-effects-2026-12-03.md §2.5,
+// proven; that Elimination's True Damage passes that step inferred). Read by the kill-time Life effects only (src/kill-time.js).
+const phase = (name, npc, template, templateHp, startFraction, endFraction, lifeLock = 0) => Object.freeze({ name, npc, template, templateHp, startFraction, endFraction, lifeLock });
 
 export const MONSTER_LIFE = Object.freeze({
   SS14: Object.freeze({
@@ -91,7 +94,7 @@ export const MONSTER_LIFE = Object.freeze({
           phase("Singularity", 121073, 10380, 237, 1, 0.7), phase("Punishments", 121074, 10390, 338, 0.7, 0.4), phase("Calamity", 121075, 10400, 237, 0.4, 0)]) }),
       TM8: Object.freeze({ label: "TM8 Traveler", name: "End of Confusion", tier: "TM8", node: 2000002, arenaLevelId: 3052, level: 88,
         arenaLifeMultiplier: 1, status: "provisional", phases: Object.freeze([
-          phase("Singularity", 121084, 10402, 865, 1, 0.7), phase("Punishments", 121085, 10403, 1236, 0.7, 0.4), phase("Termination", 121080, 10401, 865, 0.4, 0)]) }),
+          phase("Singularity", 121084, 10402, 865, 1, 0.7), phase("Punishments", 121085, 10403, 1236, 0.7, 0.4), phase("Termination", 121080, 10401, 865, 0.4, 0, 0.1)]) }),
       // Final Reflux: arena 3053 at level 88 with no arena Life line. In-game check (§14.6, the user's Profound fight, UE_game.log
       // 2026-12-03): LevelId 3053, SetSceneLv 88 with Profound (rank 12, level 89) selected, so the level is config_level BaseLevel,
       // not the tier; phase NPCs 121084 → 121085 → 121086 (one corrupted Termination, config_npc_attr 10404, Life 485, "Lose 60%"),
@@ -99,7 +102,7 @@ export const MONSTER_LIFE = Object.freeze({
       // (both read the same in game). Open as for TM8 (§13.6).
       Profound: Object.freeze({ label: "Profound Traveler", name: "Final Reflux", tier: "Profound", node: 2000003, arenaLevelId: 3053, level: 88,
         arenaLifeMultiplier: 1, status: "provisional", phases: Object.freeze([
-          phase("Singularity", 121084, 10402, 865, 1, 0.7), phase("Punishments", 121085, 10403, 1236, 0.7, 0.4), phase("Termination", 121080, 10401, 865, 0.4, 0)]) })
+          phase("Singularity", 121084, 10402, 865, 1, 0.7), phase("Punishments", 121085, 10403, 1236, 0.7, 0.4), phase("Termination", 121080, 10401, 865, 0.4, 0, 0.1)]) })
     }),
     // "SS20" = Supreme Showdown floor 20 (config_boss_challenge floor 20: BossName "Supreme: Sons of Rising Tide", LevelId 1000334,
     // StarReq [-1, 80, 160], empty Dps). Level 93 (config_level 1000334, BaseLevel, read by the variable-length reader, research note §13.7). Three bosses,

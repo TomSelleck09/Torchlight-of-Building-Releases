@@ -388,8 +388,11 @@ export const GATE_TYPES = Object.freeze({
   // Always under a Not: "+X% additional damage for manually used Supported Skill" = Not(210) (twice, Or>Not), so 210 = the use
   // was triggered (not manual).
   210: G("triggeredUse", "the skill use was triggered, not manual (under Not: manually used)"),
-  // Only seen as Not(301) on "Eliminate enemies under X% Life on hit" (112675, 710501): the target cannot be eliminated. [low]
-  301: G("eliminationImmune", "the target is immune to elimination (low confidence; only seen negated on Eliminate lines)"),
+  // An identity test (SS14 client 0x141b26f80: compares the candidate with one entity held by the gate's context, read as the record's
+  // holder; the context field's writer not traced): Not(301) keeps the effect off its own holder. Seen on Elimination rows (112675,
+  // 710501, 110030003 …) and on a Paralyze and a Frostbite record (256478, 790704064). Not an elimination immunity: Elimination works on
+  // every enemy, Bosses included (user-confirmed 2026-12-03; research/kill-time-life-effects-2026-12-03.md §2.2). [inferred]
+  301: G("isHolder", "the candidate is the record's holder (an identity test; under Not: never the holder itself)"),
   // Line ids (2026-10-25, §13). [inferred]
   20: G("itemType", "item check `type` = `value` (the Wand / Tin Staff added-damage groups of 519547104)", { scopeLike: true }),
   207: G("targetRarity", "target rarity `rarity` (1 normal, 2 magic: \"non-Elite enemies\")"),

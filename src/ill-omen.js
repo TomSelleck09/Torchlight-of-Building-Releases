@@ -17,7 +17,10 @@
 //   Elite loop ("add Ill Omen to the main DPS stat"): the training dummy is a Boss (src/dummy-target.js), so without Reap Purification Ill Omen
 //   fires once, 20% of the dummy's Max Life after 10 × 5% ÷ (1 + e) of its Life dealt, and then stops: nothing in the sustained figure. The one
 //   burst would belong in the 5 s / 20 s windows and the 60 s recount, but it is a share of the dummy's Max Life and the planner models no
-//   dummy Max Life (nor the Life dealt that triggers it), so it is left out and the line says so (`main.reason`). With Reap Purification the
+//   dummy Max Life (nor the Life dealt that triggers it), so it is left out and the line says so (`main.reason`). User-confirmed 2026-12-03
+//   ("Ill Omen doesn't work on the dummy"; the game files agree: the dummy's level buff 55303 holds affix 2993941, label 3001450 for the Ill
+//   Omen state 5200092; research/kill-time-life-effects-2026-12-03.md §3.3): the training dummy is immune, so nothing is added either way;
+//   the burst on map monsters and bosses is the kill-time hovers' (src/kill-time.js). With Reap Purification the
 //   provisional continuous reading stays (open question ill-omen-reap-purification): True Damage = (DoT + Reaping damage) × 2.5 × (1 + e) / 5,
 //   behind the best-case condition `illOmen`. True Damage: no further multipliers.
 
@@ -115,10 +118,10 @@ export function resolveIllOmen({ modifierTexts = [], activeNames = new Set(), da
     inactive.length ? `Not counted: ${inactive.join("; ")}.` : "",
     notModeled.length ? `Not modeled: ${notModeled.map((item) => `${item.source}: ${item.text} (${item.reason})`).join("; ")}.` : ""
   ].filter(Boolean).join(" ");
-  // The dummy is a Boss: without Reap Purification Ill Omen fires once and the burst is left out (no dummy Max Life is modeled); with it, the
-  // provisional continuous reading behind the `illOmen` condition.
+  // The training dummy is immune to Ill Omen (user-confirmed 2026-12-03): without Reap Purification nothing is in the dummy figures; with it,
+  // the provisional continuous reading behind the `illOmen` condition.
   const applied = perStack != null && enabled !== false;
-  const onceReason = `the training dummy is a Boss: Ill Omen fires once, +20% of its Max Life after ${fmt(eliteFull)}% of its Life dealt (10 × 5% ÷ (1 + ${fmt(percent)}%)), and then stops (user decision 2026-11-13); the planner models no dummy Max Life, so that one burst is left out of the dummy figures`;
+  const onceReason = `the training dummy is immune to Ill Omen (user-confirmed 2026-12-03; the game files agree), so it is not in the dummy figures; on a map Elite or Boss it deals +20% of Max Life after ${fmt(eliteFull)}% of its Life dealt (10 × 5% ÷ (1 + ${fmt(percent)}%)), in the kill-time hovers`;
   const mainText = perStack != null
     ? `Ill Omen: Reap Purification, +${fmt(perStack)}% Max Life True Damage per stack every ${fmt(eliteStack)}% of life dealt (Elite; ×${fmt(eliteFactor)} of DoT + Reaping)`
     : `Ill Omen on the dummy: ${onceReason}`;
@@ -136,9 +139,9 @@ export function resolveIllOmen({ modifierTexts = [], activeNames = new Set(), da
       tier: perStack != null ? "Elite" : "Boss",
       factor: applied ? eliteFactor : 0,
       eliteFactor,
-      // The once-only Boss burst, as a share of the dummy's Max Life and the Life dealt before it (not in the figures: no dummy Max Life).
+      // The Elite burst, as a share of Max Life and the Life dealt before it (not in the dummy figures: the dummy is immune).
       ...(perStack == null ? { once: { trueDamagePercentOfMaxLife: ILL_OMEN_ELITE_TRUE_DAMAGE_PERCENT, afterLifeDealtPercent: eliteFull, dummyMaxLife: null }, reason: onceReason } : {}),
-      short: perStack != null ? `Reap Purification, +${fmt(perStack)}% Max Life per stack every ${fmt(eliteStack)}% of life dealt` : `once on the Boss dummy, +20% Max Life after ${fmt(eliteFull)}% of life dealt: left out (no dummy Max Life)`,
+      short: perStack != null ? `Reap Purification, +${fmt(perStack)}% Max Life per stack every ${fmt(eliteStack)}% of life dealt` : `the dummy is immune to Ill Omen: not in the dummy figures (+20% Max Life after ${fmt(eliteFull)}% of life dealt on map Elites and Bosses)`,
       text: perStack == null ? `${mainText}.` : applied ? `${mainText} (best case, provisional).` : "Ill Omen: off (condition off); the dummy figures leave it out."
     }
   };

@@ -122,7 +122,9 @@ export function selectionResult(state, selection, prices, itemCost) {
 // ---------------------------------------------------------------------------------------------------------------------------------
 // Markup
 
-const methodName = (method) => displayGameText("item", method === "familiarNexus" ? "Familiar Nexus" : "Aemberon Core");
+// item_base rows the game text table's item kind does not hold: the UI table carries them (src/i18n-strings.js).
+const gameItemName = (name) => { const shown = displayGameText("item", name); return shown !== name ? shown : t(name); };
+const methodName = (method) => gameItemName(method === "familiarNexus" ? "Familiar Nexus" : "Aemberon Core");
 
 const itemIconMarkup = (entry) => (entry?.icon ? `<img class="craft-cost-material-icon corrosion-cost-item-icon" src="${escapeHtml(entry.icon)}" alt="" width="20" height="20" decoding="async">` : "");
 
@@ -156,7 +158,7 @@ function itemMarkup(state, selection) {
     const corroded = on ? `<small class="corrosion-cost-target">→ ${escapeHtml(displayGameLine("affix", lineText(shortAffixText(line.corrodedText) || line.corrodedText)))}</small>` : "";
     const lockAttrs = locked && line.eligible ? ` disabled aria-disabled="true" title="${escapeHtml(t("Set Base affix to None to pick lines"))}"` : "";
     return `<li class="craft-cost-affix${on ? " selected" : ""}${line.eligible && !locked ? "" : " not-craftable"}" data-corrosion-line-row="${line.index}"><span class="craft-cost-affix-text">${escapeHtml(displayGameLine("affix", lineText(line.text)))}${corroded}</span>`
-      + `<button type="button" class="craft-cost-select" role="checkbox" aria-checked="${on}" data-corrosion-line="${line.index}"${line.eligible ? lockAttrs : ` disabled title="${escapeHtml(t("No Corroded form"))}"`} aria-label="${escapeHtml(`${t("Select")} ${line.text}`)}"></button></li>`;
+      + `<button type="button" class="craft-cost-select" role="checkbox" aria-checked="${on}" data-corrosion-line="${line.index}"${line.eligible ? lockAttrs : ` disabled title="${escapeHtml(t("No Corroded form"))}"`} aria-label="${escapeHtml(`${t("Select")} ${displayGameLine("affix", lineText(line.text))}`)}"></button></li>`;
   }).join("");
   const list = `<div class="craft-cost-group"><h4>${t("Legendary Mods")}</h4><ul>${rows}</ul></div>`;
   return `<section class="craft-cost-item" data-craft-cost-item>${head}${baseSelectMarkup(state, selection)}${list}</section>`;
@@ -193,7 +195,7 @@ function resultMarkup(state, result) {
   const otherLine = result.other ? `<small class="craft-cost-plain" data-corrosion-other>${t("With {method}", { method: methodName(result.other.method) })}: ${formatNumber(result.other.total)} FE</small>` : "";
   const hints = [];
   if (result.itemCostMissing) hints.push(t("Enter the item's price"));
-  if (result.unpriced.length) hints.push(`${t("No price yet, counted as 0 FE")}: ${result.unpriced.map((id) => displayGameText("item", id === 210000 ? "Aemberon Core" : "Familiar Nexus")).join(", ")}`);
+  if (result.unpriced.length) hints.push(`${t("No price yet, counted as 0 FE")}: ${result.unpriced.map((id) => gameItemName(id === 210000 ? "Aemberon Core" : "Familiar Nexus")).join(", ")}`);
   return `<div class="craft-cost-headline"><span>${t("Average cost")}</span><strong class="craft-cost-fe" data-corrosion-total>${formatNumber(best.total)} <small>FE</small></strong><small class="corrosion-cost-method" data-corrosion-method="${best.method}">${t("Method")}: <span class="craft-cost-material">${iconMarkup(best.material)}<span>${label}</span></span></small>${otherLine}</div>`
     + `<table class="craft-cost-materials corrosion-cost-summary"><tbody>`
     + `<tr><th scope="row">${t("Average items used")}</th><td data-corrosion-items>${formatNumber(best.items)}</td></tr>`

@@ -369,6 +369,9 @@ export function setFollowerSkill(state, index, name) {
 }
 
 // ---- Tooltips -------------------------------------------------------------------------------------------------------
+// The tooltip head's icon (user report 2026-12-03: the image the slots draw, at the left of the title; src/styles.css
+// .tooltip-head-icon). Nothing when the item has no image.
+export const tooltipHeadIcon = (src, kind) => src ? `<span class="tooltip-head-icon ${kind}" aria-hidden="true"><img src="${escapeHtml(src)}" alt=""></span>` : "";
 const lineMarkup = (text, coverage) => `<p>${gameLineHtml("follower",text)} ${coverageBadge(coverage.status, coverage.reason)}</p>`;
 
 /** Tooltip (hero-trait layout) of an equipped Tartarus Skill. */
@@ -388,7 +391,7 @@ export function followerSkillTooltipHtml(skillName, { state, planner = null } = 
   const timing = [useTime ? `Cast ${useTime} s` : "", skill.cooldown ? `Cooldown ${skill.cooldown} s` : "", skill.level ? `Lv. ${skill.level}` : ""].filter(Boolean).join(" · ");
   const keywords = (skill.keywords || []).map((name) => tartarusKeyword(name)).filter(Boolean);
   const affixMarkup = affixes.map((item) => item.lines.map((text, index) => { const line = followerAffixLineCoverage(text, { skill, affix: item.affix, planner }); return `<p>${index ? "" : `<b>${gameName("tartarus",item.affix.name)}:</b> `}${gameLineHtml("tartarus",text)} ${coverageBadge(line.status, line.reason)}</p>`; }).join("")).join("");
-  return `<div class="hero-trait-tooltip-head"><strong>${gameName("tartarus",tartarusSkillTierName(skill, tier))}</strong>${coverageBadge(coverage.status, coverage.reason)}<em>${escapeHtml(KIND_LABEL[skill.kind] || "Tartarus Skill")}</em></div><small class="hero-trait-unlock">${escapeHtml([skill.tags.join(", "), `Followers: ${skill.species.join(", ")}`].filter(Boolean).join(" · "))}</small><div class="hero-trait-effects">${skill.lines.map((text) => `<p>${gameLineHtml("tartarus",text)}</p>`).join("")}${keywords.map((keyword) => `<p class="follower-keyword"><b>${gameName("keyword",keyword.name)}:</b> ${escapeHtml(keyword.text.join(" "))}</p>`).join("")}${affixMarkup ? `<p><b>${t("Support affixes")}</b></p>${affixMarkup}` : ""}</div><small class="hero-trait-source">${escapeHtml([timing, tier ? `Tier ${tier}: ${supportText}` : ""].filter(Boolean).join(" · "))}</small>`;
+  return `<div class="hero-trait-tooltip-head with-icon">${tooltipHeadIcon(skill.icon, "follower-skill")}<strong>${gameName("tartarus",tartarusSkillTierName(skill, tier))}</strong>${coverageBadge(coverage.status, coverage.reason)}<em>${escapeHtml(t(KIND_LABEL[skill.kind] || "Tartarus Skill"))}</em></div><small class="hero-trait-unlock">${escapeHtml([skill.tags.join(", "), t("Followers: {names}", { names: skill.species.map((name) => displayGameText("follower", name)).join(", ") })].filter(Boolean).join(" · "))}</small><div class="hero-trait-effects">${skill.lines.map((text) => `<p>${gameLineHtml("tartarus",text)}</p>`).join("")}${keywords.map((keyword) => `<p class="follower-keyword"><b>${gameName("keyword",keyword.name)}:</b> ${escapeHtml(keyword.text.join(" "))}</p>`).join("")}${affixMarkup ? `<p><b>${t("Support affixes")}</b></p>${affixMarkup}` : ""}</div><small class="hero-trait-source">${escapeHtml([timing, tier ? `${t("Tier {tier}", { tier })}: ${supportText}` : ""].filter(Boolean).join(" · "))}</small>`;
 }
 
 /** Tooltip (hero-trait layout) of the follower card: rarity, slots, flavor and a named follower's trait. */
@@ -401,7 +404,7 @@ export function followerTooltipHtml(followerId, { state, planner = null, rarityI
   const badge = lines.length ? coverageBadge(followerBadgeStatus(lines.map((line) => line.coverage.status))) : "";
   // A ULT letter's special effect (one per letter; game modifier specialEffect.modifierId) with its coverage badges.
   const effect = followerSpecialEffects(follower)[0] || null;
-  return `<div class="hero-trait-tooltip-head"><strong>${gameName("follower",follower.displayName)}</strong>${badge}<em>${escapeHtml(t(rarity?.name || ""))}</em></div><div class="hero-trait-effects">${effect ? `<p><b>Special effect: ${gameName("follower",effect.name)}</b></p>${lines.map((line) => lineMarkup(line.text, line.coverage)).join("")}` : ""}<p class="follower-flavor">${gameLineHtml("follower",follower.flavor)}</p></div>`;
+  return `<div class="hero-trait-tooltip-head with-icon">${tooltipHeadIcon(follower.portrait, "follower-portrait")}<strong>${gameName("follower",follower.displayName)}</strong>${badge}<em>${escapeHtml(t(rarity?.name || ""))}</em></div><div class="hero-trait-effects">${effect ? `<p><b>Special effect: ${gameName("follower",effect.name)}</b></p>${lines.map((line) => lineMarkup(line.text, line.coverage)).join("")}` : ""}<p class="follower-flavor">${gameLineHtml("follower",follower.flavor)}</p></div>`;
 }
 
 // Tier → rarity background for a Tartarus Skill (2026-10-15 user request; letter rarities 2026-10-19): the item quality of the

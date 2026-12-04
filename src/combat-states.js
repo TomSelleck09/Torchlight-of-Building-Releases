@@ -2678,16 +2678,20 @@ export function deteriorationFrom(modifierTexts = [], state = {}, entries = [], 
   //   the frame time to an accumulator and, at or above the interval (buff 180's "33/100"), subtracts it and deals one tick, on every frame
   //   of the instance's whole-frame duration (`heldSeconds`, its duration lines included); the expiry damage is skipped in ticking mode
   //   (0x141d13620); tick k (k ticks already dealt) is ×(1 + inc × min(cap, k)) (0x141d17910). 1 s: 3 ticks (frames 10, 20, 30).
+  //   `schedule` lists each tick's frame after the hit and its weight (Σ weights = factor): the tick engine deals each tick's share of the
+  //   instance's damage on that frame (src/tick-ledger.js compileParts); the sustained figure reads `factor` alone. The 1e-9 keeps a tick
+  //   that lands exactly on the interval (frame 99 of a 3.3 s instance) from a rounding miss.
   const ticks = pick(PATTERNS.deteriorationTicks)[0];
   const tickFactor = ticks ? (() => {
     const every = num(ticks.match[1]), increment = num(ticks.match[2]), cap = num(ticks.match[3]);
     const frames = Math.round(heldSeconds * TICKS_PER_SECOND);
     let count = 0, accumulator = 0, total = 0;
+    const schedule = [];
     if (every > 0) for (let frame = 1; frame <= frames; frame += 1) {
       accumulator += 1 / TICKS_PER_SECOND;
-      if (accumulator >= every) { accumulator -= every; total += 1 + increment / 100 * Math.min(cap, count); count += 1; }
+      if (accumulator >= every - 1e-9) { accumulator -= every; const weight = 1 + increment / 100 * Math.min(cap, count); total += weight; schedule.push({ frame, weight }); count += 1; }
     }
-    return { count, factor: total, every, increment, cap, frames };
+    return { count, factor: total, every, increment, cap, frames, schedule };
   })() : null;
   // - Ruinous Star: "Every 0.5 s, your next non-Channeled Main Skill is enhanced by Obliterate" and "Skills not enhanced by Obliterate
   //   cannot inflict Deterioration": only that share of the Main Skill's uses inflicts it. Obliterate (buff 35100, its affix 355845824
@@ -2707,14 +2711,14 @@ export function deteriorationFrom(modifierTexts = [], state = {}, entries = [], 
   const enhancedChancePercent = obliterate ? rollChance(chancePercent + holderChancePercent + 10000) : 0;
   const otherChancePercent = rollChance(chancePercent + holderChancePercent);
   const active = (Boolean(obliterate) && enhancedChancePercent > 0) || (chancePercent > 0 && Boolean(state.hitErosion));
-  const reason = obliterate ? `Obliterate every ${num(obliterate.match[1])} s: the enhanced use converts its Physical and Elemental Damage to Erosion and inflicts Deterioration at ${round(enhancedChancePercent)}% (the build's ${round(chancePercent)}%${obliterateOnly ? " − 10000 (Skills not enhanced … cannot inflict, record 787072384)" : ""} + 10000 (record 355845824), clamped at the roll)${obliterateOnly ? ", other uses at 0%" : `, other uses at ${round(otherChancePercent)}%`}; 60% of the Erosion damage dealt as True Damage (${round(durationSeconds)} s, ${Math.round(heldSeconds * TICKS_PER_SECOND)} frames${ticks ? ", ticking (Ruinous Star): kept at the hit" : ""})` : !state.hitErosion ? "no modeled hit deals Erosion Damage (Deterioration needs Hit Erosion Damage)" : chancePercent > 0 ? `${Math.min(100, chancePercent)}% chance per Erosion hit, 60% of the Erosion damage dealt as True Damage when each stack ends (${round(durationSeconds)} s, ${Math.round(heldSeconds * TICKS_PER_SECOND)} frames after the hit; the windows place it there${ticks ? ", except a ticking stack (Ruinous Star), kept at the hit" : ""})` : "no Deterioration chance";
+  const reason = obliterate ? `Obliterate every ${num(obliterate.match[1])} s: the enhanced use converts its Physical and Elemental Damage to Erosion and inflicts Deterioration at ${round(enhancedChancePercent)}% (the build's ${round(chancePercent)}%${obliterateOnly ? " − 10000 (Skills not enhanced … cannot inflict, record 787072384)" : ""} + 10000 (record 355845824), clamped at the roll)${obliterateOnly ? ", other uses at 0%" : `, other uses at ${round(otherChancePercent)}%`}; 60% of the Erosion damage dealt as True Damage (${round(durationSeconds)} s, ${Math.round(heldSeconds * TICKS_PER_SECOND)} frames${ticks ? `, ticking (Ruinous Star): ${tickFactor?.count ?? 0} ticks, the windows deal each on its frame (${(tickFactor?.schedule || []).map((tick) => tick.frame).join(", ")} after the hit)` : ""})` : !state.hitErosion ? "no modeled hit deals Erosion Damage (Deterioration needs Hit Erosion Damage)" : chancePercent > 0 ? `${Math.min(100, chancePercent)}% chance per Erosion hit, 60% of the Erosion damage dealt as True Damage when each stack ends (${round(durationSeconds)} s, ${Math.round(heldSeconds * TICKS_PER_SECOND)} frames after the hit; the windows place it there${ticks ? `; a ticking stack (Ruinous Star) every ${num(ticks.match[1])} s instead, each tick on its frame (${(tickFactor?.schedule || []).map((tick) => tick.frame).join(", ")})` : ""})` : "no Deterioration chance";
   const add = (items, status) => { for (const { line } of items) entries.push({ source: line.source, origin: line.origin, text: line.clean, active: status === "In calc", conditionText: reason, status, provisional: true, bodies: [], condition: "combatState", group: null }); };
   add(chance, active ? "In calc" : "Inactive");
   add([...extra, ...increased, ...additional], active ? "In calc" : "Inactive");
   for (const { line } of fromErosionLines) entries.push({ source: line.source, origin: line.origin, text: line.clean, active: active && fromErosion > 0, conditionText: !active ? reason : fromErosion > 0 ? `${round(erosionBonus)}% Erosion Damage bonus → +${round(fromErosion)}% Deterioration Damage (provisional)` : "no \"+X% Erosion Damage\" bonus to carry over", status: active && fromErosion > 0 ? "In calc" : "Inactive", provisional: true, bodies: [], condition: "combatState", group: null });
   // A duration line sets when each instance deals its damage (D1: the windows) and how many instances Blight counts (D2).
   const takenLines = pick(PATTERNS.deteriorationTakenPerStack);
-  for (const { line } of duration) entries.push({ source: line.source, origin: line.origin, text: line.clean, active, conditionText: active ? `the instance lasts ${round(durationSeconds)} s (${Math.round(heldSeconds * TICKS_PER_SECOND)} frames): its damage lands then in the 5 s / 20 s / 60 s windows${takenLines.length ? `, and Blight counts the instances held, every skill's applications per second × ${round(heldSeconds)} s + 1, up to its cap` : ""} (provisional)` : reason, status: active ? "In calc" : "Inactive", provisional: true, bodies: [], condition: "combatState", group: null });
+  for (const { line } of duration) entries.push({ source: line.source, origin: line.origin, text: line.clean, active, conditionText: active ? `the instance lasts ${round(durationSeconds)} s (${Math.round(heldSeconds * TICKS_PER_SECOND)} frames): ${ticks ? `its ${tickFactor?.count ?? 0} ticks (Ruinous Star) land on their frames` : "its damage lands then"} in the 5 s / 20 s / 60 s windows${takenLines.length ? `, and Blight counts the instances held, every skill's applications per second × ${round(heldSeconds)} s + 1, up to its cap` : ""} (provisional)` : reason, status: active ? "In calc" : "Inactive", provisional: true, bodies: [], condition: "combatState", group: null });
   add(critRecently, active && state.canCrit ? "In calc" : "Inactive");
   add(takenLines, active ? "In calc" : "Inactive");
   add(ticks ? [ticks] : [], active ? "In calc" : "Inactive");

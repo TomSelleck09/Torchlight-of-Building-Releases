@@ -37,7 +37,7 @@ import { statAt } from "./stat-pool.js";
 //                   and its reaps through the ailment model's typed "taken" bucket, not Fire hits or Ignite.)
 //   Entangled Pain — "+39% additional Damage Over Time taken by Cursed enemies" (Lv.20; the skill
 //                   record's databaseLevel20 in selena-complete-skill-loadout-ss13.js)
-//   Ominous       — "Cursed enemies can gain Ill Omen" (modeled in src/ill-omen.js: once on the Boss dummy, left out with no dummy Max Life; user decision 2026-11-13)
+//   Ominous       — "Cursed enemies can gain Ill Omen" (modeled in src/ill-omen.js: the training dummy is immune to Ill Omen, user-confirmed 2026-12-03, so left out)
 //   Torment       — "+5% additional Damage Over Time per stack for 4 s, up to 3 stacks"
 //   Precise: Acuteness Focus Buff (Lv20) — 15.6% additional Physical Damage,
 //                   +15% chance to inflict Trauma, Adds 5 - 5 Base Trauma Damage

@@ -539,9 +539,9 @@ export const legendaryBasesSs14 = {
   ]
  },
  "Unholy Prayer": {
-  "base": "Heated Flame Ring",
+  "base": "Dazzling Lightning Ring",
   "type": "Ring",
-  "baseId": 4621,
+  "baseId": 4633,
   "keys": [
    113134,
    113135,
@@ -560,7 +560,24 @@ export const legendaryBasesSs14 = {
     "id": 4633,
     "name": "Dazzling Lightning Ring"
    }
-  ]
+  ],
+  "variants": {
+   "Unholy_Prayer": {
+    "key": 113134,
+    "baseId": 4633,
+    "base": "Dazzling Lightning Ring"
+   },
+   "Unholy_Prayer_Focus": {
+    "key": 113135,
+    "baseId": 4627,
+    "base": "Blight Ice Ring"
+   },
+   "Unholy_Prayer_Tenacity": {
+    "key": 113136,
+    "baseId": 4621,
+    "base": "Heated Flame Ring"
+   }
+  }
  },
  "Lady's Tears": {
   "base": "Obsidian Necklace",
